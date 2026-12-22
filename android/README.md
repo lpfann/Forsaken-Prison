@@ -11,23 +11,25 @@ die Ressourcen unter `../src/resources` werden als Assets unter
 
 Voraussetzungen:
 
-- JDK 21: `JAVA_HOME=/home/lpfannschmidt/.local/jdk/jdk-21.0.13.1+2`
-- Android SDK (Platform 35, Build-Tools 35.0.0): `ANDROID_HOME=/home/lpfannschmidt/Android/Sdk`
-- Gradle 8.11.1 (Wrapper wird mitgeliefert)
+- JDK 21 (`JAVA_HOME` gesetzt)
+- Android SDK mit Platform 35 und Build-Tools 35.0.0 (`ANDROID_HOME` gesetzt)
+- Gradle über den mitgelieferten Wrapper (`./gradlew`)
 
 ```bash
-export JAVA_HOME=/home/lpfannschmidt/.local/jdk/jdk-21.0.13.1+2
-export ANDROID_HOME=/home/lpfannschmidt/Android/Sdk
+cd android
 
 # Debug-APK bauen
-/home/lpfannschmidt/.local/gradle-8.11.1/bin/gradle -p android assembleDebug
-# oder: ./android/gradlew -p android assembleDebug
+./gradlew assembleDebug
 
 # Unit-Tests ausführen
-/home/lpfannschmidt/.local/gradle-8.11.1/bin/gradle -p android testDebugUnitTest
+./gradlew testDebugUnitTest
 ```
 
 APK: `android/app/build/outputs/apk/debug/app-debug.apk`
+
+`.github/workflows/android.yml` führt Unit-Tests und `assembleDebug` bei
+Pull Requests und Pushes auf `master` aus und lädt die Debug-APK als Artifact
+hoch.
 
 ## Installieren und starten
 
@@ -118,7 +120,7 @@ werden per Toast gemeldet). Gespeichert wird das vollständige `MainModel`
 
 ## Tests
 
-`gradle -p android testDebugUnitTest` führt JUnit-4-Tests aus:
+`./gradlew testDebugUnitTest` (im Verzeichnis `android`) führt JUnit-4-Tests aus:
 
 - `RGBTest`: Konstanten, Equals/HashCode, Serialisierung.
 - `MainModelSerializationTest`: Save/Load-Roundtrip des echten Spielmodells.
