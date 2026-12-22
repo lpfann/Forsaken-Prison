@@ -29,6 +29,7 @@ import android.widget.Toast;
 import android.text.TextUtils;
 import android.util.DisplayMetrics;
 import android.util.SparseArray;
+import android.util.TypedValue;
 
 import java.io.File;
 import java.io.IOException;
@@ -751,6 +752,23 @@ public class MainActivity extends Activity implements GameView.Listener {
         return tv;
     }
 
+    /**
+     * Kompakte Ausrüstungswerte bleiben einzeilig, damit die linke Spalte
+     * ihr Höhenbudget einhält; lange Namen werden statt umzubrechen verkleinert.
+     */
+    private void fitCompactSingleLine(TextView tv, float minSp) {
+        tv.setSingleLine(true);
+        tv.setEllipsize(null);
+        if (Build.VERSION.SDK_INT >= 26) {
+            tv.setAutoSizeTextTypeUniformWithConfiguration(
+                    Math.round(minSp), Math.round(inventoryLayout.bodyTextSp),
+                    1, TypedValue.COMPLEX_UNIT_SP);
+        } else if (tv.getText().length() > 22) {
+            float scaled = inventoryLayout.bodyTextSp * 22f / tv.getText().length();
+            tv.setTextSize(Math.max(minSp, scaled));
+        }
+    }
+
     private View buildInventoryOverlay() {
         ensureInventoryIcons();
         final InventoryLayout m = inventoryLayout;
@@ -982,8 +1000,7 @@ public class MainActivity extends Activity implements GameView.Listener {
         text.setIncludeFontPadding(false);
         text.setGravity(Gravity.CENTER_VERTICAL);
         if (m.compact) {
-            text.setSingleLine(false);
-            text.setEllipsize(null);
+            fitCompactSingleLine(text, 8f);
         } else {
             text.setSingleLine(true);
             text.setEllipsize(TextUtils.TruncateAt.END);
@@ -1022,8 +1039,7 @@ public class MainActivity extends Activity implements GameView.Listener {
         value.setIncludeFontPadding(false);
         value.setGravity(Gravity.CENTER_VERTICAL);
         if (m.compact) {
-            value.setSingleLine(false);
-            value.setEllipsize(null);
+            fitCompactSingleLine(value, 7f);
         } else {
             value.setSingleLine(true);
             value.setEllipsize(TextUtils.TruncateAt.END);

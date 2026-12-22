@@ -44,6 +44,7 @@ public class InventoryLayoutTest {
         assertEquals(340, right);
         // "Lederrüstung 4 Def" (19 chars, 12sp bold serif) needs ~120-132dp.
         assertTrue(m.armorValueWidthDp(left) >= 180);
+        assertEquals(189, m.armorValueWidthDp(left));
         // "Flammenschwert +3" (17 chars) needs ~105-120dp; wraps if needed.
         assertTrue(m.itemLabelWidthDp(right) >= 160);
         int bodyH = m.bodyHeightDp(panelHeight(411f));
@@ -59,11 +60,11 @@ public class InventoryLayoutTest {
         int right = m.rightPaneWidthDp(panelW);
         assertEquals(273, left);
         assertEquals(296, right);
-        // "Körperrüstung:" 14 chars at 12sp fits the 100dp label column;
-        // "Lederrüstung 4 Def" gets 152dp (fits single-line on device).
-        assertTrue(m.armorLabelWidth >= 100);
-        assertEquals(152, m.armorValueWidthDp(left));
-        assertTrue(m.armorValueWidthDp(left) >= 150);
+        // "Körperrüstung:" 14 chars at 12sp fits the verified 104dp label column;
+        // "Lederrüstung 4 Def" gets 148dp (>= the 144dp verified single-line in Round 5).
+        assertEquals(104, m.armorLabelWidth);
+        assertEquals(148, m.armorValueWidthDp(left));
+        assertTrue(m.armorValueWidthDp(left) >= 144);
         // "Flammenschwert +3" gets 120dp; 2-line wrap allowed in 44dp row.
         assertEquals(120, m.itemLabelWidthDp(right));
         assertTrue(m.itemLabelWidthDp(right) >= 115);
@@ -73,6 +74,8 @@ public class InventoryLayoutTest {
         assertEquals(293, bodyH);
         // Left stack with wrapped 2-line Werte text stays within the real
         // ~238dp body height measured on the 640x360dp device viewport.
+        // Compact weapon/armor values are single-line (autosized for long names),
+        // so only Werte can take two lines; stack height is fixed at 225dp.
         assertEquals(225, m.leftContentHeightDp(2));
         assertTrue(m.leftContentHeightDp(2) <= 230);
         assertTrue(m.leftContentHeightDp(2) <= bodyH);
@@ -86,7 +89,7 @@ public class InventoryLayoutTest {
         int right = m.rightPaneWidthDp(panelW);
         assertEquals(255, left);
         assertEquals(276, right);
-        assertEquals(134, m.armorValueWidthDp(left));
+        assertEquals(130, m.armorValueWidthDp(left));
         assertEquals(100, m.itemLabelWidthDp(right));
         int bodyH = m.bodyHeightDp(panelHeight(340f));
         assertTrue(m.leftContentHeightDp(2) <= bodyH);

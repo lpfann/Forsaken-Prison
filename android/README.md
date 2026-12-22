@@ -57,8 +57,9 @@ Touch (Landscape):
   das Inventar offen ist. Pausenmenü und Inventar stapeln sich nicht.
   `InventoryLayout` wählt anhand der tatsächlichen Inhaltsgröße in dp das
   Standard-Layout (breite Screens, z. B. 2400x1080) oder ein kompaktes Layout
-  mit kleineren Schriften/Icons, schmalerer Label-Spalte, 48/52-Split und
-  umbrechenden Werten/Itemnamen (z. B. 1920x1080@420 und 1280x720@320); links
+  mit kleineren Schriften/Icons, schmalerer Label-Spalte, 48/52-Split,
+  einzeiligen (bei sehr langen Namen automatisch verkleinerten) Ausrüstungswerten
+  und umbrechenden Itemnamen (z. B. 1920x1080@420 und 1280x720@320); links
   und rechts scrollen bei Bedarf unabhängig mit sichtbarer Scrollleiste.
 - **Menü** (oben rechts): Pausenmenü (Weiterspielen, Speichern, Laden, Hilfe,
   Credits, Zum Hauptmenü, Beenden).

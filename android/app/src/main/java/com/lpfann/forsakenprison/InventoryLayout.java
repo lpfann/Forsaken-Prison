@@ -92,7 +92,7 @@ final class InventoryLayout {
             weaponRowMinHeight = 19;
             weaponTextGap = 4;
 
-            armorLabelWidth = 100;
+            armorLabelWidth = 104;
             armorIconDp = 18;
             armorRowMinHeight = 19;
             armorGap = 3;
