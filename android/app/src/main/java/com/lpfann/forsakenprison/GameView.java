@@ -90,8 +90,13 @@ public final class GameView extends View implements Observer {
     private int cachedMapH = -1;
 
     // Snapshots vom Game-Loop-Thread
-    private volatile char[][] map;
-    private volatile boolean[][] fogofwar;
+    private final Object snapshotLock = new Object();
+    private char[][] map;
+    private boolean[][] fogofwar;
+    private int dungeonGeneration = 0;
+    private int fogGeneration = 0;
+    private int cachedDungeonGeneration = -1;
+    private int cachedFogGeneration = -1;
     private volatile List<EntitySnap> entitySnaps = Collections.emptyList();
     private volatile List<EffectSnap> effectSnaps = Collections.emptyList();
     private volatile PlayerSnap playerSnap;
@@ -327,7 +332,13 @@ public final class GameView extends View implements Observer {
 
     @Override
     public void update(char[][] map) {
-        this.map = map;
+        synchronized (snapshotLock) {
+            this.map = map;
+            if (MainModel.dungeonrepaint) {
+                MainModel.dungeonrepaint = false;
+                dungeonGeneration++;
+            }
+        }
         postInvalidate();
     }
 
@@ -400,7 +411,13 @@ public final class GameView extends View implements Observer {
         for (int i = 0; i < f.length; i++) {
             copy[i] = f[i].clone();
         }
-        fogofwar = copy;
+        synchronized (snapshotLock) {
+            fogofwar = copy;
+            if (MainModel.fogofwarrepaint) {
+                MainModel.fogofwarrepaint = false;
+                fogGeneration++;
+            }
+        }
     }
 
     private void notifyGameOverOnce(MainModel mm) {
@@ -502,11 +519,21 @@ public final class GameView extends View implements Observer {
         float top = safeTop + (availH - worldH) / 2f;
         float scale = worldW / (VIEWPORTWIDTH * FIELDSIZE);
 
-        char[][] mapRef = map;
-        PlayerSnap ps = playerSnap;
+        char[][] mapRef;
+        boolean[][] fogRef;
+        int dGen;
+        int fGen;
+        PlayerSnap ps;
+        synchronized (snapshotLock) {
+            mapRef = map;
+            fogRef = fogofwar;
+            dGen = dungeonGeneration;
+            fGen = fogGeneration;
+            ps = playerSnap;
+        }
         if (mapRef != null && ps != null) {
             updateViewport(ps, mapRef);
-            updateCaches(mapRef);
+            updateCaches(mapRef, fogRef, dGen, fGen);
             canvas.save();
             canvas.clipRect(left, top, left + worldW, top + worldH);
             canvas.translate(left, top);
@@ -555,11 +582,11 @@ public final class GameView extends View implements Observer {
         }
     }
 
-    private void updateCaches(char[][] mapRef) {
+    private void updateCaches(char[][] mapRef, boolean[][] fog, int dGen, int fGen) {
         int mw = mapRef[0].length;
         int mh = mapRef.length;
-        if (dungeonBitmap == null || cachedMapW != mw || cachedMapH != mh || MainModel.dungeonrepaint) {
-            MainModel.dungeonrepaint = false;
+        if (dungeonBitmap == null || cachedMapW != mw || cachedMapH != mh
+                || cachedDungeonGeneration != dGen) {
             if (dungeonBitmap != null && (cachedMapW != mw || cachedMapH != mh)) {
                 dungeonBitmap.recycle();
                 dungeonBitmap = null;
@@ -582,13 +609,12 @@ public final class GameView extends View implements Observer {
             }
             cachedMapW = mw;
             cachedMapH = mh;
+            cachedDungeonGeneration = dGen;
         }
 
-        boolean[][] fog = fogofwar;
         boolean fogDimsChanged = fogBitmap != null
                 && (fogBitmap.getWidth() != mw * FIELDSIZE || fogBitmap.getHeight() != mh * FIELDSIZE);
-        if (fog != null && (fogBitmap == null || fogDimsChanged || MainModel.fogofwarrepaint)) {
-            MainModel.fogofwarrepaint = false;
+        if (fog != null && (fogBitmap == null || fogDimsChanged || cachedFogGeneration != fGen)) {
             if (fogBitmap != null && (fogBitmap.getWidth() != mw * FIELDSIZE || fogBitmap.getHeight() != mh * FIELDSIZE)) {
                 fogBitmap.recycle();
                 fogBitmap = null;
@@ -609,6 +635,7 @@ public final class GameView extends View implements Observer {
                     }
                 }
             }
+            cachedFogGeneration = fGen;
         }
     }
 
