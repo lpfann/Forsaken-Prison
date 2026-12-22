@@ -49,6 +49,11 @@ Touch (Landscape):
 - **Angriff** (unten rechts, groß): Monster in Blickrichtung angreifen.
 - **Aktion**: Türen, Truhen und benutzbare Gegenstände benutzen.
 - **Trank**: Heiltrank benutzen (es wird immer der kleinste verfügbare genommen).
+- **Inventar** (oben rechts, links neben Menü): öffnet den Inventar-Bildschirm
+  und pausiert das Spiel. Zeigt Waffe, Rüstungsslots, Verteidigung, Schaden,
+  Münzen, Trankvorräte und alle Inventar-Items (Benutzen/Verkaufen pro Zeile).
+  Schließen setzt das Spiel fort; das Spiel bleibt pausiert, solange das
+  Inventar offen ist. Pausenmenü und Inventar stapeln sich nicht.
 - **Menü** (oben rechts): Pausenmenü (Weiterspielen, Speichern, Laden, Hilfe,
   Credits, Zum Hauptmenü, Beenden).
 
@@ -58,12 +63,19 @@ Hardware-Tastatur (z. B. für adb/Emulator):
 - Leertaste: Angriff
 - E: Aktion
 - R: Trank
-- Esc: Pausenmenü
+- I: Inventar öffnen/schließen
+- Esc: Pausenmenü (bzw. Inventar/Hilfe/Credits schließen)
 - F5: Schnellspeichern
 - F9: Schnellladen
 
-Zurück-Taste (System-Back): schließt Hilfe/Credits/Pausenmenü bzw. wechselt
-Story → Menü, Spiel → Pausenmenü, Game Over → Hauptmenü, Menü → beenden.
+Zurück-Taste (System-Back): schließt zuerst das Inventar, dann Hilfe/Credits/
+Pausenmenü bzw. wechselt Story → Menü, Spiel → Pausenmenü, Game Over →
+Hauptmenü, Menü → beenden.
+
+Sound: Effekte (Treffer, Tod, Tür, Truhe, Level-Up, Schritte) laufen über
+einen SoundPool-`Observer` (`SoundPlayer`) und folgen der Schrittschritt-Kadenz
+aus `Spiel.View.Sounds`; die Audioausgabe wird bei `onPause`/`onResume`
+pausiert/fortgesetzt und bei `onDestroy` freigegeben.
 
 ## Speicherstand
 
@@ -75,16 +87,25 @@ werden per Toast gemeldet). Gespeichert wird das vollständige `MainModel`
 ## Architektur
 
 - `GameController`: besitzt `MainModel` und den Game-Loop-Thread (Port von
-  `Spiel.Controller.Controller`), kapselt Eingaben, Speichern/Laden.
+  `Spiel.Controller.Controller`), kapselt Eingaben, Speichern/Laden und hält
+  eine Observer-Liste (`GameView` + `SoundPlayer`), die nach Neustart und Laden
+  automatisch am neuen Modell registriert wird.
+- `ModelLifecycle`: reiner Java-Helfer, der ausstehende Fog-of-War-Berechnung
+  und Repaint-Markierungen vor dem Benachrichtigen der Observer abarbeitet.
 - `GameView`: Custom-View, Port von `Fieldpainter` + `Statspanel` (Sprites,
   Viewport, Fog-of-War-Cache, Entities, Effekte, HUD, Nachrichtenlog,
-  Touch-Steuerung).
+  Touch-Steuerung inkl. Inventar- und Menü-Button oben rechts).
 - `TouchControlsState`: reine Java-Zustandsmaschine für D-Pad/Multi-Touch/Buttons
   (unit-testbar).
+- `SoundPlayer`/`SoundRule`: Android-SoundPool-Observer bzw. reine
+  Nachbildung der Desktop-Soundlogik (Schrittschritt-Kadenz, unit-testbar).
+- `InventoryText`: reine Textformatierung für den Inventar-Bildschirm
+  (unit-testbar); Icons werden gecacht aus `items1.png` und `items/<Typ> (<n>).png`.
 - `MessageLog`: thread-sicherer Ringpuffer für `System.out` (unit-testbar),
   leitet Zeilen zusätzlich an `android.util.Log`.
-- `MainActivity`: Menü, Story, Hilfe, Credits, Pause, Game Over, Immersive
-  Fullscreen und Window-Insets.
+- `MainActivity`: Menü, Story, Inventar, Hilfe, Credits, Pause, Game Over,
+  Immersive Fullscreen und Window-Insets (nur Display-Cutout + Pflicht-Gesten,
+  Systemleisten sind ausgeblendet).
 
 ## Tests
 
@@ -92,10 +113,9 @@ werden per Toast gemeldet). Gespeichert wird das vollständige `MainModel`
 
 - `RGBTest`: Konstanten, Equals/HashCode, Serialisierung.
 - `MainModelSerializationTest`: Save/Load-Roundtrip des echten Spielmodells.
-- `TouchControlsStateTest`: D-Pad, Sliden, Release, Multi-Touch, Hit-Regionen.
+- `ModelLifecycleTest`: Fog-of-War wird vor dem Anzeigen frisch berechnet.
+- `TouchControlsStateTest`: D-Pad, Sliden, Release, Multi-Touch, Hit-Regionen,
+  Inventar-/Menü-Buttons oben rechts.
+- `InventoryTextTest`: Item-/Waffen-/Rüstungstexte des Inventars.
+- `SoundRuleTest`: Event-Zuordnung und Schrittschritt-Kadenz.
 - `MessageLogTest`: Ringpuffer und PrintStream-Zeilenaufteilung.
-
-## Noch offen (Runde 2)
-
-- Inventar-Bildschirm (Taste I ist in dieser Runde bewusst nicht belegt).
-- Soundausgabe.

@@ -39,7 +39,7 @@ import Spiel.model.Entities.Items.Waffe;
 import Spiel.model.Entities.Player;
 
 /**
- * Einzige Activity: Menü, Story, Spiel, Pause, Hilfe, Credits, Game Over.
+ * Einzige Activity: Menü, Story, Spiel, Inventar, Pause, Hilfe, Credits, Game Over.
  */
 public class MainActivity extends Activity implements GameView.Listener {
 
