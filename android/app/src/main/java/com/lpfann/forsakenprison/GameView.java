@@ -118,6 +118,7 @@ public final class GameView extends View implements Observer {
     private final Paint controlStrokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint controlTextPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint hudBgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint logBgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF spriteDst = new RectF();
     private final Rect tileDst = new Rect();
     private final RectF tempRect = new RectF();
@@ -146,7 +147,8 @@ public final class GameView extends View implements Observer {
         controlTextPaint.setColor(Color.WHITE);
         controlTextPaint.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
         controlTextPaint.setTextAlign(Paint.Align.CENTER);
-        hudBgPaint.setColor(0x99000000);
+        hudBgPaint.setColor(0xCC000000);
+        logBgPaint.setColor(0xDD000000);
         controlStrokePaint.setStyle(Paint.Style.STROKE);
 
         loadAssets();
@@ -799,60 +801,95 @@ public final class GameView extends View implements Observer {
         }
     }
 
+    private float hudPadding() {
+        return 4f * density;
+    }
+
+    private float hudIconSize() {
+        return 16f * density;
+    }
+
+    private float hudRowHeight() {
+        return 16f * density;
+    }
+
+    private float hudRowGap() {
+        return 1f * density;
+    }
+
+    private float hudTotalHeight() {
+        return hudPadding() * 2f + hudRowHeight() * 2f + hudRowGap();
+    }
+
     private void drawHud(Canvas canvas, int w, int h, PlayerSnap ps) {
         if (ps == null) {
             return;
         }
-        String[] labels = {
-                "HP: " + ps.hp,
-                "XP: " + ps.xp,
-                ": " + ps.lvl,
-                "DMG: " + ps.dmg,
-                "DEF: " + ps.defence
+        String[][] labels = {
+                {"HP: " + ps.hp, "XP: " + ps.xp, "LVL: " + ps.lvl},
+                {"DMG: " + ps.dmg, "DEF: " + ps.defence}
         };
-        Bitmap[] icons = {heartIcon, tomeIcon, lvlIcon, daggerIcon, shieldIcon};
+        Bitmap[][] icons = {
+                {heartIcon, tomeIcon, lvlIcon},
+                {daggerIcon, shieldIcon}
+        };
 
-        float pad = 6f * density;
-        float iconSize = 20f * density;
-        float gapIconText = 4f * density;
-        float gapItems = 10f * density;
+        float pad = hudPadding();
+        float iconSize = hudIconSize();
+        float gapIconText = 2f * density;
+        float gapItems = 6f * density;
+        float rowH = hudRowHeight();
+        float rowGap = hudRowGap();
         float left = safeLeft + 8f * density;
         float top = safeTop + 8f * density;
-        float rowH = iconSize + 4f * density;
 
         float menuLeft = touch.getTopRightLeft();
         float maxW = menuLeft - left - 12f * density;
         if (maxW < 80f * density) {
             maxW = w - left - 16f * density;
         }
-        float textSize = 13f * density;
+        float textSize = 10.5f * density;
         hudTextPaint.setTextSize(textSize);
-        float total = measureHud(labels, icons, iconSize, gapIconText, gapItems);
-        if (total > maxW && total > 0) {
-            textSize = Math.max(8f * density, textSize * maxW / total);
+        float maxRow = Math.max(
+                measureHudRow(labels[0], icons[0], iconSize, gapIconText, gapItems),
+                measureHudRow(labels[1], icons[1], iconSize, gapIconText, gapItems));
+        for (int attempt = 0; attempt < 3 && maxRow > maxW && maxRow > 0; attempt++) {
+            textSize = Math.max(8f * density, textSize * maxW / maxRow);
             hudTextPaint.setTextSize(textSize);
-            total = measureHud(labels, icons, iconSize, gapIconText, gapItems);
+            maxRow = Math.max(
+                    measureHudRow(labels[0], icons[0], iconSize, gapIconText, gapItems),
+                    measureHudRow(labels[1], icons[1], iconSize, gapIconText, gapItems));
         }
 
-        tempRect.set(left, top, left + total + pad * 2, top + rowH + pad * 2);
+        float boxW = Math.min(maxRow, maxW) + pad * 2f;
+        tempRect.set(left, top, left + boxW, top + hudTotalHeight());
         canvas.drawRoundRect(tempRect, 6f * density, 6f * density, hudBgPaint);
 
-        float x = left + pad;
         Paint.FontMetrics fm = hudTextPaint.getFontMetrics();
-        float centerY = top + pad + rowH / 2f;
-        float baseline = centerY - (fm.ascent + fm.descent) / 2f;
-        for (int i = 0; i < labels.length; i++) {
-            if (icons[i] != null) {
-                spriteDst.set(x, centerY - iconSize / 2f, x + iconSize, centerY + iconSize / 2f);
-                canvas.drawBitmap(icons[i], null, spriteDst, spritePaint);
+        for (int row = 0; row < labels.length; row++) {
+            float rowTop = top + pad + row * (rowH + rowGap);
+            float centerY = rowTop + rowH / 2f;
+            float baseline = centerY - (fm.ascent + fm.descent) / 2f;
+            float x = left + pad;
+            String[] rowLabels = labels[row];
+            Bitmap[] rowIcons = icons[row];
+            for (int i = 0; i < rowLabels.length; i++) {
+                if (rowIcons[i] != null) {
+                    spriteDst.set(x, centerY - iconSize / 2f, x + iconSize, centerY + iconSize / 2f);
+                    canvas.drawBitmap(rowIcons[i], null, spriteDst, spritePaint);
+                }
+                x += iconSize + gapIconText;
+                canvas.drawText(rowLabels[i], x, baseline, hudTextPaint);
+                x += hudTextPaint.measureText(rowLabels[i]);
+                if (i < rowLabels.length - 1) {
+                    x += gapItems;
+                }
             }
-            x += iconSize + gapIconText;
-            canvas.drawText(labels[i], x, baseline, hudTextPaint);
-            x += hudTextPaint.measureText(labels[i]) + gapItems;
         }
     }
 
-    private float measureHud(String[] labels, Bitmap[] icons, float iconSize, float gapIconText, float gapItems) {
+    private float measureHudRow(String[] labels, Bitmap[] icons, float iconSize,
+                                float gapIconText, float gapItems) {
         float total = 0;
         for (int i = 0; i < labels.length; i++) {
             total += iconSize + gapIconText + hudTextPaint.measureText(labels[i]);
@@ -869,7 +906,7 @@ public final class GameView extends View implements Observer {
             return;
         }
         float left = safeLeft + 8f * density;
-        float top = safeTop + 8f * density + 44f * density;
+        float top = safeTop + 8f * density + hudTotalHeight() + 4f * density;
         float menuLeft = touch.getTopRightLeft();
         float maxW = menuLeft - left - 12f * density;
         if (maxW < 120f * density) {
@@ -889,7 +926,7 @@ public final class GameView extends View implements Observer {
             maxLineW = Math.max(maxLineW, hudTextPaint.measureText(ellipsized[i]));
         }
         tempRect.set(left, top, left + maxLineW + pad * 2, top + lineH * lines.size() + pad * 2);
-        canvas.drawRoundRect(tempRect, 5f * density, 5f * density, hudBgPaint);
+        canvas.drawRoundRect(tempRect, 5f * density, 5f * density, logBgPaint);
         float baseline = top + pad - fm.ascent;
         for (String line : ellipsized) {
             canvas.drawText(line, left + pad, baseline, hudTextPaint);

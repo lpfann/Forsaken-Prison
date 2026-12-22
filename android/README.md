@@ -50,10 +50,11 @@ Touch (Landscape):
 - **Aktion**: Türen, Truhen und benutzbare Gegenstände benutzen.
 - **Trank**: Heiltrank benutzen (es wird immer der kleinste verfügbare genommen).
 - **Inventar** (oben rechts, links neben Menü): öffnet den Inventar-Bildschirm
-  und pausiert das Spiel. Zeigt Waffe, Rüstungsslots, Verteidigung, Schaden,
-  Münzen, Trankvorräte und alle Inventar-Items (Benutzen/Verkaufen pro Zeile).
-  Schließen setzt das Spiel fort; das Spiel bleibt pausiert, solange das
-  Inventar offen ist. Pausenmenü und Inventar stapeln sich nicht.
+  als zentriertes, nahezu deckendes Panel und pausiert das Spiel. Links stehen
+  Waffe, Rüstungsslots, Werte und Trankvorräte fest sichtbar, rechts die
+  scrollbare Item-Liste (Benutzen/Verkaufen pro Zeile); Schließen sitzt im
+  Header. Schließen setzt das Spiel fort; das Spiel bleibt pausiert, solange
+  das Inventar offen ist. Pausenmenü und Inventar stapeln sich nicht.
 - **Menü** (oben rechts): Pausenmenü (Weiterspielen, Speichern, Laden, Hilfe,
   Credits, Zum Hauptmenü, Beenden).
 
@@ -93,8 +94,8 @@ werden per Toast gemeldet). Gespeichert wird das vollständige `MainModel`
 - `ModelLifecycle`: reiner Java-Helfer, der ausstehende Fog-of-War-Berechnung
   und Repaint-Markierungen vor dem Benachrichtigen der Observer abarbeitet.
 - `GameView`: Custom-View, Port von `Fieldpainter` + `Statspanel` (Sprites,
-  Viewport, Fog-of-War-Cache, Entities, Effekte, HUD, Nachrichtenlog,
-  Touch-Steuerung inkl. Inventar- und Menü-Button oben rechts).
+  Viewport, Fog-of-War-Cache, Entities, Effekte, kompaktes zweizeiliges HUD,
+  Nachrichtenlog, Touch-Steuerung inkl. Inventar- und Menü-Button oben rechts).
 - `TouchControlsState`: reine Java-Zustandsmaschine für D-Pad/Multi-Touch/Buttons
   (unit-testbar).
 - `SoundPlayer`/`SoundRule`: Android-SoundPool-Observer bzw. reine
