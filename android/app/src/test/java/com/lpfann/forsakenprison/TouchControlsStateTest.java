@@ -1,0 +1,175 @@
+package com.lpfann.forsakenprison;
+
+import org.junit.Before;
+import org.junit.Test;
+
+import java.util.ArrayList;
+import java.util.List;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+
+public class TouchControlsStateTest {
+
+    private TouchControlsState state;
+    private List<TouchControlsState.Action> downActions;
+    private List<TouchControlsState.Action> upActions;
+
+    @Before
+    public void setUp() {
+        state = new TouchControlsState();
+        state.configure(1000, 600, 0, 0, 0, 0, 2f);
+        downActions = new ArrayList<>();
+        upActions = new ArrayList<>();
+        state.setListener(new TouchControlsState.Listener() {
+            @Override
+            public void onDirectionChanged(boolean up, boolean down, boolean left, boolean right) {
+            }
+
+            @Override
+            public void onButtonDown(TouchControlsState.Action action) {
+                downActions.add(action);
+            }
+
+            @Override
+            public void onButtonUp(TouchControlsState.Action action) {
+                upActions.add(action);
+            }
+        });
+    }
+
+    @Test
+    public void dpadPressSetsExactlyOneDirection() {
+        assertTrue(state.onPointerDown(1, state.getDpadCx(), state.getDpadCy() - state.getDpadRadius() * 0.6f));
+        assertTrue(state.isUp());
+        assertFalse(state.isDown());
+        assertFalse(state.isLeft());
+        assertFalse(state.isRight());
+        assertEquals(TouchControlsState.DIR_UP, state.getDirection());
+    }
+
+    @Test
+    public void slidingSwitchesDirectionAndClearsOld() {
+        float cx = state.getDpadCx();
+        float cy = state.getDpadCy();
+        float r = state.getDpadRadius();
+        state.onPointerDown(1, cx, cy - r * 0.6f);
+        assertTrue(state.isUp());
+
+        state.onPointerMove(1, cx + r * 0.6f, cy);
+        assertTrue(state.isRight());
+        assertFalse(state.isUp());
+        assertFalse(state.isDown());
+        assertFalse(state.isLeft());
+
+        state.onPointerMove(1, cx, cy + r * 0.6f);
+        assertTrue(state.isDown());
+        assertFalse(state.isRight());
+
+        state.onPointerMove(1, cx - r * 0.6f, cy);
+        assertTrue(state.isLeft());
+        assertFalse(state.isDown());
+
+        // Zurück in die Deadzone: keine Richtung
+        state.onPointerMove(1, cx, cy);
+        assertEquals(TouchControlsState.DIR_NONE, state.getDirection());
+    }
+
+    @Test
+    public void releaseClearsAllDirections() {
+        float cx = state.getDpadCx();
+        float cy = state.getDpadCy();
+        float r = state.getDpadRadius();
+        state.onPointerDown(7, cx + r * 0.6f, cy);
+        assertTrue(state.isRight());
+        state.onPointerUp(7, cx + r * 0.6f, cy);
+        assertFalse(state.isUp());
+        assertFalse(state.isDown());
+        assertFalse(state.isLeft());
+        assertFalse(state.isRight());
+        assertFalse(state.isDpadActive());
+    }
+
+    @Test
+    public void secondPointerDoesNotDisturbDpadFinger() {
+        float cx = state.getDpadCx();
+        float cy = state.getDpadCy();
+        float r = state.getDpadRadius();
+        state.onPointerDown(1, cx, cy - r * 0.6f);
+        assertTrue(state.isUp());
+
+        // Zweiter Finger tippt Angriff
+        state.onPointerDown(2, state.getAttackCx(), state.getAttackCy());
+        assertTrue(state.isUp());
+        assertEquals(1, downActions.size());
+        assertEquals(TouchControlsState.Action.ATTACK, downActions.get(0));
+        assertTrue(state.isButtonPressed(TouchControlsState.Action.ATTACK));
+
+        // Zweiter Finger bewegt sich (Slide) - D-Pad bleibt unberührt
+        state.onPointerMove(2, state.getAttackCx() + 10, state.getAttackCy() + 10);
+        assertTrue(state.isUp());
+
+        state.onPointerUp(2, state.getAttackCx(), state.getAttackCy());
+        assertTrue(state.isUp());
+        assertFalse(state.isButtonPressed(TouchControlsState.Action.ATTACK));
+        assertEquals(1, upActions.size());
+
+        // D-Pad-Finger weiter bewegen funktioniert noch
+        state.onPointerMove(1, cx + r * 0.6f, cy);
+        assertTrue(state.isRight());
+        assertFalse(state.isUp());
+    }
+
+    @Test
+    public void simultaneousAttackTapWhileHoldingDirectionKeepsMovement() {
+        state.onPointerDown(1, state.getDpadCx() + state.getDpadRadius() * 0.6f, state.getDpadCy());
+        assertTrue(state.isRight());
+        state.onPointerDown(2, state.getAttackCx(), state.getAttackCy());
+        assertTrue(state.isRight());
+        assertTrue(downActions.contains(TouchControlsState.Action.ATTACK));
+        state.onPointerUp(2, state.getAttackCx(), state.getAttackCy());
+        assertTrue(state.isRight());
+        assertFalse(state.isUp());
+        assertFalse(state.isDown());
+        assertFalse(state.isLeft());
+    }
+
+    @Test
+    public void hitRegionsMapToCorrectActions() {
+        assertEquals(TouchControlsState.Action.ATTACK,
+                state.hitTestButton(state.getAttackCx(), state.getAttackCy()));
+        assertEquals(TouchControlsState.Action.ACTION,
+                state.hitTestButton(state.getActionCx(), state.getActionCy()));
+        assertEquals(TouchControlsState.Action.POTION,
+                state.hitTestButton(state.getPotionCx(), state.getPotionCy()));
+        assertEquals(TouchControlsState.Action.MENU,
+                state.hitTestButton((state.getMenuLeft() + state.getMenuRight()) / 2f,
+                        (state.getMenuTop() + state.getMenuBottom()) / 2f));
+        assertNull(state.hitTestButton(state.getDpadCx(), state.getDpadCy()));
+        assertNull(state.hitTestButton(0, 0));
+
+        state.onPointerDown(10, state.getActionCx(), state.getActionCy());
+        state.onPointerDown(11, state.getPotionCx(), state.getPotionCy());
+        state.onPointerDown(12, (state.getMenuLeft() + state.getMenuRight()) / 2f,
+                (state.getMenuTop() + state.getMenuBottom()) / 2f);
+        assertEquals(3, downActions.size());
+        assertTrue(downActions.contains(TouchControlsState.Action.ACTION));
+        assertTrue(downActions.contains(TouchControlsState.Action.POTION));
+        assertTrue(downActions.contains(TouchControlsState.Action.MENU));
+        assertTrue(state.isButtonPressed(TouchControlsState.Action.MENU));
+    }
+
+    @Test
+    public void cancelClearsEverythingAndNotifiesButtonUp() {
+        state.onPointerDown(1, state.getDpadCx(), state.getDpadCy() - state.getDpadRadius() * 0.6f);
+        state.onPointerDown(2, state.getAttackCx(), state.getAttackCy());
+        assertTrue(state.onPointerCancel());
+        assertEquals(TouchControlsState.DIR_NONE, state.getDirection());
+        assertFalse(state.isDpadActive());
+        assertFalse(state.isButtonPressed(TouchControlsState.Action.ATTACK));
+        assertEquals(1, upActions.size());
+        assertEquals(TouchControlsState.Action.ATTACK, upActions.get(0));
+    }
+}

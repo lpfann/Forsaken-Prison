@@ -1,0 +1,1034 @@
+package com.lpfann.forsakenprison;
+
+import android.content.Context;
+import android.content.res.AssetManager;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.Rect;
+import android.graphics.RectF;
+import android.graphics.Typeface;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.TextPaint;
+import android.text.TextUtils;
+import android.view.HapticFeedbackConstants;
+import android.view.MotionEvent;
+import android.view.View;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
+import Spiel.View.Observer;
+import Spiel.model.MainModel;
+import Spiel.model.RGB;
+import Spiel.model.Entities.Chest;
+import Spiel.model.Entities.Door;
+import Spiel.model.Entities.Effect;
+import Spiel.model.Entities.NPC;
+import Spiel.model.Entities.Player;
+
+/**
+ * Native Android-Renderer (Port von Fieldpainter + Statspanel) samt
+ * Touch-Steuerung und HUD.
+ */
+public final class GameView extends View implements Observer {
+
+    public interface Listener {
+        void onGameOver(int lvl, int coins);
+
+        void onMenuRequested();
+    }
+
+    private static final int FIELDSIZE = 40;
+    private static final int VIEWPORTWIDTH = 16;
+    private static final int VIEWPORTHEIGHT = 10;
+    private static final int RADIUS_X = 8;
+    private static final int RADIUS_Y = 5;
+
+    private final GameController controller;
+    private final AssetManager assets;
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private Listener listener;
+
+    // Sprites
+    private Bitmap[][] playerimage;
+    private Bitmap[][] playerattackingimage;
+    private Bitmap[][] skelettimage;
+    private Bitmap[][] skelettattackingimage;
+    private Bitmap[][] monkimage;
+    private Bitmap[][] monkattackingimage;
+    private Bitmap[] orkimage;
+    private Bitmap[] trollimage;
+    private Bitmap[] chestimage;
+    private Bitmap[] doorimage;
+    private Bitmap[] bloodimage;
+    private Bitmap groundimage;
+    private Bitmap wallimage;
+    private Bitmap keyimage;
+    private Bitmap heartimage;
+    private Bitmap coinimage;
+    private Bitmap[] knightimage;
+    private Bitmap[] stairsimage;
+
+    private Bitmap heartIcon;
+    private Bitmap tomeIcon;
+    private Bitmap daggerIcon;
+    private Bitmap shieldIcon;
+    private Bitmap lvlIcon;
+
+    // Caches
+    private Bitmap dungeonBitmap;
+    private Bitmap fogBitmap;
+    private int cachedMapW = -1;
+    private int cachedMapH = -1;
+
+    // Snapshots vom Game-Loop-Thread
+    private volatile char[][] map;
+    private volatile boolean[][] fogofwar;
+    private volatile List<EntitySnap> entitySnaps = Collections.emptyList();
+    private volatile List<EffectSnap> effectSnaps = Collections.emptyList();
+    private volatile PlayerSnap playerSnap;
+    private volatile int animCounter = 0;
+    private volatile boolean gameoverNotified = false;
+    private double animationDelay = 0;
+
+    // Viewport
+    private int viewportx;
+    private int viewporty;
+
+    // Paint & Layout
+    private final Paint spritePaint = new Paint();
+    private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final TextPaint hudTextPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint controlFillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint controlStrokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint controlTextPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint hudBgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final RectF spriteDst = new RectF();
+    private final Rect tileDst = new Rect();
+    private final RectF tempRect = new RectF();
+    private final Path arrowPath = new Path();
+    private float density = 2f;
+    private int safeLeft = 0, safeRight = 0, safeTop = 0, safeBottom = 0;
+
+    private final TouchControlsState touch = new TouchControlsState();
+
+    public GameView(Context context, GameController controller) {
+        super(context);
+        this.controller = controller;
+        this.assets = context.getAssets();
+        this.density = context.getResources().getDisplayMetrics().density;
+        setFocusable(true);
+        setFocusableInTouchMode(true);
+        setBackgroundColor(0xFF272727);
+
+        spritePaint.setFilterBitmap(false);
+        spritePaint.setAntiAlias(false);
+        spritePaint.setDither(false);
+        textPaint.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
+        textPaint.setColor(Color.WHITE);
+        hudTextPaint.setColor(Color.WHITE);
+        hudTextPaint.setTypeface(Typeface.create(Typeface.SERIF, Typeface.BOLD));
+        controlTextPaint.setColor(Color.WHITE);
+        controlTextPaint.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
+        controlTextPaint.setTextAlign(Paint.Align.CENTER);
+        hudBgPaint.setColor(0x99000000);
+        controlStrokePaint.setStyle(Paint.Style.STROKE);
+
+        loadAssets();
+        touch.setListener(new TouchControlsState.Listener() {
+            @Override
+            public void onDirectionChanged(boolean up, boolean down, boolean left, boolean right) {
+                GameView.this.controller.setPlayerDirection(up, down, left, right);
+            }
+
+            @Override
+            public void onButtonDown(TouchControlsState.Action action) {
+                handleActionButton(action);
+            }
+
+            @Override
+            public void onButtonUp(TouchControlsState.Action action) {
+            }
+        });
+    }
+
+    public void setListener(Listener listener) {
+        this.listener = listener;
+    }
+
+    public void setSafeInsets(int left, int top, int right, int bottom) {
+        safeLeft = left;
+        safeTop = top;
+        safeRight = right;
+        safeBottom = bottom;
+        configureTouch(getWidth(), getHeight());
+        invalidate();
+    }
+
+    private void handleActionButton(TouchControlsState.Action action) {
+        switch (action) {
+            case ATTACK:
+                performHaptic();
+                controller.attack();
+                break;
+            case ACTION:
+                performHaptic();
+                controller.action();
+                break;
+            case POTION:
+                performHaptic();
+                controller.usePotion();
+                break;
+            case MENU:
+                if (listener != null) {
+                    listener.onMenuRequested();
+                }
+                break;
+        }
+        invalidate();
+    }
+
+    private void performHaptic() {
+        try {
+            performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+        } catch (Exception ignored) {
+        }
+    }
+
+    public void cancelTouches() {
+        if (touch.onPointerCancel()) {
+            invalidate();
+        }
+        controller.setPlayerDirection(false, false, false, false);
+    }
+
+    // ---------------------------------------------------------------- assets
+
+    private void loadAssets() {
+        try {
+            groundimage = decode("resources/groundDun.png");
+            wallimage = decode("resources/HBlockDun.png");
+            keyimage = decode("resources/key.png");
+            heartimage = decode("resources/heart.png");
+            coinimage = decode("resources/coin.png");
+            heartIcon = decode("resources/heart.png");
+            tomeIcon = decode("resources/tome.png");
+            daggerIcon = decode("resources/dagger.png");
+            shieldIcon = decode("resources/shield.png");
+            lvlIcon = decode("resources/LVL.png");
+
+            playerimage = enlargePic(loadPic2D("resources/new-player.png", 64, 64), 10, 15);
+            playerattackingimage = enlargePic(loadPic2D("resources/new-player-attack.png", 64, 64), 10, 15);
+            skelettimage = enlargePic(loadPic2D("resources/skeleton-walking.png", 64, 64), 10, 15);
+            skelettattackingimage = enlargePic(loadPic2D("resources/skeleton-attacking.png", 64, 64), 10, 15);
+            monkimage = enlargePic(loadPic2D("resources/evil-monk-walking.png", 64, 64), 10, 15);
+            monkattackingimage = enlargePic(loadPic2D("resources/evil-monk-attacking.png", 64, 64), 10, 15);
+            orkimage = loadPic1D("resources/ork.png", 38);
+            trollimage = loadPic1D("resources/troll.png", 20);
+            doorimage = loadPic1D("resources/new-door.png", 24);
+            chestimage = loadPic1D("resources/chest.png", 32);
+            bloodimage = loadPic1D("resources/bloodsplatter.png", 20);
+            knightimage = loadPic1D("resources/knight.png", 40);
+            stairsimage = loadPic1D("resources/stairs.png", 40);
+        } catch (IOException e) {
+            android.util.Log.e("ForsakenPrison", "Asset loading failed", e);
+        }
+    }
+
+    private Bitmap decode(String path) throws IOException {
+        BitmapFactory.Options opts = new BitmapFactory.Options();
+        opts.inScaled = false;
+        opts.inPreferredConfig = Bitmap.Config.ARGB_8888;
+        try (InputStream in = assets.open(path)) {
+            Bitmap bmp = BitmapFactory.decodeStream(in, null, opts);
+            if (bmp == null) {
+                throw new IOException("Bild konnte nicht gelesen werden: " + path);
+            }
+            return bmp;
+        }
+    }
+
+    private Bitmap[] loadPic1D(String path, int width) throws IOException {
+        Bitmap pic = decode(path);
+        int anzahl = pic.getWidth() / width;
+        Bitmap[] pics = new Bitmap[anzahl];
+        int sliceW = pic.getWidth() / anzahl;
+        for (int i = 0; i < anzahl; i++) {
+            pics[i] = Bitmap.createBitmap(pic, i * sliceW, 0, sliceW, pic.getHeight());
+        }
+        return pics;
+    }
+
+    private Bitmap[][] loadPic2D(String path, int width, int height) throws IOException {
+        Bitmap pic = decode(path);
+        int anzahlx = pic.getWidth() / width;
+        int anzahly = pic.getHeight() / height;
+        Bitmap[][] pics = new Bitmap[anzahlx][anzahly];
+        for (int i = 0; i < anzahlx; i++) {
+            for (int j = 0; j < anzahly; j++) {
+                pics[i][j] = Bitmap.createBitmap(pic, i * width, j * height, width, height);
+            }
+        }
+        return pics;
+    }
+
+    private Bitmap[][] enlargePic(Bitmap[][] img, int cropx, int cropy) {
+        Bitmap[][] bigger = new Bitmap[img.length][img[0].length];
+        for (int i = 0; i < img.length; i++) {
+            for (int j = 0; j < img[0].length; j++) {
+                try {
+                    Bitmap src = img[i][j];
+                    bigger[i][j] = Bitmap.createBitmap(src, cropx, cropy,
+                            src.getWidth() - 2 * cropx, src.getHeight() - cropy);
+                } catch (Exception e) {
+                    bigger[i][j] = img[i][j];
+                }
+            }
+        }
+        return bigger;
+    }
+
+    // -------------------------------------------------------------- observer
+
+    @Override
+    public void update(transEnum enu, MainModel mm) {
+        if (enu == transEnum.entities) {
+            snapshotEntities(mm);
+        } else if (enu == transEnum.fps) {
+            animationDelay += mm.getDelta() / 1e6;
+            if (animationDelay > 100) {
+                animationDelay = 0;
+                animCounter = (animCounter + 1) % 1000;
+            }
+            postInvalidate();
+            return;
+        } else if (enu == transEnum.playerstats) {
+            snapshotPlayer(mm);
+            if (mm.isGameover()) {
+                notifyGameOverOnce(mm);
+            } else {
+                gameoverNotified = false;
+            }
+        } else if (enu == transEnum.fogofwar) {
+            snapshotFog(mm);
+        } else if (enu == transEnum.gameover) {
+            notifyGameOverOnce(mm);
+        }
+        postInvalidate();
+    }
+
+    @Override
+    public void update(char[][] map) {
+        this.map = map;
+        postInvalidate();
+    }
+
+    @Override
+    public void update(sounds s, long delta) {
+    }
+
+    private void snapshotEntities(MainModel mm) {
+        List<NPC> entities = mm.getEntities();
+        List<EntitySnap> snaps = new ArrayList<>(entities.size());
+        for (NPC e : entities) {
+            EntitySnap s = new EntitySnap();
+            s.type = e.getClass().getSimpleName();
+            s.x = e.getX();
+            s.y = e.getY();
+            s.orient = e.getOrientierung();
+            s.walking = e.isWalking();
+            s.attacking = e.isAttacking();
+            s.hit = e.isHit();
+            s.counter = e.getCounter();
+            if (e instanceof Door) {
+                s.flag = ((Door) e).getOpen();
+            } else if (e instanceof Chest) {
+                s.flag = ((Chest) e).isOpened();
+            }
+            snaps.add(s);
+        }
+        entitySnaps = snaps;
+
+        List<Effect> effects = mm.getEffects();
+        List<EffectSnap> esnaps = new ArrayList<>(effects.size());
+        for (Effect e : effects) {
+            EffectSnap es = new EffectSnap();
+            es.x = e.getX();
+            es.y = e.getY();
+            es.content = e.getContent();
+            RGB c = e.getColor();
+            if (c != null) {
+                es.r = c.getR();
+                es.g = c.getG();
+                es.b = c.getB();
+            }
+            esnaps.add(es);
+        }
+        effectSnaps = esnaps;
+    }
+
+    private void snapshotPlayer(MainModel mm) {
+        Player p = mm.getPlayer();
+        if (p == null) {
+            return;
+        }
+        PlayerSnap ps = new PlayerSnap();
+        ps.x = p.getX();
+        ps.y = p.getY();
+        ps.hp = p.getHp();
+        ps.xp = p.getXp();
+        ps.lvl = p.getLvl();
+        ps.dmg = p.getDmg();
+        ps.defence = p.getDefence();
+        playerSnap = ps;
+    }
+
+    private void snapshotFog(MainModel mm) {
+        boolean[][] f = mm.getFogofwar();
+        if (f == null) {
+            return;
+        }
+        boolean[][] copy = new boolean[f.length][];
+        for (int i = 0; i < f.length; i++) {
+            copy[i] = f[i].clone();
+        }
+        fogofwar = copy;
+    }
+
+    private void notifyGameOverOnce(MainModel mm) {
+        if (gameoverNotified) {
+            return;
+        }
+        gameoverNotified = true;
+        final int lvl = mm.getCurrentDungeonLevel();
+        final int coins = mm.getPlayer() != null ? mm.getPlayer().getCoins() : 0;
+        mainHandler.post(new Runnable() {
+            @Override
+            public void run() {
+                if (listener != null) {
+                    listener.onGameOver(lvl, coins);
+                }
+            }
+        });
+    }
+
+    // ---------------------------------------------------------------- layout
+
+    @Override
+    protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+        super.onSizeChanged(w, h, oldw, oldh);
+        configureTouch(w, h);
+    }
+
+    private void configureTouch(int w, int h) {
+        if (w <= 0 || h <= 0) {
+            return;
+        }
+        touch.configure(w, h, safeLeft, safeRight, safeTop, safeBottom, density);
+    }
+
+    // ---------------------------------------------------------------- touch
+
+    @Override
+    public boolean onTouchEvent(MotionEvent event) {
+        int action = event.getActionMasked();
+        boolean changed = false;
+        switch (action) {
+            case MotionEvent.ACTION_DOWN:
+            case MotionEvent.ACTION_POINTER_DOWN: {
+                int idx = event.getActionIndex();
+                changed = touch.onPointerDown(event.getPointerId(idx), event.getX(idx), event.getY(idx));
+                break;
+            }
+            case MotionEvent.ACTION_MOVE: {
+                int count = event.getPointerCount();
+                for (int i = 0; i < count; i++) {
+                    if (touch.onPointerMove(event.getPointerId(i), event.getX(i), event.getY(i))) {
+                        changed = true;
+                    }
+                }
+                break;
+            }
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_POINTER_UP: {
+                int idx = event.getActionIndex();
+                changed = touch.onPointerUp(event.getPointerId(idx), event.getX(idx), event.getY(idx));
+                break;
+            }
+            case MotionEvent.ACTION_CANCEL: {
+                changed = touch.onPointerCancel();
+                break;
+            }
+            default:
+                break;
+        }
+        if (changed) {
+            invalidate();
+        }
+        return true;
+    }
+
+    // ---------------------------------------------------------------- drawing
+
+    @Override
+    protected void onDraw(Canvas canvas) {
+        super.onDraw(canvas);
+        int w = getWidth();
+        int h = getHeight();
+        if (w == 0 || h == 0) {
+            return;
+        }
+        canvas.drawColor(0xFF272727);
+
+        float availW = Math.max(1, w - safeLeft - safeRight);
+        float availH = Math.max(1, h - safeTop - safeBottom);
+        float worldW, worldH;
+        if (availW / availH > 1.6f) {
+            worldH = availH;
+            worldW = worldH * 1.6f;
+        } else {
+            worldW = availW;
+            worldH = worldW / 1.6f;
+        }
+        float left = safeLeft + (availW - worldW) / 2f;
+        float top = safeTop + (availH - worldH) / 2f;
+        float scale = worldW / (VIEWPORTWIDTH * FIELDSIZE);
+
+        char[][] mapRef = map;
+        PlayerSnap ps = playerSnap;
+        if (mapRef != null && ps != null) {
+            updateViewport(ps, mapRef);
+            updateCaches(mapRef);
+            canvas.save();
+            canvas.clipRect(left, top, left + worldW, top + worldH);
+            canvas.translate(left, top);
+            canvas.scale(scale, scale);
+
+            if (dungeonBitmap != null) {
+                canvas.drawBitmap(dungeonBitmap, -viewportx, -viewporty, spritePaint);
+            }
+            drawEntities(canvas);
+            if (fogBitmap != null) {
+                canvas.drawBitmap(fogBitmap, -viewportx, -viewporty, spritePaint);
+            }
+            drawEffects(canvas);
+            canvas.restore();
+        }
+
+        drawHud(canvas, w, h, ps);
+        drawMessageLog(canvas, w);
+        drawControls(canvas);
+    }
+
+    private void updateViewport(PlayerSnap p, char[][] mapRef) {
+        if (p.x / FIELDSIZE < RADIUS_X) {
+            viewportx = 0;
+        } else {
+            viewportx = p.x - RADIUS_X * FIELDSIZE;
+        }
+        if (p.y / FIELDSIZE < RADIUS_Y) {
+            viewporty = 0;
+        } else {
+            viewporty = p.y - RADIUS_Y * FIELDSIZE;
+        }
+        if (mapRef[0].length * FIELDSIZE - p.x < RADIUS_X * FIELDSIZE) {
+            viewportx = p.x - RADIUS_X * FIELDSIZE
+                    - (RADIUS_X * FIELDSIZE - (mapRef[0].length * FIELDSIZE - p.x));
+        }
+        if (mapRef.length * FIELDSIZE - p.y < RADIUS_Y * FIELDSIZE) {
+            viewporty = p.y - RADIUS_Y * FIELDSIZE
+                    - (RADIUS_Y * FIELDSIZE - (mapRef.length * FIELDSIZE - p.y));
+        }
+        if (viewportx < 0) {
+            viewportx = 0;
+        }
+        if (viewporty < 0) {
+            viewporty = 0;
+        }
+    }
+
+    private void updateCaches(char[][] mapRef) {
+        int mw = mapRef[0].length;
+        int mh = mapRef.length;
+        if (dungeonBitmap == null || cachedMapW != mw || cachedMapH != mh || MainModel.dungeonrepaint) {
+            MainModel.dungeonrepaint = false;
+            if (dungeonBitmap != null && (cachedMapW != mw || cachedMapH != mh)) {
+                dungeonBitmap.recycle();
+                dungeonBitmap = null;
+            }
+            if (dungeonBitmap == null) {
+                dungeonBitmap = Bitmap.createBitmap(mw * FIELDSIZE, mh * FIELDSIZE, Bitmap.Config.ARGB_8888);
+            } else {
+                dungeonBitmap.eraseColor(Color.TRANSPARENT);
+            }
+            Canvas c = new Canvas(dungeonBitmap);
+            for (int y = 0; y < mh; y++) {
+                for (int x = 0; x < mw; x++) {
+                    Bitmap tile = mapRef[y][x] == '*' ? wallimage : groundimage;
+                    if (tile == null) {
+                        continue;
+                    }
+                    tileDst.set(x * FIELDSIZE, y * FIELDSIZE, (x + 1) * FIELDSIZE, (y + 1) * FIELDSIZE);
+                    c.drawBitmap(tile, null, tileDst, spritePaint);
+                }
+            }
+            cachedMapW = mw;
+            cachedMapH = mh;
+        }
+
+        boolean[][] fog = fogofwar;
+        boolean fogDimsChanged = fogBitmap != null
+                && (fogBitmap.getWidth() != mw * FIELDSIZE || fogBitmap.getHeight() != mh * FIELDSIZE);
+        if (fog != null && (fogBitmap == null || fogDimsChanged || MainModel.fogofwarrepaint)) {
+            MainModel.fogofwarrepaint = false;
+            if (fogBitmap != null && (fogBitmap.getWidth() != mw * FIELDSIZE || fogBitmap.getHeight() != mh * FIELDSIZE)) {
+                fogBitmap.recycle();
+                fogBitmap = null;
+            }
+            if (fogBitmap == null) {
+                fogBitmap = Bitmap.createBitmap(mw * FIELDSIZE, mh * FIELDSIZE, Bitmap.Config.ARGB_8888);
+            } else {
+                fogBitmap.eraseColor(Color.TRANSPARENT);
+            }
+            Canvas c = new Canvas(fogBitmap);
+            Paint fogPaint = new Paint();
+            fogPaint.setColor(Color.BLACK);
+            for (int y = 0; y < mh && y < fog.length; y++) {
+                for (int x = 0; x < mw && x < fog[y].length; x++) {
+                    if (fog[y][x]) {
+                        tileDst.set(x * FIELDSIZE, y * FIELDSIZE, (x + 1) * FIELDSIZE, (y + 1) * FIELDSIZE);
+                        c.drawRect(tileDst, fogPaint);
+                    }
+                }
+            }
+        }
+    }
+
+    private void drawEntities(Canvas canvas) {
+        List<EntitySnap> snaps = entitySnaps;
+        for (EntitySnap e : snaps) {
+            if (e.x < viewportx - FIELDSIZE || e.x > viewportx + FIELDSIZE + VIEWPORTWIDTH * FIELDSIZE
+                    || e.y < viewporty - FIELDSIZE || e.y > viewporty + FIELDSIZE + VIEWPORTHEIGHT * FIELDSIZE) {
+                continue;
+            }
+            float x1 = e.x - viewportx;
+            float y1 = e.y - viewporty;
+            switch (e.type) {
+                case "Player":
+                    drawHumanoid(canvas, e, x1, y1, playerimage, playerattackingimage);
+                    break;
+                case "EvilMonk":
+                    drawHumanoid(canvas, e, x1, y1, monkimage, monkattackingimage);
+                    break;
+                case "Skelett":
+                    drawHumanoid(canvas, e, x1, y1, skelettimage, skelettattackingimage);
+                    break;
+                case "Door":
+                    drawFrame(canvas, frame1D(doorimage, e.flag ? 1 : 0), x1, y1);
+                    break;
+                case "Chest":
+                    drawFrame(canvas, frame1D(chestimage, e.flag ? 1 : 0), x1, y1);
+                    break;
+                case "Ork":
+                    drawFrame(canvas, frame1D(orkimage, orkIndex(e.orient)), x1, y1);
+                    break;
+                case "Knight":
+                    drawFrame(canvas, frame1D(knightimage, orkIndex(e.orient)), x1, y1);
+                    break;
+                case "Troll":
+                    drawFrame(canvas, frame1D(trollimage, e.hit ? 1 : 0), x1, y1);
+                    break;
+                case "Stairs":
+                    drawFrame(canvas, frame1D(stairsimage, 0), x1, y1);
+                    break;
+                case "Key":
+                    drawFrame(canvas, keyimage, x1, y1);
+                    break;
+                case "Heart":
+                    drawFrame(canvas, heartimage, x1, y1);
+                    break;
+                case "Coin":
+                    drawFrame(canvas, coinimage, x1, y1);
+                    break;
+                default:
+                    break;
+            }
+            if (e.hit) {
+                drawFrame(canvas, frame1D(bloodimage, e.counter), x1, y1);
+            }
+        }
+    }
+
+    private void drawHumanoid(Canvas canvas, EntitySnap e, float x1, float y1,
+                              Bitmap[][] walking, Bitmap[][] attacking) {
+        int dir = dirIndex(e.orient);
+        Bitmap bmp;
+        if (e.walking) {
+            int frame = animCounter % 8;
+            bmp = frame2D(walking, frame, dir);
+        } else if (e.attacking) {
+            int frame = animCounter % 5;
+            bmp = frame2D(attacking, frame, dir);
+        } else {
+            bmp = frame2D(walking, 0, dir);
+        }
+        drawFrame(canvas, bmp, x1, y1);
+    }
+
+    private static int dirIndex(MainModel.Richtung r) {
+        if (r == null) {
+            return 2;
+        }
+        switch (r) {
+            case UP:
+                return 0;
+            case LEFT:
+                return 1;
+            case DOWN:
+                return 2;
+            case RIGHT:
+                return 3;
+            default:
+                return 2;
+        }
+    }
+
+    private static int orkIndex(MainModel.Richtung r) {
+        if (r == null) {
+            return 1;
+        }
+        switch (r) {
+            case RIGHT:
+                return 0;
+            case DOWN:
+                return 1;
+            case UP:
+                return 2;
+            case LEFT:
+                return 3;
+            default:
+                return 1;
+        }
+    }
+
+    private static Bitmap frame1D(Bitmap[] arr, int index) {
+        if (arr == null || arr.length == 0) {
+            return null;
+        }
+        int i = ((index % arr.length) + arr.length) % arr.length;
+        return arr[i];
+    }
+
+    private static Bitmap frame2D(Bitmap[][] arr, int a, int b) {
+        if (arr == null || arr.length == 0 || arr[0] == null || arr[0].length == 0) {
+            return null;
+        }
+        int ia = ((a % arr.length) + arr.length) % arr.length;
+        int ib = ((b % arr[0].length) + arr[0].length) % arr[0].length;
+        return arr[ia][ib];
+    }
+
+    private void drawFrame(Canvas canvas, Bitmap bmp, float x, float y) {
+        if (bmp == null) {
+            return;
+        }
+        spriteDst.set(x, y, x + FIELDSIZE, y + FIELDSIZE);
+        canvas.drawBitmap(bmp, null, spriteDst, spritePaint);
+    }
+
+    private void drawEffects(Canvas canvas) {
+        List<EffectSnap> snaps = effectSnaps;
+        if (snaps.isEmpty()) {
+            return;
+        }
+        textPaint.setTextSize(20f);
+        textPaint.setTextAlign(Paint.Align.LEFT);
+        for (EffectSnap e : snaps) {
+            if (e.x < viewportx - FIELDSIZE || e.x > viewportx + FIELDSIZE + VIEWPORTWIDTH * FIELDSIZE
+                    || e.y < viewporty - FIELDSIZE || e.y > viewporty + FIELDSIZE + VIEWPORTHEIGHT * FIELDSIZE) {
+                continue;
+            }
+            int x1 = e.x - viewportx;
+            int y1 = e.y - viewporty;
+            textPaint.setColor(Color.rgb(e.r, e.g, e.b));
+            if (e.content != null) {
+                canvas.drawText(e.content, x1 + FIELDSIZE / 2f, y1, textPaint);
+            }
+        }
+    }
+
+    private void drawHud(Canvas canvas, int w, int h, PlayerSnap ps) {
+        if (ps == null) {
+            return;
+        }
+        String[] labels = {
+                "HP: " + ps.hp,
+                "XP: " + ps.xp,
+                ": " + ps.lvl,
+                "DMG: " + ps.dmg,
+                "DEF: " + ps.defence
+        };
+        Bitmap[] icons = {heartIcon, tomeIcon, lvlIcon, daggerIcon, shieldIcon};
+
+        float pad = 6f * density;
+        float iconSize = 20f * density;
+        float gapIconText = 4f * density;
+        float gapItems = 10f * density;
+        float left = safeLeft + 8f * density;
+        float top = safeTop + 8f * density;
+        float rowH = iconSize + 4f * density;
+
+        float menuLeft = touch.getMenuLeft();
+        float maxW = menuLeft - left - 12f * density;
+        if (maxW < 80f * density) {
+            maxW = w - left - 16f * density;
+        }
+        float textSize = 13f * density;
+        hudTextPaint.setTextSize(textSize);
+        float total = measureHud(labels, icons, iconSize, gapIconText, gapItems);
+        if (total > maxW && total > 0) {
+            textSize = Math.max(8f * density, textSize * maxW / total);
+            hudTextPaint.setTextSize(textSize);
+            total = measureHud(labels, icons, iconSize, gapIconText, gapItems);
+        }
+
+        tempRect.set(left, top, left + total + pad * 2, top + rowH + pad * 2);
+        canvas.drawRoundRect(tempRect, 6f * density, 6f * density, hudBgPaint);
+
+        float x = left + pad;
+        Paint.FontMetrics fm = hudTextPaint.getFontMetrics();
+        float centerY = top + pad + rowH / 2f;
+        float baseline = centerY - (fm.ascent + fm.descent) / 2f;
+        for (int i = 0; i < labels.length; i++) {
+            if (icons[i] != null) {
+                spriteDst.set(x, centerY - iconSize / 2f, x + iconSize, centerY + iconSize / 2f);
+                canvas.drawBitmap(icons[i], null, spriteDst, spritePaint);
+            }
+            x += iconSize + gapIconText;
+            canvas.drawText(labels[i], x, baseline, hudTextPaint);
+            x += hudTextPaint.measureText(labels[i]) + gapItems;
+        }
+    }
+
+    private float measureHud(String[] labels, Bitmap[] icons, float iconSize, float gapIconText, float gapItems) {
+        float total = 0;
+        for (int i = 0; i < labels.length; i++) {
+            total += iconSize + gapIconText + hudTextPaint.measureText(labels[i]);
+            if (i < labels.length - 1) {
+                total += gapItems;
+            }
+        }
+        return total;
+    }
+
+    private void drawMessageLog(Canvas canvas, int w) {
+        List<String> lines = MessageLog.shared().getRecent(3);
+        if (lines.isEmpty()) {
+            return;
+        }
+        float left = safeLeft + 8f * density;
+        float top = safeTop + 8f * density + 44f * density;
+        float menuLeft = touch.getMenuLeft();
+        float maxW = menuLeft - left - 12f * density;
+        if (maxW < 120f * density) {
+            maxW = w * 0.55f;
+        }
+        float textSize = 12f * density;
+        hudTextPaint.setTextSize(textSize);
+        Paint.FontMetrics fm = hudTextPaint.getFontMetrics();
+        float lineH = (fm.descent - fm.ascent) * 1.1f;
+        float pad = 5f * density;
+
+        String[] ellipsized = new String[lines.size()];
+        float maxLineW = 0;
+        for (int i = 0; i < lines.size(); i++) {
+            CharSequence cs = TextUtils.ellipsize(lines.get(i), hudTextPaint, maxW, TextUtils.TruncateAt.END);
+            ellipsized[i] = cs.toString();
+            maxLineW = Math.max(maxLineW, hudTextPaint.measureText(ellipsized[i]));
+        }
+        tempRect.set(left, top, left + maxLineW + pad * 2, top + lineH * lines.size() + pad * 2);
+        canvas.drawRoundRect(tempRect, 5f * density, 5f * density, hudBgPaint);
+        float baseline = top + pad - fm.ascent;
+        for (String line : ellipsized) {
+            canvas.drawText(line, left + pad, baseline, hudTextPaint);
+            baseline += lineH;
+        }
+    }
+
+    private void drawControls(Canvas canvas) {
+        drawDpad(canvas);
+        drawRoundButton(canvas, touch.getAttackCx(), touch.getAttackCy(), touch.getAttackRadius(),
+                "Angriff", touch.isButtonPressed(TouchControlsState.Action.ATTACK));
+        drawRoundButton(canvas, touch.getActionCx(), touch.getActionCy(), touch.getActionRadius(),
+                "Aktion", touch.isButtonPressed(TouchControlsState.Action.ACTION));
+        drawRoundButton(canvas, touch.getPotionCx(), touch.getPotionCy(), touch.getPotionRadius(),
+                "Trank", touch.isButtonPressed(TouchControlsState.Action.POTION));
+        drawMenuButton(canvas);
+    }
+
+    private void drawDpad(Canvas canvas) {
+        float cx = touch.getDpadCx();
+        float cy = touch.getDpadCy();
+        float r = touch.getDpadRadius();
+        if (r <= 0) {
+            return;
+        }
+        controlFillPaint.setStyle(Paint.Style.FILL);
+        controlFillPaint.setColor(0x66000000);
+        canvas.drawCircle(cx, cy, r, controlFillPaint);
+
+        int dir = touch.getDirection();
+        if (dir != TouchControlsState.DIR_NONE) {
+            controlFillPaint.setColor(0x99B75916);
+            tempRect.set(cx - r, cy - r, cx + r, cy + r);
+            float start;
+            switch (dir) {
+                case TouchControlsState.DIR_UP:
+                    start = 225f;
+                    break;
+                case TouchControlsState.DIR_DOWN:
+                    start = 45f;
+                    break;
+                case TouchControlsState.DIR_LEFT:
+                    start = 135f;
+                    break;
+                case TouchControlsState.DIR_RIGHT:
+                default:
+                    start = -45f;
+                    break;
+            }
+            canvas.drawArc(tempRect, start, 90f, true, controlFillPaint);
+        }
+
+        controlFillPaint.setColor(0x55000000);
+        canvas.drawCircle(cx, cy, r * 0.30f, controlFillPaint);
+
+        controlStrokePaint.setStrokeWidth(2f * density);
+        controlStrokePaint.setColor(0xAAFFFFFF);
+        canvas.drawCircle(cx, cy, r, controlStrokePaint);
+
+        float arrowDist = r * 0.62f;
+        float arrowHalf = r * 0.16f;
+        float arrowLen = r * 0.18f;
+        int arrowColor = 0xCCFFFFFF;
+        drawArrow(canvas, cx, cy - arrowDist, 0, -1, arrowHalf, arrowLen,
+                dir == TouchControlsState.DIR_UP ? 0xFFFFB347 : arrowColor);
+        drawArrow(canvas, cx, cy + arrowDist, 0, 1, arrowHalf, arrowLen,
+                dir == TouchControlsState.DIR_DOWN ? 0xFFFFB347 : arrowColor);
+        drawArrow(canvas, cx - arrowDist, cy, -1, 0, arrowHalf, arrowLen,
+                dir == TouchControlsState.DIR_LEFT ? 0xFFFFB347 : arrowColor);
+        drawArrow(canvas, cx + arrowDist, cy, 1, 0, arrowHalf, arrowLen,
+                dir == TouchControlsState.DIR_RIGHT ? 0xFFFFB347 : arrowColor);
+    }
+
+    private void drawArrow(Canvas canvas, float x, float y, float dx, float dy,
+                           float half, float len, int color) {
+        float px = -dy;
+        float py = dx;
+        float tipX = x + dx * len;
+        float tipY = y + dy * len;
+        float baseX = x - dx * len;
+        float baseY = y - dy * len;
+        arrowPath.reset();
+        arrowPath.moveTo(tipX, tipY);
+        arrowPath.lineTo(baseX + px * half, baseY + py * half);
+        arrowPath.lineTo(baseX - px * half, baseY - py * half);
+        arrowPath.close();
+        controlFillPaint.setStyle(Paint.Style.FILL);
+        controlFillPaint.setColor(color);
+        canvas.drawPath(arrowPath, controlFillPaint);
+    }
+
+    private void drawRoundButton(Canvas canvas, float cx, float cy, float r, String label, boolean pressed) {
+        if (r <= 0) {
+            return;
+        }
+        controlFillPaint.setStyle(Paint.Style.FILL);
+        controlFillPaint.setColor(pressed ? 0xCCB75916 : 0x88000000);
+        canvas.drawCircle(cx, cy, r, controlFillPaint);
+        controlStrokePaint.setStrokeWidth((pressed ? 2.5f : 1.5f) * density);
+        controlStrokePaint.setColor(pressed ? 0xFFFFFFFF : 0xAAFFFFFF);
+        canvas.drawCircle(cx, cy, r, controlStrokePaint);
+
+        float textSize = r * 0.46f;
+        controlTextPaint.setTextSize(textSize);
+        float maxW = r * 1.6f;
+        float tw = controlTextPaint.measureText(label);
+        if (tw > maxW && tw > 0) {
+            textSize = Math.max(8f * density, textSize * maxW / tw);
+            controlTextPaint.setTextSize(textSize);
+        }
+        Paint.FontMetrics fm = controlTextPaint.getFontMetrics();
+        float baseline = cy - (fm.ascent + fm.descent) / 2f;
+        canvas.drawText(label, cx, baseline, controlTextPaint);
+    }
+
+    private void drawMenuButton(Canvas canvas) {
+        float l = touch.getMenuLeft();
+        float t = touch.getMenuTop();
+        float r = touch.getMenuRight();
+        float b = touch.getMenuBottom();
+        boolean pressed = touch.isButtonPressed(TouchControlsState.Action.MENU);
+        tempRect.set(l, t, r, b);
+        controlFillPaint.setStyle(Paint.Style.FILL);
+        controlFillPaint.setColor(pressed ? 0xCCB75916 : 0x99000000);
+        canvas.drawRoundRect(tempRect, 6f * density, 6f * density, controlFillPaint);
+        controlStrokePaint.setStrokeWidth(1.5f * density);
+        controlStrokePaint.setColor(0xAAFFFFFF);
+        canvas.drawRoundRect(tempRect, 6f * density, 6f * density, controlStrokePaint);
+
+        String label = "Menü";
+        float textSize = (b - t) * 0.42f;
+        controlTextPaint.setTextSize(textSize);
+        float maxW = (r - l) * 0.8f;
+        float tw = controlTextPaint.measureText(label);
+        if (tw > maxW && tw > 0) {
+            textSize = Math.max(8f * density, textSize * maxW / tw);
+            controlTextPaint.setTextSize(textSize);
+        }
+        Paint.FontMetrics fm = controlTextPaint.getFontMetrics();
+        float baseline = (t + b) / 2f - (fm.ascent + fm.descent) / 2f;
+        canvas.drawText(label, (l + r) / 2f, baseline, controlTextPaint);
+    }
+
+    // --------------------------------------------------------------- snapshots
+
+    private static final class EntitySnap {
+        String type;
+        int x;
+        int y;
+        MainModel.Richtung orient;
+        boolean walking;
+        boolean attacking;
+        boolean hit;
+        int counter;
+        boolean flag;
+    }
+
+    private static final class EffectSnap {
+        int x;
+        int y;
+        String content;
+        int r;
+        int g;
+        int b;
+    }
+
+    private static final class PlayerSnap {
+        int x;
+        int y;
+        int hp;
+        int xp;
+        int lvl;
+        int dmg;
+        int defence;
+    }
+}

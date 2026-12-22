@@ -1,0 +1,287 @@
+package com.lpfann.forsakenprison;
+
+import android.os.Handler;
+import android.os.Looper;
+
+import java.io.BufferedInputStream;
+import java.io.BufferedOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.ObjectInputStream;
+import java.io.ObjectOutputStream;
+import java.util.ArrayList;
+
+import Spiel.View.Observer;
+import Spiel.model.MainModel;
+import Spiel.model.Entities.Player;
+
+/**
+ * Android-Port von Spiel.Controller.Controller: besitzt das MainModel und den
+ * Spiel-Loop-Thread, kapselt Eingaben, Speichern und Laden.
+ */
+public final class GameController {
+
+    public interface IoCallback {
+        void onSuccess();
+
+        void onError(String message);
+    }
+
+    private final File saveFile;
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+
+    private MainModel model;
+    private Observer observer;
+    private Thread thread;
+    private volatile boolean running = true;
+
+    public GameController(File saveFile) {
+        this.saveFile = saveFile;
+        this.model = new MainModel();
+        this.thread = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                runLoop();
+            }
+        }, "ForsakenGameLoop");
+        this.thread.start();
+    }
+
+    public synchronized void setObserver(Observer observer) {
+        this.observer = observer;
+        if (observer != null && !model.getObserver().contains(observer)) {
+            model.addObserver(observer);
+        }
+    }
+
+    private void runLoop() {
+        while (running) {
+            long deltaNs;
+            int gameTick;
+            synchronized (this) {
+                while (running && model.isWait()) {
+                    try {
+                        wait();
+                    } catch (InterruptedException e) {
+                        if (!running) {
+                            return;
+                        }
+                    }
+                }
+                if (!running) {
+                    return;
+                }
+                MainModel m = model;
+                m.computeDelta();
+                m.doSpiellogik();
+                m.moveNPCs();
+                deltaNs = m.getDelta();
+                gameTick = m.GAME_TICK;
+            }
+            if (deltaNs / 1e6 < gameTick) {
+                try {
+                    Thread.sleep((long) (gameTick - (deltaNs / 1e6)));
+                } catch (InterruptedException e) {
+                    if (!running) {
+                        return;
+                    }
+                }
+            } else {
+                Thread.yield();
+            }
+        }
+    }
+
+    public synchronized void pauseGame() {
+        model.setWait(true);
+    }
+
+    public synchronized void resumeGame() {
+        model.setWait(false);
+        notifyAll();
+    }
+
+    public synchronized void restartGame() {
+        model.setWait(true);
+        MainModel fresh = new MainModel();
+        MainModel.dungeonrepaint = true;
+        MainModel.fogofwarrepaint = true;
+        fresh.setObserver(new ArrayList<Observer>());
+        if (observer != null) {
+            fresh.addObserver(observer);
+        }
+        model = fresh;
+        fresh.notifyAllObservers();
+        fresh.setWait(false);
+        notifyAll();
+    }
+
+    public synchronized void setPlayerDirection(boolean up, boolean down, boolean left, boolean right) {
+        Player p = model.getPlayer();
+        if (p == null) {
+            return;
+        }
+        p.setUp(up);
+        p.setDown(down);
+        p.setLeft(left);
+        p.setRight(right);
+    }
+
+    public synchronized void attack() {
+        Player p = model.getPlayer();
+        if (p != null) {
+            p.attackmonster();
+        }
+    }
+
+    public synchronized void action() {
+        Player p = model.getPlayer();
+        if (p != null) {
+            p.action();
+        }
+    }
+
+    public synchronized void usePotion() {
+        Player p = model.getPlayer();
+        if (p != null) {
+            p.usePotion();
+        }
+    }
+
+    public boolean hasSave() {
+        return saveFile.exists() && saveFile.length() > 0;
+    }
+
+    public void saveAsync(final IoCallback callback) {
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                String error = null;
+                try {
+                    synchronized (GameController.this) {
+                        boolean wasPaused = model.isWait();
+                        model.setWait(true);
+                        try {
+                            writeModel(model);
+                        } finally {
+                            if (!wasPaused) {
+                                model.setWait(false);
+                                GameController.this.notifyAll();
+                            }
+                        }
+                    }
+                } catch (Throwable t) {
+                    error = messageOf(t);
+                }
+                final String err = error;
+                mainHandler.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (err == null) {
+                            callback.onSuccess();
+                        } else {
+                            callback.onError(err);
+                        }
+                    }
+                });
+            }
+        }, "ForsakenSave").start();
+    }
+
+    public void loadAsync(final IoCallback callback) {
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                String error = null;
+                try {
+                    if (!hasSave()) {
+                        throw new IOException("Kein Speicherstand vorhanden");
+                    }
+                    MainModel loaded;
+                    try (ObjectInputStream in = new ObjectInputStream(
+                            new BufferedInputStream(new FileInputStream(saveFile)))) {
+                        Object o = in.readObject();
+                        if (!(o instanceof MainModel)) {
+                            throw new IOException("Ungültiger Speicherstand");
+                        }
+                        loaded = (MainModel) o;
+                    }
+                    synchronized (GameController.this) {
+                        MainModel.dungeonrepaint = true;
+                        MainModel.fogofwarrepaint = true;
+                        loaded.setWait(true);
+                        loaded.setObserver(new ArrayList<Observer>());
+                        if (observer != null) {
+                            loaded.addObserver(observer);
+                        }
+                        model = loaded;
+                        loaded.notifyAllObservers();
+                    }
+                } catch (Throwable t) {
+                    error = messageOf(t);
+                }
+                final String err = error;
+                mainHandler.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (err == null) {
+                            callback.onSuccess();
+                        } else {
+                            callback.onError(err);
+                        }
+                    }
+                });
+            }
+        }, "ForsakenLoad").start();
+    }
+
+    private void writeModel(MainModel m) throws IOException {
+        File dir = saveFile.getParentFile();
+        if (dir != null && !dir.exists()) {
+            dir.mkdirs();
+        }
+        File tmp = new File(dir, saveFile.getName() + ".tmp");
+        if (tmp.exists()) {
+            tmp.delete();
+        }
+        try {
+            try (ObjectOutputStream out = new ObjectOutputStream(
+                    new BufferedOutputStream(new FileOutputStream(tmp)))) {
+                out.writeObject(m);
+            }
+            if (saveFile.exists() && !saveFile.delete()) {
+                throw new IOException("Alter Speicherstand konnte nicht ersetzt werden");
+            }
+            if (!tmp.renameTo(saveFile)) {
+                throw new IOException("Umbenennen der Speicherdatei fehlgeschlagen");
+            }
+        } catch (IOException e) {
+            tmp.delete();
+            throw e;
+        }
+    }
+
+    private static String messageOf(Throwable t) {
+        String msg = t.getMessage();
+        return msg != null ? msg : t.getClass().getSimpleName();
+    }
+
+    public void shutdown() {
+        Thread t;
+        synchronized (this) {
+            running = false;
+            model.setWait(false);
+            notifyAll();
+            t = thread;
+        }
+        if (t != null) {
+            t.interrupt();
+            try {
+                t.join(500);
+            } catch (InterruptedException ignored) {
+            }
+        }
+    }
+}
