@@ -34,6 +34,8 @@ public final class SoundRule {
                 return "dooropen";
             case chestopen:
                 return "chestopen";
+            case bowshot:
+                return "bowshot";
             case walkingon:
                 if (delay > 250) {
                     delay = 0;

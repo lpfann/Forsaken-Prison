@@ -60,6 +60,7 @@ public final class SoundPlayer implements Observer {
             loadAsset(assets, "dooropen", "resources/sounds/dooropen.wav");
             loadAsset(assets, "levelup", "resources/sounds/levelup.wav");
             loadAsset(assets, "chestopen", "resources/sounds/chestopen.wav");
+            loadAsset(assets, "bowshot", "resources/sounds/bowshot.wav");
             for (int i = 1; i <= 4; i++) {
                 loadAsset(assets, "walking" + i, "resources/sounds/step_lth" + i + ".wav");
             }

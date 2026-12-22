@@ -39,6 +39,16 @@ public class SoundRuleTest {
     }
 
     @Test
+    public void bowshotIsOneShotAndDoesNotResetWalkingCadence() {
+        SoundRule rule = new SoundRule();
+        assertNull(rule.onSound(Observer.sounds.walkingon, 0));
+        assertEquals("walking1", rule.onSound(Observer.sounds.walkingon, 251_000_000L));
+        assertEquals("bowshot", rule.onSound(Observer.sounds.bowshot, 0));
+        assertEquals("bowshot", rule.onSound(Observer.sounds.bowshot, 0));
+        assertEquals("walking2", rule.onSound(Observer.sounds.walkingon, 251_000_000L));
+    }
+
+    @Test
     public void walkingDelayThresholdIsStrictlyGreaterThan250ms() {
         SoundRule rule = new SoundRule();
         assertNull(rule.onSound(Observer.sounds.walkingon, 250_000_000L));

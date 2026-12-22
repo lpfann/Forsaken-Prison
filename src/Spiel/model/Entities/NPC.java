@@ -455,7 +455,7 @@ public abstract class NPC implements Movable, Serializable {
 
    }
    
-   private int bernoulli(double p) {
+   protected int bernoulli(double p) {
        Random ran = new Random();
        if (ran.nextDouble() < p) {
            return 1;

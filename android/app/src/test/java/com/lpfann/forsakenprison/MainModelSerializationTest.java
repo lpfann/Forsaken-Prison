@@ -8,10 +8,15 @@ import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
 
 import Spiel.model.MainModel;
+import Spiel.model.Entities.Items.Bogen;
+import Spiel.model.Entities.Items.Item;
+import Spiel.model.Entities.Items.Kurzbogen;
+import Spiel.model.Entities.Items.Langbogen;
 import Spiel.model.Entities.Items.Schwert;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 public class MainModelSerializationTest {
@@ -40,6 +45,11 @@ public class MainModelSerializationTest {
         model.getPlayer().setX(240);
         model.getPlayer().setY(200);
         model.getPlayer().setSmallpotions(2);
+        Item startBow = model.getPlayer().getInventar().getFirst();
+        model.getPlayer().useItem(startBow);
+        Langbogen extraBow = new Langbogen();
+        extraBow.setPlayer(model.getPlayer());
+        model.getPlayer().getInventar().add(extraBow);
         model.getPlayer().getInventar().add(new Schwert.Dolch());
         model.setCurrentDungeonLevel(4);
 
@@ -59,6 +69,7 @@ public class MainModelSerializationTest {
         model.getPlayer().setCoins(0);
         model.getPlayer().setX(40);
         model.getPlayer().setY(40);
+        model.getPlayer().setBogen(null);
         model.setCurrentDungeonLevel(1);
 
         MainModel loaded = deserialize(saved);
@@ -73,8 +84,25 @@ public class MainModelSerializationTest {
         assertEquals(4, loaded.getCurrentDungeonLevel());
         assertEquals(entityCount, loaded.getEntities().size());
         assertEquals(effectCount, loaded.getEffects().size());
-        assertEquals(1, loaded.getPlayer().getInventar().size());
-        assertEquals("Dolch", loaded.getPlayer().getInventar().getFirst().getName());
+        assertEquals(2, loaded.getPlayer().getInventar().size());
+        boolean hasDolch = false;
+        boolean hasLangbogen = false;
+        for (Item item : loaded.getPlayer().getInventar()) {
+            if ("Dolch".equals(item.getName())) {
+                hasDolch = true;
+            }
+            if (item instanceof Langbogen) {
+                hasLangbogen = true;
+            }
+        }
+        assertTrue(hasDolch);
+        assertTrue(hasLangbogen);
+        Bogen loadedBow = loaded.getPlayer().getBogen();
+        assertNotNull(loadedBow);
+        assertTrue(loadedBow instanceof Kurzbogen);
+        assertEquals(2, loadedBow.getDamage());
+        assertEquals(5, loadedBow.getRange());
+        assertSame(loaded.getPlayer(), loadedBow.getPlayer());
         assertEquals(mapCopy.length, loaded.map.length);
         for (int i = 0; i < mapCopy.length; i++) {
             assertTrue(java.util.Arrays.equals(mapCopy[i], loaded.map[i]));

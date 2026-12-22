@@ -17,6 +17,7 @@ public final class Player extends NPC implements Attackble {
    private int xp, lvl, mana, smallpotions, mediumpotions, bigpotions, basedamage, maxhp, coins;
    private Armor[] armor = new Armor[5];
    private Waffe weapon;
+   private Bogen bogen;
    private LinkedList<Item> inventar = new LinkedList<>();
    boolean walking;
    private final int[] levelups = {100, 250, 500, 750, 1000, 1300, 1700, 2000, 2500, 3000, 3600, 4500,5500};
@@ -40,6 +41,10 @@ public final class Player extends NPC implements Attackble {
       setstartposition(2, 2, main.getBreite() - 2, main.getHoehe() - 2);
       findRoomLocation();
       getMain().getVisitedRooms().add(getRoom());
+
+      Kurzbogen startbogen = new Kurzbogen();
+      startbogen.setPlayer(this);
+      inventar.add(startbogen);
 
    }
 
@@ -106,6 +111,102 @@ public final class Player extends NPC implements Attackble {
 
 
 
+   }
+
+   /**
+    * Schießt einen Pfeil entlang der Blickrichtung bis zur Reichweite des
+    * ausgerüsteten Bogens. Monster im Strahl werden getroffen; Wände, Türen,
+    * Truhen usw. stoppen den Pfeil.
+    */
+   public void shootBow() {
+      if (bogen == null) {
+         System.out.println("Du hast keinen Bogen ausgerüstet");
+         return;
+      }
+      if (getDelay() <= 550) {
+         return;
+      }
+      setDelay(0);
+
+      MainModel main = getMain();
+      char[][] map = main.map;
+      int px = getX() / getFIELDSIZE();
+      int py = getY() / getFIELDSIZE();
+      int dx = 0;
+      int dy = 0;
+      switch (getOrientierung()) {
+         case UP:
+            dy = -1;
+            break;
+         case DOWN:
+            dy = 1;
+            break;
+         case LEFT:
+            dx = -1;
+            break;
+         case RIGHT:
+            dx = 1;
+            break;
+         default:
+            dy = 1;
+            break;
+      }
+
+      Monster target = null;
+      for (int step = 1; step <= bogen.getRange(); step++) {
+         int tx = px + dx * step;
+         int ty = py + dy * step;
+         if (tx < 0 || ty < 0 || ty >= map.length || map[ty] == null || tx >= map[ty].length) {
+            break;
+         }
+         Monster monster = livingMonsterAt(tx, ty);
+         if (monster != null) {
+            target = monster;
+            break;
+         }
+         if (map[ty][tx] != ' ') {
+            break;
+         }
+      }
+
+      if (target != null) {
+         int dmg = bogen.getDamage() + getBasedamage();
+         int def = target.getDefence();
+         double dr = def / (3.0 * getLevel() + def);
+         double reduceddmg = dmg * (1 - dr);
+         int puredmg = (int) reduceddmg;
+         int schaden = puredmg + bernoulli(reduceddmg - puredmg);
+         int targetTileX = target.getX() / getFIELDSIZE();
+         int targetTileY = target.getY() / getFIELDSIZE();
+         if (schaden <= 0) {
+            main.effects.add(new Effect(targetTileX, targetTileY, main,
+                    "0", RGB.RED, 300));
+         } else {
+            target.setHp(target.getHp() - schaden);
+            main.effects.add(new Effect(targetTileX, targetTileY, main,
+                    Integer.toString(schaden), RGB.RED, 300));
+            target.setHit(true);
+         }
+         if (target.getHp() <= 0) {
+            setXp(getXp() + target.getXp());
+            main.effects.add(new Effect(targetTileX, targetTileY, main,
+                    "+" + target.getXp() + " XP", RGB.YELLOW, 1000));
+         }
+      }
+
+      main.notifyObserver(Observer.sounds.bowshot);
+      main.notifyObserver(Observer.transEnum.playerstats);
+   }
+
+   private Monster livingMonsterAt(int tileX, int tileY) {
+      for (NPC e : getMain().getEntities()) {
+         if (e instanceof Monster && e.getHp() > 0 && !e.isRemovethis()
+                 && e.getX() / getFIELDSIZE() == tileX
+                 && e.getY() / getFIELDSIZE() == tileY) {
+            return (Monster) e;
+         }
+      }
+      return null;
    }
 
    /**
@@ -262,6 +363,22 @@ public final class Player extends NPC implements Attackble {
    public void setWeapon(Waffe weapon) {
       this.weapon = weapon;
       updateDmg();
+   }
+
+   /**
+    *
+    * @return Der ausgerüstete Bogen oder null
+    */
+   public Bogen getBogen() {
+      return bogen;
+   }
+
+   /**
+    *
+    * @param bogen Der auszurüstende Bogen
+    */
+   public void setBogen(Bogen bogen) {
+      this.bogen = bogen;
    }
 
    /**
