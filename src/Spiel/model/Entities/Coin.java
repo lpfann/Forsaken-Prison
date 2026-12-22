@@ -7,7 +7,7 @@ package Spiel.model.Entities;
 import Spiel.View.Observer;
 import Spiel.model.MainModel;
 import Spiel.model.UtilFunctions;
-import java.awt.Color;
+import Spiel.model.RGB;
 
 /**
  *
@@ -25,7 +25,7 @@ public class Coin extends NPC implements Usable{
         //getMain().notifyObserver(Observer.sounds.chestopen );
         int rand = UtilFunctions.randomizer(1, 10*getMain().getCurrentDungeonLevel());
         p.setCoins(p.getCoins()+rand);
-        getMain().effects.add(new Effect(getX()/getFIELDSIZE(), getY()/getFIELDSIZE(), getMain(), "+"+rand+" Münzen", Color.YELLOW, 1000));
+        getMain().effects.add(new Effect(getX()/getFIELDSIZE(), getY()/getFIELDSIZE(), getMain(), "+"+rand+" Münzen", RGB.YELLOW, 1000));
     }
 
    @Override

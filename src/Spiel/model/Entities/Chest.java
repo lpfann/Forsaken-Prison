@@ -10,7 +10,7 @@ import Spiel.model.Entities.Items.Item;
 import Spiel.model.Entities.Items.Trank;
 import Spiel.model.MainModel;
 import Spiel.model.UtilFunctions;
-import java.awt.Color;
+import Spiel.model.RGB;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedList;
@@ -124,7 +124,7 @@ private MainModel main;
                                p.getInventar().add(item);
 
                             }
-                             getMain().effects.add(new Effect(getX()/getFIELDSIZE(), getY()/getFIELDSIZE()+inhalt.indexOf(item), getMain(),item.getName()+" gefunden", Color.GREEN,3000));
+                             getMain().effects.add(new Effect(getX()/getFIELDSIZE(), getY()/getFIELDSIZE()+inhalt.indexOf(item), getMain(),item.getName()+" gefunden", RGB.GREEN,3000));
                              System.out.println("Du hast: " + item.getName() + " gefunden");
 
                     }

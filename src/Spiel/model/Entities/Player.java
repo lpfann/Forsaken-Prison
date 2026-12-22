@@ -5,7 +5,7 @@ import Spiel.model.Entities.Items.*;
 import Spiel.model.Entities.Items.Armor.Armor;
 import Spiel.model.Entities.Items.Armor.Armor.Armortype;
 import Spiel.model.MainModel;
-import java.awt.Color;
+import Spiel.model.RGB;
 import java.util.LinkedList;
 
 /**
@@ -91,7 +91,7 @@ public final class Player extends NPC implements Attackble {
 
             if (monster.getHp() <= 0) {
                setXp(getXp() + monster.getXp());
-               getMain().effects.add(new Effect(getX() / getFIELDSIZE(), getY() / getFIELDSIZE(), getMain(), "+" + monster.getXp() + " XP", Color.YELLOW, 1000));
+               getMain().effects.add(new Effect(getX() / getFIELDSIZE(), getY() / getFIELDSIZE(), getMain(), "+" + monster.getXp() + " XP", RGB.YELLOW, 1000));
             }
             setDelay(0);
          }
@@ -150,7 +150,7 @@ public final class Player extends NPC implements Attackble {
       updateDmg();
       setMaxhp(maxhp + 10);
       setHp(maxhp);
-      getMain().effects.add(new Effect(getX() / getFIELDSIZE(), getY() / getFIELDSIZE(), getMain(), "LEVEL UP!", Color.CYAN, 4000));
+      getMain().effects.add(new Effect(getX() / getFIELDSIZE(), getY() / getFIELDSIZE(), getMain(), "LEVEL UP!", RGB.CYAN, 4000));
       System.out.println("Du bist ein Level aufgestiegen! Dein Schaden und deine max. Lebenspunkte haben sich erhöht!");
 
 

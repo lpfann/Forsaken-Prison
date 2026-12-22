@@ -9,7 +9,7 @@ import Spiel.model.MainModel;
 import Spiel.model.MainModel.Richtung;
 import Spiel.model.Room;
 import Spiel.model.UtilFunctions;
-import java.awt.Color;
+import Spiel.model.RGB;
 import java.io.Serializable;
 import java.util.LinkedList;
 import java.util.ListIterator;
@@ -491,12 +491,12 @@ public abstract class NPC implements Movable, Serializable {
                                   " hat den Angriff komplett abgeblockt");
                main.effects.add(new Effect(d.getX() / FIELDSIZE,
                                 d.getY() / FIELDSIZE, main, "0",
-                                Color.RED, 300));
+                                RGB.RED, 300));
             } else {
                d.setHp(d.getHp() - schaden);
                main.effects.add(new Effect(d.getX() / FIELDSIZE, d.getY() / FIELDSIZE,
                                 main, Integer.toString(schaden),
-                                Color.RED, 300));
+                                RGB.RED, 300));
                d.setHit(true);
             }
          }

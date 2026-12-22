@@ -6,7 +6,7 @@ package Spiel.model.Entities;
 
 import Spiel.View.Observer;
 import Spiel.model.MainModel;
-import java.awt.Color;
+import Spiel.model.RGB;
 
 /**
  *
@@ -24,7 +24,7 @@ public class Heart extends NPC implements Usable{
         this.setRemovethis(true);
         //getMain().notifyObserver(Observer.sounds.chestopen );
         p.setHp(p.getHp()+10);
-        getMain().effects.add(new Effect(getX()/getFIELDSIZE(), getY()/getFIELDSIZE(), getMain(), "+10HP", Color.GREEN, 1000));
+        getMain().effects.add(new Effect(getX()/getFIELDSIZE(), getY()/getFIELDSIZE(), getMain(), "+10HP", RGB.GREEN, 1000));
     }
 
    @Override

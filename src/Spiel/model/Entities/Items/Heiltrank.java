@@ -6,7 +6,7 @@ package Spiel.model.Entities.Items;
 
 import Spiel.model.Entities.Effect;
 import Spiel.model.Entities.Player;
-import java.awt.Color;
+import Spiel.model.RGB;
 
 
 
@@ -28,7 +28,7 @@ public class Heiltrank extends Trank {
     public void potionAuswirkung(Player p, int i) {
         p.setHp(p.getHp()+i);
          System.out.println("Trank getrunken. +"+i+" HP");
-         getPlayer().getMain().effects.add(new Effect(p.getX()/p.getFIELDSIZE(), p.getY()/p.getFIELDSIZE(), p.getMain(), "+"+i+"HP", Color.GREEN, 1000));
+         getPlayer().getMain().effects.add(new Effect(p.getX()/p.getFIELDSIZE(), p.getY()/p.getFIELDSIZE(), p.getMain(), "+"+i+"HP", RGB.GREEN, 1000));
     }
 
 

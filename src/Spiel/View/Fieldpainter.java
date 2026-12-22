@@ -224,7 +224,8 @@ public class Fieldpainter extends JPanel implements Observer {
                int y1 = e.getY() - viewporty;
 
                cg.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 20));
-               cg.setColor(((Effect) e).getColor());
+               Spiel.model.RGB effectColor = ((Effect) e).getColor();
+               cg.setColor(new Color(effectColor.getR(), effectColor.getG(), effectColor.getB()));
 
                cg.drawString(((Effect) e).getContent(), x1 + FIELDSIZE / 2, y1);
 
