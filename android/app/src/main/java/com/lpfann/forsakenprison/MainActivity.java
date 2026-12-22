@@ -54,7 +54,7 @@ public class MainActivity extends Activity implements GameView.Listener {
     private static final int COLOR_BG = 0xFF272727;
     private static final int COLOR_ACCENT = 0xFFB75916;
     private static final int COLOR_WHITE = 0xFFFFFFFF;
-    private static final int COLOR_PANEL = 0xF02A2A2A;
+    private static final int COLOR_PANEL = 0xFF2A2A2A;
     private static final int COLOR_SECTION = 0xFFFFB067;
     private static final int COLOR_TEXT = 0xFFEEEEEE;
     private static final int COLOR_DIVIDER = 0x33FFFFFF;
@@ -1006,6 +1006,12 @@ public class MainActivity extends Activity implements GameView.Listener {
         row.addView(tv, lp);
     }
 
+    private void styleInventoryRowButton(Button b) {
+        b.setTextSize(13f);
+        b.setSingleLine(true);
+        b.setPadding(dp(4), 0, dp(4), 0);
+    }
+
     private void addInventoryItemRow(final Item item, int index) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -1028,8 +1034,8 @@ public class MainActivity extends Activity implements GameView.Listener {
         row.addView(label, labelLp);
 
         Button use = createButton("Benutzen");
-        use.setTextSize(14f);
-        LinearLayout.LayoutParams useLp = new LinearLayout.LayoutParams(dp(96), dp(44));
+        styleInventoryRowButton(use);
+        LinearLayout.LayoutParams useLp = new LinearLayout.LayoutParams(dp(100), dp(44));
         useLp.rightMargin = dp(4);
         use.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -1054,8 +1060,8 @@ public class MainActivity extends Activity implements GameView.Listener {
         row.addView(use, useLp);
 
         Button sell = createButton("Verkaufen");
-        sell.setTextSize(14f);
-        LinearLayout.LayoutParams sellLp = new LinearLayout.LayoutParams(dp(96), dp(44));
+        styleInventoryRowButton(sell);
+        LinearLayout.LayoutParams sellLp = new LinearLayout.LayoutParams(dp(100), dp(44));
         sell.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {

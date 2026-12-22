@@ -50,7 +50,7 @@ Touch (Landscape):
 - **Aktion**: Türen, Truhen und benutzbare Gegenstände benutzen.
 - **Trank**: Heiltrank benutzen (es wird immer der kleinste verfügbare genommen).
 - **Inventar** (oben rechts, links neben Menü): öffnet den Inventar-Bildschirm
-  als zentriertes, nahezu deckendes Panel und pausiert das Spiel. Links stehen
+  als zentriertes, deckendes Panel (dunkler Scrim dahinter) und pausiert das Spiel. Links stehen
   Waffe, Rüstungsslots, Werte und Trankvorräte fest sichtbar, rechts die
   scrollbare Item-Liste (Benutzen/Verkaufen pro Zeile); Schließen sitzt im
   Header. Schließen setzt das Spiel fort; das Spiel bleibt pausiert, solange
