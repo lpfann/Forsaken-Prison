@@ -6,6 +6,7 @@ package Spiel.model.Entities;
 
 import Spiel.View.Observer;
 import Spiel.model.MainModel;
+import Spiel.model.PathFinder;
 import Spiel.model.UtilFunctions;
 
 /**
@@ -57,32 +58,32 @@ public abstract class Monster extends NPC implements Attackble {
          attackdelay = 0;
       } else {
          double rand = (double) UtilFunctions.randomizer(85, 100) / 100;
-         if (walkdelay * rand > 700 && Spiel.model.UtilFunctions.distance(this, pl) < 6) {
-
-            int random = UtilFunctions.randomizer(1, 2);
-            if (pl.getX() < this.getX() && random == 1) {
-               setOrientierung(MainModel.Richtung.LEFT);
-               setWalking(true);
-            } else if (pl.getX() > this.getX()) {
-               setOrientierung(MainModel.Richtung.RIGHT);
-               setWalking(true);
+         if (walkdelay * rand > 700 && UtilFunctions.distance(this, pl) <= 8
+                 && getMovex() == 0 && getMovey() == 0) {
+            int fromX = getX() / getFIELDSIZE();
+            int fromY = getY() / getFIELDSIZE();
+            int toX = pl.getX() / pl.getFIELDSIZE();
+            int toY = pl.getY() / pl.getFIELDSIZE();
+            int[] step = PathFinder.nextStep(getMain().map, fromX, fromY, toX, toY);
+            if (step != null) {
+               int nextX = fromX + step[0];
+               int nextY = fromY + step[1];
+               boolean playerTile = (nextX == toX && nextY == toY);
+               if (!playerTile) {
+                  if (step[0] < 0) {
+                     setOrientierung(MainModel.Richtung.LEFT);
+                  } else if (step[0] > 0) {
+                     setOrientierung(MainModel.Richtung.RIGHT);
+                  } else if (step[1] < 0) {
+                     setOrientierung(MainModel.Richtung.UP);
+                  } else if (step[1] > 0) {
+                     setOrientierung(MainModel.Richtung.DOWN);
+                  }
+                  setWalking(true);
+               }
             }
-            if (pl.getY() < this.getY() && random == 2) {
-               setOrientierung(MainModel.Richtung.UP);
-               setWalking(true);
-            } else if (pl.getY() > this.getY()) {
-               setOrientierung(MainModel.Richtung.DOWN);
-               setWalking(true);
-
-            }
-
             walkdelay = 0;
          }
-
-
-
-
-
       }
 
 
