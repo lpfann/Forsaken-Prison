@@ -58,6 +58,7 @@ public class MainActivity extends Activity implements GameView.Listener {
     private static final int COLOR_SECTION = 0xFFFFB067;
     private static final int COLOR_TEXT = 0xFFEEEEEE;
     private static final int COLOR_DIVIDER = 0x33FFFFFF;
+    private static final int COLOR_DIVIDER_SOFT = 0x1FFFFFFF;
     private static final int COLOR_ROW_ALT = 0x12FFFFFF;
 
     private static final String STORY_TEXT =
@@ -822,7 +823,7 @@ public class MainActivity extends Activity implements GameView.Listener {
                 0, ViewGroup.LayoutParams.MATCH_PARENT, m.leftWeight));
 
         View verticalDivider = new View(this);
-        verticalDivider.setBackgroundColor(COLOR_DIVIDER);
+        verticalDivider.setBackgroundColor(m.compact ? COLOR_DIVIDER_SOFT : COLOR_DIVIDER);
         LinearLayout.LayoutParams vdlp = new LinearLayout.LayoutParams(
                 dp(m.dividerWidth), ViewGroup.LayoutParams.MATCH_PARENT);
         vdlp.leftMargin = dp(m.dividerMargin);

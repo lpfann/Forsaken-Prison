@@ -47,7 +47,7 @@ public class InventoryLayoutTest {
         // "Flammenschwert +3" (17 chars) needs ~105-120dp; wraps if needed.
         assertTrue(m.itemLabelWidthDp(right) >= 160);
         int bodyH = m.bodyHeightDp(panelHeight(411f));
-        assertEquals(339, bodyH);
+        assertEquals(341, bodyH);
         assertTrue(m.leftContentHeightDp(2) <= bodyH);
     }
 
@@ -59,19 +59,22 @@ public class InventoryLayoutTest {
         int right = m.rightPaneWidthDp(panelW);
         assertEquals(273, left);
         assertEquals(296, right);
-        // "Körperrüstung:" 14 chars at 12sp fits the 104dp label column;
-        // "Lederrüstung 4 Def" gets 144dp (wraps cleanly if a font is wider).
-        assertTrue(m.armorLabelWidth >= 104);
-        assertEquals(144, m.armorValueWidthDp(left));
-        assertTrue(m.armorValueWidthDp(left) >= 140);
+        // "Körperrüstung:" 14 chars at 12sp fits the 100dp label column;
+        // "Lederrüstung 4 Def" gets 152dp (fits single-line on device).
+        assertTrue(m.armorLabelWidth >= 100);
+        assertEquals(152, m.armorValueWidthDp(left));
+        assertTrue(m.armorValueWidthDp(left) >= 150);
         // "Flammenschwert +3" gets 120dp; 2-line wrap allowed in 44dp row.
         assertEquals(120, m.itemLabelWidthDp(right));
         assertTrue(m.itemLabelWidthDp(right) >= 115);
         // Single-line buttons: "Verkaufen" 9 chars at 12sp + 4dp padding < 68dp.
         assertTrue(m.itemButtonWidth >= 68);
         int bodyH = m.bodyHeightDp(panelHeight(360f));
-        assertEquals(291, bodyH);
-        // Left stack with wrapped 2-line Werte text stays fully visible.
+        assertEquals(293, bodyH);
+        // Left stack with wrapped 2-line Werte text stays within the real
+        // ~238dp body height measured on the 640x360dp device viewport.
+        assertEquals(225, m.leftContentHeightDp(2));
+        assertTrue(m.leftContentHeightDp(2) <= 230);
         assertTrue(m.leftContentHeightDp(2) <= bodyH);
     }
 
@@ -83,7 +86,7 @@ public class InventoryLayoutTest {
         int right = m.rightPaneWidthDp(panelW);
         assertEquals(255, left);
         assertEquals(276, right);
-        assertEquals(126, m.armorValueWidthDp(left));
+        assertEquals(134, m.armorValueWidthDp(left));
         assertEquals(100, m.itemLabelWidthDp(right));
         int bodyH = m.bodyHeightDp(panelHeight(340f));
         assertTrue(m.leftContentHeightDp(2) <= bodyH);

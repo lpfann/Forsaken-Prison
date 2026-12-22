@@ -68,7 +68,7 @@ final class InventoryLayout {
         this.compact = compact;
         if (compact) {
             panelPaddingH = 12;
-            panelPaddingV = 4;
+            panelPaddingV = 3;
             headerHeight = 34;
             headerIconDp = 24;
             headerTitleSp = 17f;
@@ -83,26 +83,26 @@ final class InventoryLayout {
             dividerWidth = 1;
             dividerMargin = 4;
 
-            sectionHeight = 18;
-            sectionTextSp = 13f;
+            sectionHeight = 15;
+            sectionTextSp = 12f;
             bodyTextSp = 12f;
             emptyTextSp = 12f;
 
-            weaponIconDp = 22;
-            weaponRowMinHeight = 22;
+            weaponIconDp = 18;
+            weaponRowMinHeight = 19;
             weaponTextGap = 4;
 
-            armorLabelWidth = 104;
-            armorIconDp = 22;
-            armorRowMinHeight = 22;
+            armorLabelWidth = 100;
+            armorIconDp = 18;
+            armorRowMinHeight = 19;
             armorGap = 3;
 
             statsTextSp = 12f;
-            statsRowMinHeight = 22;
+            statsRowMinHeight = 19;
             statsSingleLine = false;
 
-            potionIconDp = 20;
-            potionRowHeight = 22;
+            potionIconDp = 18;
+            potionRowHeight = 19;
             potionTextLeftMargin = 1;
             potionTextRightMargin = 6;
 
@@ -209,7 +209,7 @@ final class InventoryLayout {
         int statsHeight = statsSingleLine
                 ? statsRowMinHeight
                 : Math.max(statsRowMinHeight,
-                        (int) Math.ceil(statsTextSp * 1.25f * lines));
+                        (int) Math.ceil(statsTextSp * 1.3f * lines));
         return 4 * sectionHeight
                 + Math.max(weaponRowMinHeight, weaponIconDp)
                 + 5 * Math.max(armorRowMinHeight, armorIconDp)
