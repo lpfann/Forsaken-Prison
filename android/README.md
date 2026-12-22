@@ -147,6 +147,12 @@ Gegenstände herum.
   Split-/Spaltenbreiten- und Höhenbudget, unit-testbar).
 - `MessageLog`: thread-sicherer Ringpuffer für `System.out` (unit-testbar),
   leitet Zeilen zusätzlich an `android.util.Log`.
+- `StoryLayout`: reine dp-Metriken für den Story-Bildschirm (Zweispalten-Layout
+  auf breiten Landscape-Screens wie 2400x1080@420 und 1920x1080@420, damit
+  Titel, Zitat, alle Absätze, Schlusszeile und Start-Button ohne Scrollen
+  sichtbar sind; einspaltig scrollbar mit sichtbarer Scrollleiste und
+  „weiterlesen …“-Hinweis auf schmalen Screens wie 1280x720@320, Titel und
+  Start bleiben fix; unit-testbar).
 - `MainActivity`: Menü, Story, Inventar, Hilfe, Credits, Pause, Game Over,
   Immersive Fullscreen und Window-Insets (nur Display-Cutout + Pflicht-Gesten,
   Systemleisten sind ausgeblendet).
@@ -165,6 +171,8 @@ Gegenstände herum.
 - `AnimationMathTest`: Übergangserkennung (Truhe/Tür/HP), Fortschritts- und
   Partikelkurven, deterministische Partikel-Hashes, Todes-Puff nur bei
   verschwundenen (nicht laufenden) Monstern.
+- `StoryLayoutTest`: Zweispalten-/Scroll-Umschaltung, Höhenbudget für
+  2400x1080 und 1920x1080@420, Panelbreite innerhalb des Screens.
 - `InventoryTextTest`: Item-/Waffen-/Rüstungstexte des Inventars.
 - `InventoryLayoutTest`: Standard-/Kompaktwahl und Spalten-/Höhenbudget für
   2400x1080, 1920x1080@420 und 1280x720@320.

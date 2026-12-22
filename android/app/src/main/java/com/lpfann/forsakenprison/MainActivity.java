@@ -388,6 +388,11 @@ public class MainActivity extends Activity implements GameView.Listener {
     }
 
     private View buildStoryScreen() {
+        DisplayMetrics dm = getResources().getDisplayMetrics();
+        float widthDp = dm.widthPixels / density;
+        float heightDp = dm.heightPixels / density;
+        StoryLayout m = StoryLayout.forContent(widthDp, heightDp);
+
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(COLOR_BG);
 
@@ -398,16 +403,10 @@ public class MainActivity extends Activity implements GameView.Listener {
         panelBg.setCornerRadius(dp(16));
         panelBg.setStroke(dp(2), COLOR_ACCENT);
         panel.setBackground(panelBg);
-        panel.setPadding(dp(16), dp(10), dp(16), dp(10));
+        panel.setPadding(dp(m.panelPaddingH), dp(m.panelPaddingV),
+                dp(m.panelPaddingH), dp(m.panelPaddingV));
 
-        ScrollView scroll = new ScrollView(this);
-        scroll.setFillViewport(true);
-        scroll.setVerticalScrollBarEnabled(false);
-        LinearLayout content = new LinearLayout(this);
-        content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(dp(4), dp(2), dp(4), dp(2));
-
-        TextView title = createText(STORY_TITLE, 26f, COLOR_ACCENT, true, true);
+        TextView title = createText(STORY_TITLE, m.titleTextSp, COLOR_ACCENT, true, true);
         title.setGravity(Gravity.CENTER);
         title.setIncludeFontPadding(false);
         if (Build.VERSION.SDK_INT >= 21) {
@@ -415,39 +414,69 @@ public class MainActivity extends Activity implements GameView.Listener {
         }
         LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        titleLp.setMargins(0, 0, 0, dp(6));
-        content.addView(title, titleLp);
+        titleLp.setMargins(0, 0, 0, dp(4));
+        panel.addView(title, titleLp);
 
-        TextView quote = createText(STORY_QUOTE, 15f, 0xFFFFD9A8, true, false);
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setVerticalScrollBarEnabled(true);
+        scroll.setScrollbarFadingEnabled(false);
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(2), 0, dp(2), 0);
+
+        TextView quote = createText(STORY_QUOTE, m.quoteTextSp, 0xFFFFD9A8, true, false);
         quote.setTypeface(Typeface.create(Typeface.SERIF, Typeface.ITALIC));
         quote.setGravity(Gravity.CENTER);
-        quote.setLineSpacing(dp(2), 1.08f);
+        quote.setLineSpacing(0f, 1.05f);
         LinearLayout.LayoutParams quoteLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        quoteLp.setMargins(0, 0, 0, dp(10));
+        quoteLp.setMargins(0, 0, 0, dp(m.quoteBottomMargin));
         content.addView(quote, quoteLp);
 
-        for (String paragraph : STORY_PARAGRAPHS) {
-            TextView tv = createText(paragraph, 15f, COLOR_TEXT, true, false);
-            tv.setLineSpacing(dp(2), 1.08f);
-            tv.setGravity(Gravity.START);
-            LinearLayout.LayoutParams pLp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            pLp.setMargins(0, 0, 0, dp(8));
-            content.addView(tv, pLp);
+        if (m.twoColumn) {
+            LinearLayout columns = new LinearLayout(this);
+            columns.setOrientation(LinearLayout.HORIZONTAL);
+            columns.setBaselineAligned(false);
+            String[] leftParagraphs = {STORY_PARAGRAPHS[0]};
+            String[] rightParagraphs = new String[STORY_PARAGRAPHS.length - 1];
+            System.arraycopy(STORY_PARAGRAPHS, 1, rightParagraphs, 0, rightParagraphs.length);
+            addStoryColumn(columns, m, leftParagraphs, 0, dp(m.columnGap));
+            addStoryColumn(columns, m, rightParagraphs, dp(m.columnGap), 0);
+            content.addView(columns, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        } else {
+            for (int i = 0; i < STORY_PARAGRAPHS.length; i++) {
+                TextView tv = createText(STORY_PARAGRAPHS[i], m.bodyTextSp, COLOR_TEXT, true, false);
+                tv.setLineSpacing(0f, m.lineSpacingMultiplier);
+                tv.setGravity(Gravity.START);
+                LinearLayout.LayoutParams pLp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                pLp.setMargins(0, 0, 0, dp(m.paragraphGap));
+                content.addView(tv, pLp);
+            }
         }
 
-        TextView closing = createText(STORY_CLOSING, 17f, COLOR_WHITE, true, true);
+        TextView closing = createText(STORY_CLOSING, m.closingTextSp, COLOR_WHITE, true, true);
         closing.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams closingLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        closingLp.setMargins(0, dp(2), 0, dp(4));
+        closingLp.setMargins(0, dp(m.closingTopMargin), 0, dp(m.closingBottomMargin));
         content.addView(closing, closingLp);
 
         scroll.addView(content, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         panel.addView(scroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        if (!m.twoColumn) {
+            // Klarer Scroll-Hinweis auf schmalen Viewports (z. B. 640x360dp).
+            TextView hint = createText("weiterlesen …", 11f, 0xFFB8B8B8, true, false);
+            hint.setGravity(Gravity.CENTER);
+            hint.setIncludeFontPadding(false);
+            panel.addView(hint, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(m.hintHeight)));
+        }
 
         Button start = createButton("Start");
         start.setTextSize(18f);
@@ -458,17 +487,36 @@ public class MainActivity extends Activity implements GameView.Listener {
             }
         });
         LinearLayout.LayoutParams startLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(46));
-        startLp.setMargins(0, dp(6), 0, 0);
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(m.startButtonHeight));
+        startLp.setMargins(0, dp(m.startButtonTopMargin), 0, 0);
         panel.addView(start, startLp);
 
-        int screenW = getResources().getDisplayMetrics().widthPixels;
-        int panelW = Math.min(dp(660), Math.max(dp(200), screenW - dp(16)));
+        int panelW = dp(m.panelWidthDp(widthDp));
         FrameLayout.LayoutParams panelLp = new FrameLayout.LayoutParams(
                 panelW, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER);
-        panelLp.setMargins(0, dp(8), 0, dp(8));
+        panelLp.setMargins(0, dp(m.panelMarginV), 0, dp(m.panelMarginV));
         root.addView(panel, panelLp);
         return root;
+    }
+
+    private void addStoryColumn(LinearLayout columns, StoryLayout m, String[] paragraphs,
+                                int leftMargin, int rightMargin) {
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        for (int i = 0; i < paragraphs.length; i++) {
+            TextView tv = createText(paragraphs[i], m.bodyTextSp, COLOR_TEXT, true, false);
+            tv.setLineSpacing(0f, m.lineSpacingMultiplier);
+            tv.setGravity(Gravity.START);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.setMargins(0, 0, 0, i < paragraphs.length - 1 ? dp(m.paragraphGap) : 0);
+            col.addView(tv, lp);
+        }
+        LinearLayout.LayoutParams colLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        colLp.leftMargin = leftMargin;
+        colLp.rightMargin = rightMargin;
+        columns.addView(col, colLp);
     }
 
     private View buildPauseOverlay() {

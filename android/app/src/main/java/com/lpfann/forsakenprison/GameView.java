@@ -1484,7 +1484,7 @@ public final class GameView extends View implements Observer {
             return;
         }
         String[][] labels = {
-                {"HP: " + ps.hp, "XP: " + ps.xp, "LVL: " + ps.lvl},
+                {"HP: " + ps.hp, "XP: " + ps.xp, ": " + ps.lvl},
                 {"DMG: " + ps.dmg, "DEF: " + ps.defence}
         };
         Bitmap[][] icons = {
