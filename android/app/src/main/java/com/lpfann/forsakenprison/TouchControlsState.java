@@ -10,7 +10,7 @@ import java.util.Map;
 public final class TouchControlsState {
 
     public enum Action {
-        ATTACK, ACTION, POTION, SHOOT, MENU, INVENTORY
+        ATTACK, ACTION, POTION, SHOOT, MENU, INVENTORY, LIGHT
     }
 
     public interface Listener {
@@ -37,6 +37,7 @@ public final class TouchControlsState {
     private float shootCx, shootCy, shootRadius;
     private float menuLeft, menuTop, menuRight, menuBottom;
     private float inventoryLeft, inventoryTop, inventoryRight, inventoryBottom;
+    private float lightLeft, lightTop, lightRight, lightBottom;
 
     private int dpadPointerId = -1;
     private int direction = DIR_NONE;
@@ -89,6 +90,10 @@ public final class TouchControlsState {
         inventoryLeft = inventoryRight - menuW;
         inventoryTop = menuTop;
         inventoryBottom = menuBottom;
+        lightRight = inventoryLeft - 8f * dp;
+        lightLeft = lightRight - menuW;
+        lightTop = menuTop;
+        lightBottom = menuBottom;
     }
 
     public float getDpadCx() { return dpadCx; }
@@ -114,9 +119,13 @@ public final class TouchControlsState {
     public float getInventoryTop() { return inventoryTop; }
     public float getInventoryRight() { return inventoryRight; }
     public float getInventoryBottom() { return inventoryBottom; }
+    public float getLightLeft() { return lightLeft; }
+    public float getLightTop() { return lightTop; }
+    public float getLightRight() { return lightRight; }
+    public float getLightBottom() { return lightBottom; }
 
-    /** Linke Kante der oberen rechten Buttongruppe (Inventar + Menü). */
-    public float getTopRightLeft() { return inventoryLeft; }
+    /** Linke Kante der oberen rechten Buttongruppe (Licht + Inventar + Menü). */
+    public float getTopRightLeft() { return lightLeft; }
 
     public int getDirection() {
         return direction;
@@ -229,6 +238,9 @@ public final class TouchControlsState {
     }
 
     public Action hitTestButton(float x, float y) {
+        if (x >= lightLeft && x <= lightRight && y >= lightTop && y <= lightBottom) {
+            return Action.LIGHT;
+        }
         if (x >= inventoryLeft && x <= inventoryRight && y >= inventoryTop && y <= inventoryBottom) {
             return Action.INVENTORY;
         }

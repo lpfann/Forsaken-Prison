@@ -8,11 +8,16 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffXfermode;
+import android.graphics.RadialGradient;
 import android.graphics.Rect;
 import android.graphics.RectF;
+import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.text.TextPaint;
 import android.text.TextUtils;
 import android.view.HapticFeedbackConstants;
@@ -46,6 +51,8 @@ public final class GameView extends View implements Observer {
         void onMenuRequested();
 
         void onInventoryRequested();
+
+        void onLightingToggleRequested();
     }
 
     private static final int FIELDSIZE = 40;
@@ -57,6 +64,13 @@ public final class GameView extends View implements Observer {
     private static final long ARROW_MS_PER_TILE = 120L;
     private static final long MESSAGE_TTL_MS = 6000L;
     private static final long MESSAGE_FADE_MS = 1000L;
+    private static final int LIGHTMAP_W = 320;
+    private static final int LIGHTMAP_H = 200;
+    private static final int DARK_OVERLAY_COLOR = 0xB8070B1C;
+    private static final float PLAYER_LIGHT_RADIUS_TILES = 4.5f;
+    private static final float TORCH_LIGHT_RADIUS_TILES = 3.5f;
+    private static final float PLAYER_GLOW_RADIUS_TILES = 3.2f;
+    private static final float TORCH_GLOW_RADIUS_TILES = 3.0f;
 
     private final GameController controller;
     private final AssetManager assets;
@@ -82,6 +96,21 @@ public final class GameView extends View implements Observer {
     private Bitmap coinimage;
     private Bitmap[] knightimage;
     private Bitmap[] stairsimage;
+    private Bitmap[] torchimage;
+
+    // Dynamische Beleuchtung
+    private boolean lightingEnabled = true;
+    private List<int[]> torchTiles = Collections.emptyList();
+    private Bitmap lightBitmap;
+    private Canvas lightCanvas;
+    private Bitmap lightMaskBitmap;
+    private Bitmap torchGlowBitmap;
+    private Bitmap playerGlowBitmap;
+    private final Paint lightPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+    private final Paint maskPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+    private final Paint glowPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+    private final PorterDuffXfermode dstOut = new PorterDuffXfermode(PorterDuff.Mode.DST_OUT);
+    private final RectF lightDstRect = new RectF();
 
     private Bitmap heartIcon;
     private Bitmap tomeIcon;
@@ -219,8 +248,25 @@ public final class GameView extends View implements Observer {
                     listener.onInventoryRequested();
                 }
                 break;
+            case LIGHT:
+                if (listener != null) {
+                    listener.onLightingToggleRequested();
+                }
+                break;
         }
         invalidate();
+    }
+
+    public void setLightingEnabled(boolean enabled) {
+        if (lightingEnabled == enabled) {
+            return;
+        }
+        lightingEnabled = enabled;
+        invalidate();
+    }
+
+    public boolean isLightingEnabled() {
+        return lightingEnabled;
     }
 
     private void performHaptic() {
@@ -265,6 +311,7 @@ public final class GameView extends View implements Observer {
             bloodimage = loadPic1D("resources/bloodsplatter.png", 20);
             knightimage = loadPic1D("resources/knight.png", 40);
             stairsimage = loadPic1D("resources/stairs.png", 40);
+            torchimage = loadPic1D("resources/torch.png", 16);
         } catch (IOException e) {
             android.util.Log.e("ForsakenPrison", "Asset loading failed", e);
         }
@@ -621,10 +668,17 @@ public final class GameView extends View implements Observer {
             canvas.translate(left, top);
             canvas.scale(scale, scale);
 
+            long nowMillis = SystemClock.uptimeMillis();
             if (dungeonBitmap != null) {
                 canvas.drawBitmap(dungeonBitmap, -viewportx, -viewporty, spritePaint);
             }
+            if (lightingEnabled) {
+                drawTorches(canvas, mapRef, fogRef, nowMillis);
+            }
             drawEntities(canvas);
+            if (lightingEnabled) {
+                drawLighting(canvas, mapRef, fogRef, ps, nowMillis);
+            }
             if (fogBitmap != null) {
                 canvas.drawBitmap(fogBitmap, -viewportx, -viewporty, spritePaint);
             }
@@ -693,6 +747,7 @@ public final class GameView extends View implements Observer {
             cachedMapW = mw;
             cachedMapH = mh;
             cachedDungeonGeneration = dGen;
+            torchTiles = LightingLayout.torchTiles(mapRef);
         }
 
         boolean fogDimsChanged = fogBitmap != null
@@ -720,6 +775,137 @@ public final class GameView extends View implements Observer {
             }
             cachedFogGeneration = fGen;
         }
+    }
+
+    private void drawTorches(Canvas canvas, char[][] mapRef, boolean[][] fogRef, long now) {
+        if (torchimage == null || torchTiles.isEmpty() || fogRef == null) {
+            return;
+        }
+        Bitmap flame = frame1D(torchimage, LightingLayout.flameFrame(now, LightingLayout.FLAME_FPS));
+        if (flame == null) {
+            return;
+        }
+        float worldW = VIEWPORTWIDTH * FIELDSIZE;
+        float worldH = VIEWPORTHEIGHT * FIELDSIZE;
+        for (int i = 0; i < torchTiles.size(); i++) {
+            int[] t = torchTiles.get(i);
+            float wx = t[0] * FIELDSIZE - viewportx;
+            float wy = t[1] * FIELDSIZE - viewporty;
+            if (wx < -FIELDSIZE || wx > worldW + FIELDSIZE
+                    || wy < -FIELDSIZE || wy > worldH + FIELDSIZE) {
+                continue;
+            }
+            if (!LightingLayout.isTorchLit(t[0], t[1], mapRef, fogRef)) {
+                continue;
+            }
+            spriteDst.set(wx + 10f, wy, wx + 30f, wy + FIELDSIZE);
+            canvas.drawBitmap(flame, null, spriteDst, spritePaint);
+        }
+    }
+
+    private void ensureLightBitmaps() {
+        if (lightBitmap != null) {
+            return;
+        }
+        lightBitmap = Bitmap.createBitmap(LIGHTMAP_W, LIGHTMAP_H, Bitmap.Config.ARGB_8888);
+        lightCanvas = new Canvas(lightBitmap);
+        lightMaskBitmap = createRadialBitmap(64,
+                new int[]{0xFFFFFFFF, 0xB8FFFFFF, 0x38FFFFFF, 0x00FFFFFF},
+                new float[]{0f, 0.42f, 0.78f, 1f});
+        torchGlowBitmap = createRadialBitmap(96,
+                new int[]{0xCCFFB347, 0x55FF8A1E, 0x00FF8A1E},
+                new float[]{0f, 0.45f, 1f});
+        playerGlowBitmap = createRadialBitmap(96,
+                new int[]{0xCCFFE2AA, 0x44FFC878, 0x00FFC878},
+                new float[]{0f, 0.45f, 1f});
+        maskPaint.setXfermode(dstOut);
+    }
+
+    private static Bitmap createRadialBitmap(int size, int[] colors, float[] stops) {
+        Bitmap bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(bmp);
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        float r = size / 2f;
+        p.setShader(new RadialGradient(r, r, r, colors, stops, Shader.TileMode.CLAMP));
+        c.drawCircle(r, r, r, p);
+        return bmp;
+    }
+
+    private void cutLight(float cx, float cy, float radius, float intensity, float lx, float ly) {
+        float rx = cx * lx;
+        float ry = cy * ly;
+        float rrX = radius * lx;
+        float rrY = radius * ly;
+        lightDstRect.set(rx - rrX, ry - rrY, rx + rrX, ry + rrY);
+        int alpha = Math.max(0, Math.min(255, Math.round(255f * intensity)));
+        maskPaint.setAlpha(alpha);
+        lightCanvas.drawBitmap(lightMaskBitmap, null, lightDstRect, maskPaint);
+    }
+
+    private void drawLighting(Canvas canvas, char[][] mapRef, boolean[][] fogRef,
+                              PlayerSnap ps, long now) {
+        ensureLightBitmaps();
+        float worldW = VIEWPORTWIDTH * FIELDSIZE;
+        float worldH = VIEWPORTHEIGHT * FIELDSIZE;
+        float lx = LIGHTMAP_W / worldW;
+        float ly = LIGHTMAP_H / worldH;
+        lightBitmap.eraseColor(DARK_OVERLAY_COLOR);
+
+        float pcx = ps.x - viewportx + FIELDSIZE / 2f;
+        float pcy = ps.y - viewporty + FIELDSIZE / 2f;
+        float pulse = LightingLayout.playerPulse(now);
+        cutLight(pcx, pcy, PLAYER_LIGHT_RADIUS_TILES * FIELDSIZE * pulse, 1f, lx, ly);
+
+        boolean torchesVisible = fogRef != null && !torchTiles.isEmpty();
+        if (torchesVisible) {
+            for (int i = 0; i < torchTiles.size(); i++) {
+                int[] t = torchTiles.get(i);
+                float tcx = t[0] * FIELDSIZE - viewportx + FIELDSIZE / 2f;
+                float tcy = t[1] * FIELDSIZE - viewporty + 12f;
+                float maxR = TORCH_LIGHT_RADIUS_TILES * FIELDSIZE * 1.12f;
+                if (tcx < -maxR || tcx > worldW + maxR || tcy < -maxR || tcy > worldH + maxR) {
+                    continue;
+                }
+                if (!LightingLayout.isTorchLit(t[0], t[1], mapRef, fogRef)) {
+                    continue;
+                }
+                float flicker = LightingLayout.torchFlicker(t[0], t[1], now);
+                float radius = TORCH_LIGHT_RADIUS_TILES * FIELDSIZE * flicker;
+                float intensity = Math.max(0.7f, Math.min(1f, 0.62f + 0.38f * flicker));
+                cutLight(tcx, tcy, radius, intensity, lx, ly);
+            }
+        }
+
+        lightDstRect.set(0f, 0f, worldW, worldH);
+        canvas.drawBitmap(lightBitmap, null, lightDstRect, lightPaint);
+
+        // Warme Glow-Schicht über der Dunkelheit (normal SRC_OVER, niedrige Alpha).
+        glowPaint.setXfermode(null);
+        if (torchesVisible) {
+            for (int i = 0; i < torchTiles.size(); i++) {
+                int[] t = torchTiles.get(i);
+                float tcx = t[0] * FIELDSIZE - viewportx + FIELDSIZE / 2f;
+                float tcy = t[1] * FIELDSIZE - viewporty + 12f;
+                float maxR = TORCH_GLOW_RADIUS_TILES * FIELDSIZE * 1.12f;
+                if (tcx < -maxR || tcx > worldW + maxR || tcy < -maxR || tcy > worldH + maxR) {
+                    continue;
+                }
+                if (!LightingLayout.isTorchLit(t[0], t[1], mapRef, fogRef)) {
+                    continue;
+                }
+                float flicker = LightingLayout.torchFlicker(t[0], t[1], now);
+                float glowR = TORCH_GLOW_RADIUS_TILES * FIELDSIZE * flicker;
+                glowPaint.setAlpha(Math.max(0, Math.min(255, Math.round(88f * flicker))));
+                lightDstRect.set(tcx - glowR, tcy - glowR, tcx + glowR, tcy + glowR);
+                canvas.drawBitmap(torchGlowBitmap, null, lightDstRect, glowPaint);
+            }
+        }
+        float playerGlowR = PLAYER_GLOW_RADIUS_TILES * FIELDSIZE * pulse;
+        glowPaint.setAlpha(55);
+        lightDstRect.set(pcx - playerGlowR, pcy - playerGlowR,
+                pcx + playerGlowR, pcy + playerGlowR);
+        canvas.drawBitmap(playerGlowBitmap, null, lightDstRect, glowPaint);
+        glowPaint.setAlpha(255);
     }
 
     private void drawEntities(Canvas canvas) {
@@ -1074,6 +1260,9 @@ public final class GameView extends View implements Observer {
                 "Trank", touch.isButtonPressed(TouchControlsState.Action.POTION));
         drawRoundButton(canvas, touch.getShootCx(), touch.getShootCy(), touch.getShootRadius(),
                 "Schuss", touch.isButtonPressed(TouchControlsState.Action.SHOOT));
+        drawTopRightButton(canvas, touch.getLightLeft(), touch.getLightTop(),
+                touch.getLightRight(), touch.getLightBottom(), "Licht",
+                TouchControlsState.Action.LIGHT);
         drawTopRightButton(canvas, touch.getInventoryLeft(), touch.getInventoryTop(),
                 touch.getInventoryRight(), touch.getInventoryBottom(), "Inventar",
                 TouchControlsState.Action.INVENTORY);
@@ -1182,15 +1371,17 @@ public final class GameView extends View implements Observer {
     private void drawTopRightButton(Canvas canvas, float l, float t, float r, float b,
                                     String label, TouchControlsState.Action action) {
         boolean pressed = touch.isButtonPressed(action);
+        boolean dimmed = action == TouchControlsState.Action.LIGHT && !lightingEnabled;
         tempRect.set(l, t, r, b);
         controlFillPaint.setStyle(Paint.Style.FILL);
-        controlFillPaint.setColor(pressed ? 0xCCB75916 : 0x99000000);
+        controlFillPaint.setColor(pressed ? 0xCCB75916 : (dimmed ? 0x55000000 : 0x99000000));
         canvas.drawRoundRect(tempRect, 6f * density, 6f * density, controlFillPaint);
         controlStrokePaint.setStrokeWidth(1.5f * density);
-        controlStrokePaint.setColor(0xAAFFFFFF);
+        controlStrokePaint.setColor(dimmed ? 0x55FFFFFF : 0xAAFFFFFF);
         canvas.drawRoundRect(tempRect, 6f * density, 6f * density, controlStrokePaint);
 
         float textSize = (b - t) * 0.42f;
+        controlTextPaint.setColor(dimmed ? 0x88FFFFFF : Color.WHITE);
         controlTextPaint.setTextSize(textSize);
         float maxW = (r - l) * 0.8f;
         float tw = controlTextPaint.measureText(label);
@@ -1201,6 +1392,7 @@ public final class GameView extends View implements Observer {
         Paint.FontMetrics fm = controlTextPaint.getFontMetrics();
         float baseline = (t + b) / 2f - (fm.ascent + fm.descent) / 2f;
         canvas.drawText(label, (l + r) / 2f, baseline, controlTextPaint);
+        controlTextPaint.setColor(Color.WHITE);
     }
 
     // --------------------------------------------------------------- snapshots

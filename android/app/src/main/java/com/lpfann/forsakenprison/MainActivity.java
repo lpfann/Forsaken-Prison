@@ -63,6 +63,9 @@ public class MainActivity extends Activity implements GameView.Listener {
     private static final int COLOR_DIVIDER_SOFT = 0x1FFFFFFF;
     private static final int COLOR_ROW_ALT = 0x12FFFFFF;
 
+    private static final String PREFS_NAME = "forsaken_prefs";
+    private static final String PREF_LIGHTING = "lighting_enabled";
+
     private static final String STORY_TITLE = "Forsaken Prison";
     private static final String STORY_QUOTE =
             "„Wer hinabsteigt, findet Gold. Wer zurückkehrt, erzählt von Dunkelheit.“";
@@ -83,7 +86,8 @@ public class MainActivity extends Activity implements GameView.Listener {
                     + "Trank - Heiltrank benutzen\n"
                     + "Menü - Pausenmenü\n"
                     + "Inventar - Ausrüstung und Items verwalten\n"
-                    + "Tastatur: WASD/Pfeile - Bewegung, Leertaste - Angriff, B - Schuss, E - Aktion, R - Trank, I - Inventar\n\n"
+                    + "Licht - Beleuchtung an/aus\n"
+                    + "Tastatur: WASD/Pfeile - Bewegung, Leertaste - Angriff, B - Schuss, E - Aktion, R - Trank, I - Inventar, L - Licht\n\n"
                     + "Ziel: \n"
                     + "-Töte die Monster die sich dir in den Weg stellen und finde Schätze.\n"
                     + "-Suche den Schlüssel zur Treppe um tiefer zu kommen\n"
@@ -131,7 +135,9 @@ public class MainActivity extends Activity implements GameView.Listener {
     private boolean inventoryIconsLoaded = false;
     private Button menuLoadButton;
     private Button pauseLoadButton;
+    private Button pauseLightButton;
     private TextView gameOverScore;
+    private boolean lightingEnabled = true;
 
     private GameController controller;
     private SoundPlayer soundPlayer;
@@ -163,7 +169,10 @@ public class MainActivity extends Activity implements GameView.Listener {
         applyInsetsListener();
 
         controller = new GameController(new File(getFilesDir(), "save.ser"));
+        lightingEnabled = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+                .getBoolean(PREF_LIGHTING, true);
         gameView = new GameView(this, controller);
+        gameView.setLightingEnabled(lightingEnabled);
         gameView.setListener(this);
         soundPlayer = new SoundPlayer(this);
         controller.setObserver(gameView);
@@ -523,6 +532,13 @@ public class MainActivity extends Activity implements GameView.Listener {
         });
 
         LinearLayout row4 = addGridRow(col);
+        pauseLightButton = addGridButton(row4, lightingLabel());
+        pauseLightButton.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                toggleLighting();
+            }
+        });
         Button exit = addGridButton(row4, "Beenden");
         exit.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -1334,8 +1350,29 @@ public class MainActivity extends Activity implements GameView.Listener {
         menuScreen.setVisibility(View.GONE);
         storyScreen.setVisibility(View.GONE);
         gameContainer.setVisibility(View.VISIBLE);
+        applyLightingPreference();
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         gameView.requestFocus();
+    }
+
+    private String lightingLabel() {
+        return lightingEnabled ? "Licht: An" : "Licht: Aus";
+    }
+
+    private void applyLightingPreference() {
+        if (gameView != null) {
+            gameView.setLightingEnabled(lightingEnabled);
+        }
+        if (pauseLightButton != null) {
+            pauseLightButton.setText(lightingLabel());
+        }
+    }
+
+    private void toggleLighting() {
+        lightingEnabled = !lightingEnabled;
+        getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
+                .putBoolean(PREF_LIGHTING, lightingEnabled).apply();
+        applyLightingPreference();
     }
 
     private void showPause() {
@@ -1434,6 +1471,7 @@ public class MainActivity extends Activity implements GameView.Listener {
                 closeInventoryIfOpen();
                 removePauseOverlay();
                 gameView.clearArrow();
+                applyLightingPreference();
                 controller.resumeGame();
                 gameView.requestFocus();
             }
@@ -1488,6 +1526,7 @@ public class MainActivity extends Activity implements GameView.Listener {
             public void onSuccess() {
                 closeInventoryIfOpen();
                 gameView.clearArrow();
+                applyLightingPreference();
                 controller.resumeGame();
                 Toast.makeText(MainActivity.this, "Spielstand geladen", Toast.LENGTH_SHORT).show();
             }
@@ -1528,6 +1567,11 @@ public class MainActivity extends Activity implements GameView.Listener {
         }
     }
 
+    @Override
+    public void onLightingToggleRequested() {
+        toggleLighting();
+    }
+
     // ---------------------------------------------------------------- input
 
     @Override
@@ -1535,6 +1579,12 @@ public class MainActivity extends Activity implements GameView.Listener {
         if (screen == Screen.GAME && !gameOverVisible) {
             int keyCode = event.getKeyCode();
             int action = event.getAction();
+            if (keyCode == KeyEvent.KEYCODE_L) {
+                if (action == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+                    toggleLighting();
+                }
+                return true;
+            }
             if (inventoryOpen) {
                 if (action == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0
                         && (keyCode == KeyEvent.KEYCODE_I || keyCode == KeyEvent.KEYCODE_ESCAPE
@@ -1699,6 +1749,7 @@ public class MainActivity extends Activity implements GameView.Listener {
         if (soundPlayer != null) {
             soundPlayer.autoResume();
         }
+        applyLightingPreference();
         hideSystemUi();
         if (pausedByLifecycle && screen == Screen.GAME && !pauseOpen && !inventoryOpen
                 && !gameOverVisible) {

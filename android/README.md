@@ -55,6 +55,10 @@ Touch (Landscape):
   Bogen erscheint ein Hinweis im Nachrichtenlog.
 - **Aktion**: Türen, Truhen und benutzbare Gegenstände benutzen.
 - **Trank**: Heiltrank benutzen (es wird immer der kleinste verfügbare genommen).
+- **Licht** (oben rechts, links neben Inventar): schaltet die dynamische
+  Beleuchtung ein/aus (Standard: an; Zustand wird persistiert). Bei
+  ausgeschalteter Beleuchtung ist der Button abgedunkelt und das Spiel zeigt
+  wieder den klassischen hellen Look (Fog-of-War bleibt).
 - **Inventar** (oben rechts, links neben Menü): öffnet den Inventar-Bildschirm
   als zentriertes, deckendes Panel (dunkler Scrim dahinter) und pausiert das Spiel. Links stehen
   Waffen (Waffe und Bogen mit Schaden/Reichweite), Rüstungsslots, Werte und Trankvorräte fest sichtbar, rechts die
@@ -68,7 +72,7 @@ Touch (Landscape):
   und umbrechenden Itemnamen (z. B. 1920x1080@420 und 1280x720@320); links
   und rechts scrollen bei Bedarf unabhängig mit sichtbarer Scrollleiste.
 - **Menü** (oben rechts): Pausenmenü (Weiterspielen, Speichern, Laden, Hilfe,
-  Credits, Zum Hauptmenü, Beenden).
+  Credits, Zum Hauptmenü, Licht: An/Aus, Beenden).
 
 Hardware-Tastatur (z. B. für adb/Emulator):
 
@@ -78,6 +82,7 @@ Hardware-Tastatur (z. B. für adb/Emulator):
 - E: Aktion
 - R: Trank
 - I: Inventar öffnen/schließen
+- L: Beleuchtung an/aus
 - Esc: Pausenmenü (bzw. Inventar/Hilfe/Credits schließen)
 - F5: Schnellspeichern
 - F9: Schnellladen
@@ -115,7 +120,16 @@ Gegenstände herum.
   und Repaint-Markierungen vor dem Benachrichtigen der Observer abarbeitet.
 - `GameView`: Custom-View, Port von `Fieldpainter` + `Statspanel` (Sprites,
   Viewport, Fog-of-War-Cache, Entities, Effekte, kompaktes zweizeiliges HUD,
-  Nachrichtenlog, Touch-Steuerung inkl. Inventar- und Menü-Button oben rechts).
+  Nachrichtenlog, Touch-Steuerung inkl. Licht-/Inventar-/Menü-Buttons oben
+  rechts). Zeichnet optional die dynamische Beleuchtung: Low-Res-Lightmap
+  (320x200, skaliert) mit dunkelblauem Schleier, per `DST_OUT` ausgestanzten
+  Lichtkreisen (Spieler ~4,5 Tiles mit leichtem Atmen, Fackeln ~3,5 Tiles mit
+  deterministischem Flackern), warmen Glow-Bitmaps, 4-Frame-Fackel-Sprites
+  (`src/resources/torch.png`, 8 fps) und Fog-of-War danach. Deaktiviert wird
+  Fackel-Sprite, Schleier und Glow komplett übersprungen.
+- `LightingLayout`: reine Java-Helfer für deterministische Fackelpositionen
+  (Wand-Tiles an Boden, Abstand ≥ 4 Tiles, nicht an Türen), Sichtbarkeit über
+  Fog-of-War, Flacker-/Puls-Kurven und Flammen-Frame (unit-testbar).
 - `TouchControlsState`: reine Java-Zustandsmaschine für D-Pad/Multi-Touch/Buttons
   (unit-testbar).
 - `SoundPlayer`/`SoundRule`: Android-SoundPool-Observer bzw. reine
@@ -138,7 +152,9 @@ Gegenstände herum.
 - `MainModelSerializationTest`: Save/Load-Roundtrip des echten Spielmodells.
 - `ModelLifecycleTest`: Fog-of-War wird vor dem Anzeigen frisch berechnet.
 - `TouchControlsStateTest`: D-Pad, Sliden, Release, Multi-Touch, Hit-Regionen,
-  Inventar-/Menü-Buttons oben rechts.
+  Licht-/Inventar-/Menü-Buttons oben rechts.
+- `LightingLayoutTest`: deterministische Fackelplatzierung/Abstände,
+  Wand-/Tür-Regeln, Fog-Sichtbarkeit, Flacker-/Puls-Grenzen, Flammen-Frames.
 - `InventoryTextTest`: Item-/Waffen-/Rüstungstexte des Inventars.
 - `InventoryLayoutTest`: Standard-/Kompaktwahl und Spalten-/Höhenbudget für
   2400x1080, 1920x1080@420 und 1280x720@320.
