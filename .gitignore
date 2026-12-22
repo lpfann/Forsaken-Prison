@@ -5,3 +5,10 @@ save.ser
 Forsaken-Prison.ipr
 Forsaken-Prison.iws
 Spiel.iml
+# Android
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/.idea/
+*.iml
