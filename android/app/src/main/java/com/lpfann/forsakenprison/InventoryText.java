@@ -1,6 +1,7 @@
 package com.lpfann.forsakenprison;
 
 import Spiel.model.Entities.Items.Armor.Armor;
+import Spiel.model.Entities.Items.Bogen;
 import Spiel.model.Entities.Items.Item;
 import Spiel.model.Entities.Items.Waffe;
 
@@ -23,6 +24,13 @@ public final class InventoryText {
 
     public static String weaponDamage(Waffe weapon) {
         return Integer.toString(weapon == null ? 0 : weapon.getDamage());
+    }
+
+    public static String bowLabel(Bogen bogen, String emptyText) {
+        if (bogen == null) {
+            return emptyText;
+        }
+        return bogen.getName() + " " + bogen.showStat();
     }
 
     public static String armorLabel(Armor armor, String emptyText) {

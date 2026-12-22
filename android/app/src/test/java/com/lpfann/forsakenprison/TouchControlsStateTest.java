@@ -185,6 +185,68 @@ public class TouchControlsStateTest {
     }
 
     @Test
+    public void shootButtonSitsAbovePotionLeftOfActionWithoutOverlap() {
+        assertEquals(state.getPotionCx(), state.getShootCx(), 0.001f);
+        assertEquals(state.getActionCy(), state.getShootCy(), 0.001f);
+        assertEquals(state.getActionRadius(), state.getShootRadius(), 0.001f);
+        assertEquals(state.getPotionRadius(), state.getShootRadius(), 0.001f);
+        assertEquals(TouchControlsState.Action.SHOOT,
+                state.hitTestButton(state.getShootCx(), state.getShootCy()));
+
+        // 2x2-Cluster unten rechts: vier Kreise dürfen sich nicht überlappen.
+        float[][] circles = {
+                {state.getAttackCx(), state.getAttackCy(), state.getAttackRadius()},
+                {state.getActionCx(), state.getActionCy(), state.getActionRadius()},
+                {state.getPotionCx(), state.getPotionCy(), state.getPotionRadius()},
+                {state.getShootCx(), state.getShootCy(), state.getShootRadius()}
+        };
+        for (int i = 0; i < circles.length; i++) {
+            for (int j = i + 1; j < circles.length; j++) {
+                float dx = circles[i][0] - circles[j][0];
+                float dy = circles[i][1] - circles[j][1];
+                double dist = Math.sqrt(dx * dx + dy * dy);
+                assertTrue("Kreise " + i + "/" + j + " überlappen",
+                        dist > circles[i][2] + circles[j][2]);
+            }
+        }
+    }
+
+    @Test
+    public void shootButtonGeometryStaysDisjointAcrossViewports() {
+        int[][] viewports = {
+                {1000, 600, 2},
+                {1280, 720, 2},
+                {2400, 1080, 3},
+                {640, 360, 1}
+        };
+        for (int[] vp : viewports) {
+            TouchControlsState s = new TouchControlsState();
+            s.configure(vp[0], vp[1], 0, 0, 0, 0, vp[2]);
+            assertEquals(TouchControlsState.Action.SHOOT,
+                    s.hitTestButton(s.getShootCx(), s.getShootCy()));
+            assertEquals(TouchControlsState.Action.ACTION,
+                    s.hitTestButton(s.getActionCx(), s.getActionCy()));
+            assertEquals(TouchControlsState.Action.POTION,
+                    s.hitTestButton(s.getPotionCx(), s.getPotionCy()));
+            assertEquals(TouchControlsState.Action.ATTACK,
+                    s.hitTestButton(s.getAttackCx(), s.getAttackCy()));
+            assertTrue(s.getShootCx() < s.getActionCx());
+            assertTrue(s.getShootCy() < s.getPotionCy());
+        }
+    }
+
+    @Test
+    public void shootButtonPressTriggersShootActionAndReleaseClears() {
+        state.onPointerDown(30, state.getShootCx(), state.getShootCy());
+        assertEquals(1, downActions.size());
+        assertEquals(TouchControlsState.Action.SHOOT, downActions.get(0));
+        assertTrue(state.isButtonPressed(TouchControlsState.Action.SHOOT));
+        state.onPointerUp(30, state.getShootCx(), state.getShootCy());
+        assertFalse(state.isButtonPressed(TouchControlsState.Action.SHOOT));
+        assertEquals(TouchControlsState.Action.SHOOT, upActions.get(0));
+    }
+
+    @Test
     public void cancelClearsEverythingAndNotifiesButtonUp() {
         state.onPointerDown(1, state.getDpadCx(), state.getDpadCy() - state.getDpadRadius() * 0.6f);
         state.onPointerDown(2, state.getAttackCx(), state.getAttackCy());

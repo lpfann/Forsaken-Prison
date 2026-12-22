@@ -9,8 +9,10 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.InvalidClassException;
 import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
+import java.io.WriteAbortedException;
 import java.util.ArrayList;
 
 import Spiel.View.Observer;
@@ -164,6 +166,13 @@ public final class GameController {
         }
     }
 
+    public synchronized void shootBow() {
+        Player p = model.getPlayer();
+        if (p != null) {
+            p.shootBow();
+        }
+    }
+
     public synchronized Player getPlayer() {
         return model.getPlayer();
     }
@@ -234,7 +243,11 @@ public final class GameController {
                         loaded.notifyAllObservers();
                     }
                 } catch (Throwable t) {
-                    error = messageOf(t);
+                    if (isIncompatibleSave(t)) {
+                        error = "Spielstand ist mit dieser Version nicht kompatibel";
+                    } else {
+                        error = messageOf(t);
+                    }
                 }
                 final String err = error;
                 mainHandler.post(new Runnable() {
@@ -275,6 +288,27 @@ public final class GameController {
             tmp.delete();
             throw e;
         }
+    }
+
+    private static boolean isIncompatibleSave(Throwable t) {
+        int depth = 0;
+        while (t != null && depth++ < 20) {
+            if (t instanceof InvalidClassException) {
+                return true;
+            }
+            if (t instanceof WriteAbortedException) {
+                Exception detail = ((WriteAbortedException) t).detail;
+                if (detail != null && detail != t && isIncompatibleSave(detail)) {
+                    return true;
+                }
+            }
+            Throwable cause = t.getCause();
+            if (cause == t) {
+                break;
+            }
+            t = cause;
+        }
+        return false;
     }
 
     private static String messageOf(Throwable t) {

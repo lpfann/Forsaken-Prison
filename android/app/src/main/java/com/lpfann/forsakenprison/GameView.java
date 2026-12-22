@@ -53,6 +53,8 @@ public final class GameView extends View implements Observer {
     private static final int VIEWPORTHEIGHT = 10;
     private static final int RADIUS_X = 8;
     private static final int RADIUS_Y = 5;
+    private static final int MAX_ARROW_TILES = 8;
+    private static final long ARROW_MS_PER_TILE = 120L;
 
     private final GameController controller;
     private final AssetManager assets;
@@ -104,6 +106,7 @@ public final class GameView extends View implements Observer {
     private volatile PlayerSnap playerSnap;
     private volatile int animCounter = 0;
     private volatile boolean gameoverNotified = false;
+    private volatile ArrowSnap arrow;
     private double animationDelay = 0;
 
     // Viewport
@@ -117,6 +120,7 @@ public final class GameView extends View implements Observer {
     private final Paint controlFillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint controlStrokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint controlTextPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint arrowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint hudBgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint logBgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF spriteDst = new RectF();
@@ -195,6 +199,10 @@ public final class GameView extends View implements Observer {
             case POTION:
                 performHaptic();
                 controller.usePotion();
+                break;
+            case SHOOT:
+                performHaptic();
+                controller.shootBow();
                 break;
             case MENU:
                 if (listener != null) {
@@ -346,6 +354,7 @@ public final class GameView extends View implements Observer {
             if (MainModel.dungeonrepaint) {
                 MainModel.dungeonrepaint = false;
                 dungeonGeneration++;
+                arrow = null;
             }
         }
         postInvalidate();
@@ -353,6 +362,64 @@ public final class GameView extends View implements Observer {
 
     @Override
     public void update(sounds s, long delta) {
+        if (s == sounds.bowshot) {
+            triggerArrow();
+        }
+    }
+
+    /** Entfernt ein eventuell laufendes Pfeil-Visual (Pause/Inventar/Laden). */
+    public void clearArrow() {
+        arrow = null;
+    }
+
+    private void triggerArrow() {
+        PlayerSnap ps = playerSnap;
+        char[][] mapRef;
+        synchronized (snapshotLock) {
+            mapRef = map;
+        }
+        if (ps == null || mapRef == null) {
+            return;
+        }
+        int px = ps.x / FIELDSIZE;
+        int py = ps.y / FIELDSIZE;
+        int dx = 0;
+        int dy = 0;
+        if (ps.orient == MainModel.Richtung.UP) {
+            dy = -1;
+        } else if (ps.orient == MainModel.Richtung.LEFT) {
+            dx = -1;
+        } else if (ps.orient == MainModel.Richtung.RIGHT) {
+            dx = 1;
+        } else {
+            dy = 1;
+        }
+        int steps = 0;
+        for (int step = 1; step <= MAX_ARROW_TILES; step++) {
+            int tx = px + dx * step;
+            int ty = py + dy * step;
+            if (ty < 0 || ty >= mapRef.length || mapRef[ty] == null
+                    || tx < 0 || tx >= mapRef[ty].length) {
+                break;
+            }
+            steps = step;
+            if (mapRef[ty][tx] != ' ') {
+                break;
+            }
+        }
+        if (steps == 0) {
+            return;
+        }
+        ArrowSnap a = new ArrowSnap();
+        a.startX = px * FIELDSIZE + FIELDSIZE / 2f;
+        a.startY = py * FIELDSIZE + FIELDSIZE / 2f;
+        a.endX = (px + dx * steps) * FIELDSIZE + FIELDSIZE / 2f;
+        a.endY = (py + dy * steps) * FIELDSIZE + FIELDSIZE / 2f;
+        a.dx = dx;
+        a.dy = dy;
+        a.startNanos = System.nanoTime();
+        a.durationNanos = steps * ARROW_MS_PER_TILE * 1_000_000L;
+        arrow = a;
     }
 
     private void snapshotEntities(MainModel mm) {
@@ -408,6 +475,7 @@ public final class GameView extends View implements Observer {
         ps.lvl = p.getLvl();
         ps.dmg = p.getDmg();
         ps.defence = p.getDefence();
+        ps.orient = p.getOrientierung();
         playerSnap = ps;
     }
 
@@ -556,6 +624,7 @@ public final class GameView extends View implements Observer {
                 canvas.drawBitmap(fogBitmap, -viewportx, -viewporty, spritePaint);
             }
             drawEffects(canvas);
+            drawProjectile(canvas, System.nanoTime());
             canvas.restore();
         }
 
@@ -801,6 +870,53 @@ public final class GameView extends View implements Observer {
         }
     }
 
+    private void drawProjectile(Canvas canvas, long nowNanos) {
+        ArrowSnap a = arrow;
+        if (a == null) {
+            return;
+        }
+        long elapsed = nowNanos - a.startNanos;
+        if (elapsed < 0 || elapsed >= a.durationNanos) {
+            if (elapsed >= a.durationNanos) {
+                arrow = null;
+            }
+            return;
+        }
+        float t = (float) elapsed / (float) a.durationNanos;
+        float x = a.startX + (a.endX - a.startX) * t;
+        float y = a.startY + (a.endY - a.startY) * t;
+        float ux = a.dx;
+        float uy = a.dy;
+        float px = -uy;
+        float py = ux;
+        float tipX = x + ux * 10f;
+        float tipY = y + uy * 10f;
+        float tailX = x - ux * 10f;
+        float tailY = y - uy * 10f;
+
+        arrowPaint.setStyle(Paint.Style.STROKE);
+        arrowPaint.setStrokeWidth(2.5f);
+        arrowPaint.setColor(0xFFFFE08A);
+        canvas.drawLine(tailX, tailY, tipX, tipY, arrowPaint);
+
+        arrowPaint.setStyle(Paint.Style.FILL);
+        arrowPaint.setColor(0xFFFFFFFF);
+        arrowPath.reset();
+        arrowPath.moveTo(tipX, tipY);
+        arrowPath.lineTo(tipX - ux * 6f + px * 3.5f, tipY - uy * 6f + py * 3.5f);
+        arrowPath.lineTo(tipX - ux * 6f - px * 3.5f, tipY - uy * 6f - py * 3.5f);
+        arrowPath.close();
+        canvas.drawPath(arrowPath, arrowPaint);
+
+        arrowPaint.setStyle(Paint.Style.STROKE);
+        arrowPaint.setStrokeWidth(2f);
+        arrowPaint.setColor(0xFFE0B050);
+        canvas.drawLine(tailX, tailY, tailX + ux * 4f + px * 3f,
+                tailY + uy * 4f + py * 3f, arrowPaint);
+        canvas.drawLine(tailX, tailY, tailX + ux * 4f - px * 3f,
+                tailY + uy * 4f - py * 3f, arrowPaint);
+    }
+
     private float hudPadding() {
         return 4f * density;
     }
@@ -942,6 +1058,8 @@ public final class GameView extends View implements Observer {
                 "Aktion", touch.isButtonPressed(TouchControlsState.Action.ACTION));
         drawRoundButton(canvas, touch.getPotionCx(), touch.getPotionCy(), touch.getPotionRadius(),
                 "Trank", touch.isButtonPressed(TouchControlsState.Action.POTION));
+        drawRoundButton(canvas, touch.getShootCx(), touch.getShootCy(), touch.getShootRadius(),
+                "Schuss", touch.isButtonPressed(TouchControlsState.Action.SHOOT));
         drawTopRightButton(canvas, touch.getInventoryLeft(), touch.getInventoryTop(),
                 touch.getInventoryRight(), touch.getInventoryBottom(), "Inventar",
                 TouchControlsState.Action.INVENTORY);
@@ -1102,5 +1220,17 @@ public final class GameView extends View implements Observer {
         int lvl;
         int dmg;
         int defence;
+        MainModel.Richtung orient;
+    }
+
+    private static final class ArrowSnap {
+        float startX;
+        float startY;
+        float endX;
+        float endY;
+        int dx;
+        int dy;
+        long startNanos;
+        long durationNanos;
     }
 }

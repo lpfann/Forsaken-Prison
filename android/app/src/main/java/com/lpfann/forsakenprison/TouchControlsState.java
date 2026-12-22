@@ -10,7 +10,7 @@ import java.util.Map;
 public final class TouchControlsState {
 
     public enum Action {
-        ATTACK, ACTION, POTION, MENU, INVENTORY
+        ATTACK, ACTION, POTION, SHOOT, MENU, INVENTORY
     }
 
     public interface Listener {
@@ -34,6 +34,7 @@ public final class TouchControlsState {
     private float attackCx, attackCy, attackRadius;
     private float actionCx, actionCy, actionRadius;
     private float potionCx, potionCy, potionRadius;
+    private float shootCx, shootCy, shootRadius;
     private float menuLeft, menuTop, menuRight, menuBottom;
     private float inventoryLeft, inventoryTop, inventoryRight, inventoryBottom;
 
@@ -74,6 +75,10 @@ public final class TouchControlsState {
         potionCx = attackCx - attackRadius - potionRadius - 8f * dp;
         potionCy = attackCy;
 
+        shootRadius = smallR;
+        shootCx = potionCx;
+        shootCy = actionCy;
+
         float menuW = Math.min(86f * dp, availableW * 0.22f);
         float menuH = 48f * dp;
         menuRight = width - safeRight - margin;
@@ -98,6 +103,9 @@ public final class TouchControlsState {
     public float getPotionCx() { return potionCx; }
     public float getPotionCy() { return potionCy; }
     public float getPotionRadius() { return potionRadius; }
+    public float getShootCx() { return shootCx; }
+    public float getShootCy() { return shootCy; }
+    public float getShootRadius() { return shootRadius; }
     public float getMenuLeft() { return menuLeft; }
     public float getMenuTop() { return menuTop; }
     public float getMenuRight() { return menuRight; }
@@ -235,6 +243,9 @@ public final class TouchControlsState {
         }
         if (inCircle(x, y, potionCx, potionCy, potionRadius)) {
             return Action.POTION;
+        }
+        if (inCircle(x, y, shootCx, shootCy, shootRadius)) {
+            return Action.SHOOT;
         }
         return null;
     }

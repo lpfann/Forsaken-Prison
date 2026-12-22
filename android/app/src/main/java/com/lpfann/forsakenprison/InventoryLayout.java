@@ -83,18 +83,18 @@ final class InventoryLayout {
             dividerWidth = 1;
             dividerMargin = 4;
 
-            sectionHeight = 15;
+            sectionHeight = 14;
             sectionTextSp = 12f;
             bodyTextSp = 12f;
             emptyTextSp = 12f;
 
             weaponIconDp = 18;
-            weaponRowMinHeight = 19;
+            weaponRowMinHeight = 18;
             weaponTextGap = 4;
 
             armorLabelWidth = 104;
             armorIconDp = 18;
-            armorRowMinHeight = 19;
+            armorRowMinHeight = 18;
             armorGap = 3;
 
             statsTextSp = 12f;
@@ -102,7 +102,7 @@ final class InventoryLayout {
             statsSingleLine = false;
 
             potionIconDp = 18;
-            potionRowHeight = 19;
+            potionRowHeight = 18;
             potionTextLeftMargin = 1;
             potionTextRightMargin = 6;
 
@@ -134,26 +134,26 @@ final class InventoryLayout {
             dividerWidth = 1;
             dividerMargin = 6;
 
-            sectionHeight = 21;
+            sectionHeight = 19;
             sectionTextSp = 15f;
             bodyTextSp = 14f;
             emptyTextSp = 14f;
 
             weaponIconDp = 22;
-            weaponRowMinHeight = 24;
+            weaponRowMinHeight = 22;
             weaponTextGap = 6;
 
             armorLabelWidth = 114;
             armorIconDp = 20;
-            armorRowMinHeight = 24;
+            armorRowMinHeight = 22;
             armorGap = 6;
 
             statsTextSp = 14f;
-            statsRowMinHeight = 21;
+            statsRowMinHeight = 20;
             statsSingleLine = true;
 
             potionIconDp = 20;
-            potionRowHeight = 24;
+            potionRowHeight = 22;
             potionTextLeftMargin = 2;
             potionTextRightMargin = 10;
 
@@ -210,8 +210,9 @@ final class InventoryLayout {
                 ? statsRowMinHeight
                 : Math.max(statsRowMinHeight,
                         (int) Math.ceil(statsTextSp * 1.3f * lines));
+        // "Waffen"-Sektion: Waffe + Bogen; "Rüstung": 5 Slots; "Werte"; "Tränke".
         return 4 * sectionHeight
-                + Math.max(weaponRowMinHeight, weaponIconDp)
+                + 2 * Math.max(weaponRowMinHeight, weaponIconDp)
                 + 5 * Math.max(armorRowMinHeight, armorIconDp)
                 + statsHeight
                 + potionRowHeight;

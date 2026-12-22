@@ -41,6 +41,7 @@ import java.util.Map;
 
 import Spiel.model.Entities.Items.Armor.Armor;
 import Spiel.model.Entities.Items.Armor.Armor.Armortype;
+import Spiel.model.Entities.Items.Bogen;
 import Spiel.model.Entities.Items.Item;
 import Spiel.model.Entities.Items.Waffe;
 import Spiel.model.Entities.Player;
@@ -708,7 +709,7 @@ public class MainActivity extends Activity implements GameView.Listener {
         if (item instanceof Armor) {
             return armorIcon((Armor) item);
         }
-        if (item instanceof Waffe) {
+        if (item instanceof Waffe || item instanceof Bogen) {
             return singleItemIcon(item.getSubimagex(), item.getSubimagey());
         }
         return null;
@@ -932,9 +933,11 @@ public class MainActivity extends Activity implements GameView.Listener {
         }
 
         Waffe weapon = p.getWeapon();
+        Bogen bow = p.getBogen();
 
-        addSection("Waffe");
+        addSection("Waffen");
         addWeaponRow(weapon);
+        addBowRow(bow);
 
         addSection("Rüstung");
         addArmorSlot(0, "Körperrüstung", p.getArmor(Armortype.BodyArmor), "Keine Rüstung");
@@ -989,14 +992,21 @@ public class MainActivity extends Activity implements GameView.Listener {
     }
 
     private void addWeaponRow(Waffe weapon) {
+        addWeaponSlotRow(weapon, InventoryText.weaponName(weapon)
+                + "  Schaden: " + InventoryText.weaponDamage(weapon));
+    }
+
+    private void addBowRow(Bogen bow) {
+        addWeaponSlotRow(bow, InventoryText.bowLabel(bow, "Kein Bogen"));
+    }
+
+    private void addWeaponSlotRow(Item equipped, String label) {
         final InventoryLayout m = inventoryLayout;
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.addView(iconView(weapon == null ? null : itemIcon(weapon), m.weaponIconDp));
-        TextView text = createText(InventoryText.weaponName(weapon)
-                + "  Schaden: " + InventoryText.weaponDamage(weapon),
-                m.bodyTextSp, COLOR_TEXT, true, true);
+        row.addView(iconView(equipped == null ? null : itemIcon(equipped), m.weaponIconDp));
+        TextView text = createText(label, m.bodyTextSp, COLOR_TEXT, true, true);
         text.setIncludeFontPadding(false);
         text.setGravity(Gravity.CENTER_VERTICAL);
         if (m.compact) {
@@ -1175,6 +1185,7 @@ public class MainActivity extends Activity implements GameView.Listener {
         inventoryOpen = true;
         controller.pauseGame();
         gameView.cancelTouches();
+        gameView.clearArrow();
         clearKeyboardDirection();
         InventoryLayout layout = computeInventoryLayout();
         if (inventoryOverlay == null || inventoryLayout == null
@@ -1218,6 +1229,9 @@ public class MainActivity extends Activity implements GameView.Listener {
 
     private void showMenu() {
         screen = Screen.MENU;
+        if (gameView != null) {
+            gameView.clearArrow();
+        }
         closeInventoryIfOpen();
         removePauseOverlay();
         hideGameOver();
@@ -1264,6 +1278,7 @@ public class MainActivity extends Activity implements GameView.Listener {
         pauseOpen = true;
         controller.pauseGame();
         gameView.cancelTouches();
+        gameView.clearArrow();
         clearKeyboardDirection();
         if (pauseOverlay == null) {
             pauseOverlay = buildPauseOverlay();
@@ -1296,6 +1311,7 @@ public class MainActivity extends Activity implements GameView.Listener {
     private void showGameOver(int lvl, int coins) {
         controller.pauseGame();
         gameView.cancelTouches();
+        gameView.clearArrow();
         clearKeyboardDirection();
         closeInventoryIfOpen();
         removePauseOverlay();
@@ -1350,6 +1366,7 @@ public class MainActivity extends Activity implements GameView.Listener {
             public void onSuccess() {
                 closeInventoryIfOpen();
                 removePauseOverlay();
+                gameView.clearArrow();
                 controller.resumeGame();
                 gameView.requestFocus();
             }
@@ -1368,6 +1385,7 @@ public class MainActivity extends Activity implements GameView.Listener {
             public void onSuccess() {
                 hasStartedGame = true;
                 closeInventoryIfOpen();
+                gameView.clearArrow();
                 showGame();
                 controller.resumeGame();
             }
@@ -1402,6 +1420,7 @@ public class MainActivity extends Activity implements GameView.Listener {
             @Override
             public void onSuccess() {
                 closeInventoryIfOpen();
+                gameView.clearArrow();
                 controller.resumeGame();
                 Toast.makeText(MainActivity.this, "Spielstand geladen", Toast.LENGTH_SHORT).show();
             }
@@ -1493,6 +1512,9 @@ public class MainActivity extends Activity implements GameView.Listener {
                 switch (keyCode) {
                     case KeyEvent.KEYCODE_SPACE:
                         controller.attack();
+                        return true;
+                    case KeyEvent.KEYCODE_B:
+                        controller.shootBow();
                         return true;
                     case KeyEvent.KEYCODE_E:
                         controller.action();
@@ -1599,6 +1621,7 @@ public class MainActivity extends Activity implements GameView.Listener {
             controller.pauseGame();
             pausedByLifecycle = true;
             gameView.cancelTouches();
+            gameView.clearArrow();
             clearKeyboardDirection();
         }
     }

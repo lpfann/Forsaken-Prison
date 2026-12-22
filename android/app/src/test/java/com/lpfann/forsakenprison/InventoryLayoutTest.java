@@ -74,11 +74,25 @@ public class InventoryLayoutTest {
         assertEquals(293, bodyH);
         // Left stack with wrapped 2-line Werte text stays within the real
         // ~238dp body height measured on the 640x360dp device viewport.
-        // Compact weapon/armor values are single-line (autosized for long names),
-        // so only Werte can take two lines; stack height is fixed at 225dp.
-        assertEquals(225, m.leftContentHeightDp(2));
-        assertTrue(m.leftContentHeightDp(2) <= 230);
+        // Compact weapon/bow armor values are single-line (autosized for long
+        // names), so only Werte can take two lines; stack height is 232dp
+        // including the additional Bogen row under the shared "Waffen" header.
+        assertEquals(232, m.leftContentHeightDp(2));
+        assertTrue(m.leftContentHeightDp(2) <= 238);
         assertTrue(m.leftContentHeightDp(2) <= bodyH);
+        // "Meisterbogen 8 Schaden, Rw 8" passt (kompakt ggf. autosized).
+        int bowTextWidth = left - m.weaponIconDp - m.weaponTextGap;
+        assertTrue(bowTextWidth >= 200);
+    }
+
+    @Test
+    public void wideLayoutFitsBowRowWithinBody() {
+        InventoryLayout m = InventoryLayout.forContent(914f, 355f);
+        int panelH = panelHeight(355f);
+        assertEquals(272, m.leftContentHeightDp(1));
+        assertTrue(m.leftContentHeightDp(1) <= m.bodyHeightDp(panelH));
+        int bowTextWidth = m.leftPaneWidthDp(panelWidth(914f)) - m.weaponIconDp - m.weaponTextGap;
+        assertTrue(bowTextWidth >= 240);
     }
 
     @Test
