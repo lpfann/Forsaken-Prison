@@ -35,4 +35,10 @@ public final class InventoryText {
     public static String defenseLabel(int defence) {
         return Integer.toString(defence);
     }
+
+    public static String statsSummary(int defence, Waffe weapon, int coins) {
+        return "Verteidigung: " + defenseLabel(defence)
+                + "   Schaden: " + weaponDamage(weapon)
+                + "   Münzen: " + coins;
+    }
 }

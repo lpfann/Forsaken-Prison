@@ -26,11 +26,17 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import android.text.TextUtils;
+import android.util.DisplayMetrics;
+import android.util.SparseArray;
+
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 
 import Spiel.model.Entities.Items.Armor.Armor;
 import Spiel.model.Entities.Items.Armor.Armor.Armortype;
@@ -48,6 +54,11 @@ public class MainActivity extends Activity implements GameView.Listener {
     private static final int COLOR_BG = 0xFF272727;
     private static final int COLOR_ACCENT = 0xFFB75916;
     private static final int COLOR_WHITE = 0xFFFFFFFF;
+    private static final int COLOR_PANEL = 0xF02A2A2A;
+    private static final int COLOR_SECTION = 0xFFFFB067;
+    private static final int COLOR_TEXT = 0xFFEEEEEE;
+    private static final int COLOR_DIVIDER = 0x33FFFFFF;
+    private static final int COLOR_ROW_ALT = 0x12FFFFFF;
 
     private static final String STORY_TEXT =
             "Du bist ein erfolgloser Abenteurer auf der Suche nach Reichtum. Eines Tages hörst du in einer Taverne von einem verfluchten Gefängnis in den Bergen. Dort soll es viele Schätze zu finden geben, aber auch Gefahren! Schnell besorgst du dir Proviant und machst dich auf den Weg in die Gegend, wo das Gefängnis sein soll. Nach einigen Tagen kommst du an. Du siehst einen großen kahlen Berg.In einem Tal davor rotten einige Steinbauten vor sich hin. Du machst dich dort auf die Suche nach einem Eingang. Schließlich findest du eine zugewachsene und halb verfallene Tür in den Berg. Du überlegst nicht lange und stemmst die Tür auf und machst dich auf den Weg in die Dunkelheit...\n\n";
@@ -91,7 +102,12 @@ public class MainActivity extends Activity implements GameView.Listener {
     private View helpOverlay;
     private View creditsOverlay;
     private View inventoryOverlay;
-    private LinearLayout inventoryContent;
+    private LinearLayout inventoryPanel;
+    private LinearLayout inventoryEquipmentContent;
+    private LinearLayout inventoryItemsList;
+    private View inventoryEmptyLabel;
+    private ScrollView inventoryItemsScroll;
+    private final Map<Bitmap, SparseArray<Bitmap>> scaledIconCache = new IdentityHashMap<>();
     private Bitmap[][] singleItemIcons;
     private Bitmap[][] armorIcons;
     private Bitmap backpackIcon;
@@ -695,19 +711,40 @@ public class MainActivity extends Activity implements GameView.Listener {
         return null;
     }
 
+    private Bitmap scaledIcon(Bitmap src, int sizeDp) {
+        if (src == null) {
+            return null;
+        }
+        int target = dp(sizeDp);
+        SparseArray<Bitmap> bySize = scaledIconCache.get(src);
+        if (bySize == null) {
+            bySize = new SparseArray<>();
+            scaledIconCache.put(src, bySize);
+        }
+        Bitmap scaled = bySize.get(target);
+        if (scaled == null) {
+            scaled = Bitmap.createScaledBitmap(src, target, target, false);
+            bySize.put(target, scaled);
+        }
+        return scaled;
+    }
+
     private ImageView iconView(Bitmap bmp, int sizeDp) {
         ImageView iv = new ImageView(this);
         iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        if (bmp != null) {
-            iv.setImageBitmap(bmp);
+        Bitmap scaled = scaledIcon(bmp, sizeDp);
+        if (scaled != null) {
+            iv.setImageBitmap(scaled);
         }
         iv.setLayoutParams(new LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp)));
         return iv;
     }
 
-    private TextView sectionTitle(String text) {
-        TextView tv = createText(text, 16f, COLOR_WHITE, false, true);
-        tv.setPadding(0, dp(6), 0, dp(2));
+    private TextView sectionHeader(String text) {
+        TextView tv = createText(text, 15f, COLOR_SECTION, true, true);
+        tv.setIncludeFontPadding(false);
+        tv.setGravity(Gravity.CENTER_VERTICAL);
+        tv.setSingleLine(true);
         return tv;
     }
 
@@ -724,148 +761,268 @@ public class MainActivity extends Activity implements GameView.Listener {
             }
         });
 
-        LinearLayout panel = new LinearLayout(this);
-        panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setBackgroundColor(0xCC272727);
-        panel.setPadding(dp(12), dp(8), dp(12), dp(8));
-        panel.setClickable(true);
+        inventoryPanel = new LinearLayout(this);
+        inventoryPanel.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable panelBg = new GradientDrawable();
+        panelBg.setColor(COLOR_PANEL);
+        panelBg.setCornerRadius(dp(16));
+        panelBg.setStroke(dp(2), COLOR_ACCENT);
+        inventoryPanel.setBackground(panelBg);
+        inventoryPanel.setPadding(dp(16), dp(6), dp(16), dp(6));
+        inventoryPanel.setClickable(true);
 
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        header.addView(iconView(backpackIcon, 32));
-        TextView title = createText("Ausrüstung", 22f, COLOR_WHITE, false, true);
+        header.addView(iconView(backpackIcon, 28));
+        TextView title = createText("Ausrüstung", 22f, COLOR_WHITE, true, true);
+        title.setIncludeFontPadding(false);
+        title.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        titleLp.leftMargin = dp(8);
+                0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+        titleLp.leftMargin = dp(10);
         header.addView(title, titleLp);
-        panel.addView(header, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(40)));
-
-        ScrollView scroll = new ScrollView(this);
-        scroll.setFillViewport(true);
-        inventoryContent = new LinearLayout(this);
-        inventoryContent.setOrientation(LinearLayout.VERTICAL);
-        scroll.addView(inventoryContent, new ScrollView.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        panel.addView(scroll, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-
         Button close = createButton("Schließen");
+        close.setTextSize(14f);
         close.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 closeInventoryAndResume();
             }
         });
-        LinearLayout.LayoutParams closeLp = new LinearLayout.LayoutParams(dp(180), dp(44));
-        closeLp.gravity = Gravity.CENTER;
-        closeLp.topMargin = dp(4);
-        panel.addView(close, closeLp);
+        header.addView(close, new LinearLayout.LayoutParams(dp(120), dp(40)));
+        inventoryPanel.addView(header, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(40)));
+
+        View headerDivider = new View(this);
+        headerDivider.setBackgroundColor(COLOR_DIVIDER);
+        LinearLayout.LayoutParams hdlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(1));
+        hdlp.topMargin = dp(2);
+        hdlp.bottomMargin = dp(2);
+        inventoryPanel.addView(headerDivider, hdlp);
+
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.HORIZONTAL);
+
+        ScrollView leftScroll = new ScrollView(this);
+        leftScroll.setVerticalScrollBarEnabled(false);
+        leftScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        inventoryEquipmentContent = new LinearLayout(this);
+        inventoryEquipmentContent.setOrientation(LinearLayout.VERTICAL);
+        leftScroll.addView(inventoryEquipmentContent, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        body.addView(leftScroll, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.MATCH_PARENT, 0.42f));
+
+        View verticalDivider = new View(this);
+        verticalDivider.setBackgroundColor(COLOR_DIVIDER);
+        LinearLayout.LayoutParams vdlp = new LinearLayout.LayoutParams(
+                dp(1), ViewGroup.LayoutParams.MATCH_PARENT);
+        vdlp.leftMargin = dp(6);
+        vdlp.rightMargin = dp(6);
+        body.addView(verticalDivider, vdlp);
+
+        LinearLayout rightPane = new LinearLayout(this);
+        rightPane.setOrientation(LinearLayout.VERTICAL);
+        TextView listTitle = sectionHeader("Inventar");
+        rightPane.addView(listTitle, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(21)));
+
+        FrameLayout listArea = new FrameLayout(this);
+        inventoryItemsScroll = new ScrollView(this);
+        inventoryItemsScroll.setVerticalScrollBarEnabled(true);
+        inventoryItemsScroll.setScrollbarFadingEnabled(true);
+        inventoryItemsScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        inventoryItemsList = new LinearLayout(this);
+        inventoryItemsList.setOrientation(LinearLayout.VERTICAL);
+        inventoryItemsScroll.addView(inventoryItemsList, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        listArea.addView(inventoryItemsScroll, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        TextView empty = createText("Inventar ist leer", 14f, COLOR_TEXT, true, true);
+        empty.setGravity(Gravity.CENTER);
+        listArea.addView(empty, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        inventoryEmptyLabel = empty;
+
+        rightPane.addView(listArea, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        body.addView(rightPane, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.MATCH_PARENT, 0.58f));
+        inventoryPanel.addView(body, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         FrameLayout.LayoutParams panelLp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
-        panelLp.setMargins(dp(12), dp(12), dp(12), dp(12));
-        overlay.addView(panel, panelLp);
+                0, 0, Gravity.CENTER);
+        overlay.addView(inventoryPanel, panelLp);
+        updateInventoryPanelSize();
         return overlay;
     }
 
+    private void updateInventoryPanelSize() {
+        if (inventoryPanel == null) {
+            return;
+        }
+        int contentW = root.getWidth() - root.getPaddingLeft() - root.getPaddingRight();
+        int contentH = root.getHeight() - root.getPaddingTop() - root.getPaddingBottom();
+        if (contentW <= 0 || contentH <= 0) {
+            DisplayMetrics dm = getResources().getDisplayMetrics();
+            contentW = dm.widthPixels;
+            contentH = dm.heightPixels;
+        }
+        int width = Math.round(contentW * 0.94f);
+        int height = Math.round(contentH * 0.94f);
+        ViewGroup.LayoutParams existing = inventoryPanel.getLayoutParams();
+        if (existing instanceof FrameLayout.LayoutParams
+                && existing.width == width && existing.height == height) {
+            return;
+        }
+        inventoryPanel.setLayoutParams(new FrameLayout.LayoutParams(width, height, Gravity.CENTER));
+    }
+
     private void refreshInventory() {
-        if (inventoryContent == null) {
+        if (inventoryEquipmentContent == null || inventoryItemsList == null) {
             return;
         }
         ensureInventoryIcons();
-        inventoryContent.removeAllViews();
+        inventoryEquipmentContent.removeAllViews();
+        inventoryItemsList.removeAllViews();
         Player p = controller != null ? controller.getPlayer() : null;
         if (p == null) {
             return;
         }
 
         Waffe weapon = p.getWeapon();
-        inventoryContent.addView(sectionTitle("Waffe"));
-        LinearLayout weaponRow = new LinearLayout(this);
-        weaponRow.setOrientation(LinearLayout.HORIZONTAL);
-        weaponRow.setGravity(Gravity.CENTER_VERTICAL);
-        weaponRow.addView(iconView(weapon == null ? null : itemIcon(weapon), 32));
-        TextView weaponText = createText(InventoryText.weaponName(weapon)
-                + "  Schaden: " + InventoryText.weaponDamage(weapon), 15f, COLOR_WHITE, true, false);
-        LinearLayout.LayoutParams weaponLp = new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        weaponLp.leftMargin = dp(8);
-        weaponRow.addView(weaponText, weaponLp);
-        inventoryContent.addView(weaponRow);
 
-        inventoryContent.addView(sectionTitle("Rüstung"));
-        addArmorSlot("Körperrüstung", p.getArmor(Armortype.BodyArmor), "Keine Rüstung");
-        addArmorSlot("Helm", p.getArmor(Armortype.Helmet), "Kein Helm");
-        addArmorSlot("Schuhe", p.getArmor(Armortype.Shoes), "Keine Schuhe");
-        addArmorSlot("Handschuhe", p.getArmor(Armortype.Gloves), "Keine Handschuhe");
-        addArmorSlot("Schild", p.getArmor(Armortype.Shield), "Kein Schild");
+        addSection("Waffe");
+        addWeaponRow(weapon);
 
-        inventoryContent.addView(sectionTitle("Werte"));
-        TextView stats = createText("Verteidigung: " + InventoryText.defenseLabel(p.getDefence())
-                + "    Schaden: " + InventoryText.weaponDamage(weapon)
-                + "    Münzen: " + p.getCoins(), 15f, COLOR_WHITE, true, false);
-        inventoryContent.addView(stats);
+        addSection("Rüstung");
+        addArmorSlot(0, "Körperrüstung", p.getArmor(Armortype.BodyArmor), "Keine Rüstung");
+        addArmorSlot(1, "Helm", p.getArmor(Armortype.Helmet), "Kein Helm");
+        addArmorSlot(2, "Schuhe", p.getArmor(Armortype.Shoes), "Keine Schuhe");
+        addArmorSlot(3, "Handschuhe", p.getArmor(Armortype.Gloves), "Keine Handschuhe");
+        addArmorSlot(4, "Schild", p.getArmor(Armortype.Shield), "Kein Schild");
 
+        addSection("Werte");
+        TextView stats = createText(
+                InventoryText.statsSummary(p.getDefence(), weapon, p.getCoins()),
+                14f, COLOR_TEXT, true, true);
+        stats.setIncludeFontPadding(false);
+        stats.setSingleLine(true);
+        stats.setGravity(Gravity.CENTER_VERTICAL);
+        stats.setEllipsize(TextUtils.TruncateAt.END);
+        inventoryEquipmentContent.addView(stats, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(21)));
+
+        addSection("Tränke");
         LinearLayout potionsRow = new LinearLayout(this);
         potionsRow.setOrientation(LinearLayout.HORIZONTAL);
         potionsRow.setGravity(Gravity.CENTER_VERTICAL);
         addPotionCount(potionsRow, smallPotionIcon, "Klein: ", p.getSmallpotions());
         addPotionCount(potionsRow, mediumPotionIcon, "Mittel: ", p.getMediumpotions());
         addPotionCount(potionsRow, bigPotionIcon, "Groß: ", p.getBigpotions());
-        inventoryContent.addView(potionsRow);
+        inventoryEquipmentContent.addView(potionsRow, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(24)));
 
-        inventoryContent.addView(sectionTitle("Inventar"));
         List<Item> items = new ArrayList<>(p.getInventar());
-        if (items.isEmpty()) {
-            inventoryContent.addView(createText("Inventar ist leer", 15f, COLOR_WHITE, true, false));
-        } else {
-            for (Item item : items) {
-                addInventoryItemRow(item);
-            }
+        boolean empty = items.isEmpty();
+        inventoryEmptyLabel.setVisibility(empty ? View.VISIBLE : View.GONE);
+        inventoryItemsScroll.setVisibility(empty ? View.GONE : View.VISIBLE);
+        for (int i = 0; i < items.size(); i++) {
+            addInventoryItemRow(items.get(i), i);
         }
+        inventoryItemsScroll.scrollTo(0, 0);
     }
 
-    private void addArmorSlot(String slotName, Armor armor, String emptyText) {
+    private void addSection(String text) {
+        inventoryEquipmentContent.addView(sectionHeader(text),
+                new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(21)));
+    }
+
+    private void addWeaponRow(Waffe weapon) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
+        row.addView(iconView(weapon == null ? null : itemIcon(weapon), 22));
+        TextView text = createText(InventoryText.weaponName(weapon)
+                + "  Schaden: " + InventoryText.weaponDamage(weapon),
+                14f, COLOR_TEXT, true, true);
+        text.setIncludeFontPadding(false);
+        text.setSingleLine(true);
+        text.setGravity(Gravity.CENTER_VERTICAL);
+        text.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+        lp.leftMargin = dp(6);
+        row.addView(text, lp);
+        inventoryEquipmentContent.addView(row, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(24)));
+    }
 
-        TextView slot = createText(slotName + ":", 14f, COLOR_WHITE, true, true);
-        LinearLayout.LayoutParams slotLp = new LinearLayout.LayoutParams(
-                dp(116), ViewGroup.LayoutParams.WRAP_CONTENT);
-        row.addView(slot, slotLp);
-        row.addView(iconView(armor == null ? null : armorIcon(armor), 28));
+    private void addArmorSlot(int index, String slotName, Armor armor, String emptyText) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        if (index % 2 == 1) {
+            row.setBackgroundColor(COLOR_ROW_ALT);
+        }
+
+        TextView slot = createText(slotName + ":", 14f, COLOR_TEXT, true, true);
+        slot.setIncludeFontPadding(false);
+        slot.setSingleLine(true);
+        slot.setGravity(Gravity.CENTER_VERTICAL);
+        row.addView(slot, new LinearLayout.LayoutParams(
+                dp(114), ViewGroup.LayoutParams.MATCH_PARENT));
+        row.addView(iconView(armor == null ? null : armorIcon(armor), 20));
+
         TextView value = createText(InventoryText.armorLabel(armor, emptyText),
-                14f, COLOR_WHITE, true, false);
+                14f, COLOR_TEXT, true, true);
+        value.setIncludeFontPadding(false);
+        value.setSingleLine(true);
+        value.setGravity(Gravity.CENTER_VERTICAL);
+        value.setEllipsize(TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams valueLp = new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
         valueLp.leftMargin = dp(6);
         row.addView(value, valueLp);
-        inventoryContent.addView(row);
+
+        inventoryEquipmentContent.addView(row, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(24)));
     }
 
     private void addPotionCount(LinearLayout row, Bitmap icon, String label, int count) {
-        row.addView(iconView(icon, 24));
-        TextView tv = createText(label + count, 14f, COLOR_WHITE, true, false);
+        row.addView(iconView(icon, 20));
+        TextView tv = createText(label + count, 14f, COLOR_TEXT, true, true);
+        tv.setIncludeFontPadding(false);
+        tv.setSingleLine(true);
+        tv.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT);
         lp.leftMargin = dp(2);
-        lp.rightMargin = dp(12);
+        lp.rightMargin = dp(10);
         row.addView(tv, lp);
     }
 
-    private void addInventoryItemRow(final Item item) {
+    private void addInventoryItemRow(final Item item, int index) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(0, dp(2), 0, dp(2));
+        row.setPadding(dp(4), 0, dp(4), 0);
+        if (index % 2 == 1) {
+            row.setBackgroundColor(COLOR_ROW_ALT);
+        }
 
         row.addView(iconView(itemIcon(item), 32));
-        TextView label = createText(InventoryText.rowLabel(item), 14f, COLOR_WHITE, true, false);
+        TextView label = createText(InventoryText.rowLabel(item), 14f, COLOR_TEXT, true, true);
+        label.setIncludeFontPadding(false);
+        label.setSingleLine(true);
+        label.setGravity(Gravity.CENTER_VERTICAL);
+        label.setEllipsize(TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams labelLp = new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
         labelLp.leftMargin = dp(8);
         labelLp.rightMargin = dp(4);
         row.addView(label, labelLp);
@@ -924,7 +1081,8 @@ public class MainActivity extends Activity implements GameView.Listener {
         });
         row.addView(sell, sellLp);
 
-        inventoryContent.addView(row);
+        inventoryItemsList.addView(row, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(46)));
     }
 
     private void showInventory() {
@@ -938,6 +1096,7 @@ public class MainActivity extends Activity implements GameView.Listener {
         if (inventoryOverlay == null) {
             inventoryOverlay = buildInventoryOverlay();
         }
+        updateInventoryPanelSize();
         refreshInventory();
         root.addView(inventoryOverlay, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));

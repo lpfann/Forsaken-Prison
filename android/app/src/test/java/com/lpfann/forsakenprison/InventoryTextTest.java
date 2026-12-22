@@ -32,4 +32,12 @@ public class InventoryTextTest {
                 InventoryText.armorLabel(new BodyArmor.Lederruestung(), "Keine Rüstung"));
         assertEquals("12", InventoryText.defenseLabel(12));
     }
+
+    @Test
+    public void statsSummaryShowsDefenseDamageAndCoins() {
+        assertEquals("Verteidigung: 4   Schaden: 1   Münzen: 123",
+                InventoryText.statsSummary(4, new Schwert.Dolch(), 123));
+        assertEquals("Verteidigung: 0   Schaden: 0   Münzen: 0",
+                InventoryText.statsSummary(0, null, 0));
+    }
 }
