@@ -55,6 +55,8 @@ public final class GameView extends View implements Observer {
     private static final int RADIUS_Y = 5;
     private static final int MAX_ARROW_TILES = 8;
     private static final long ARROW_MS_PER_TILE = 120L;
+    private static final long MESSAGE_TTL_MS = 6000L;
+    private static final long MESSAGE_FADE_MS = 1000L;
 
     private final GameController controller;
     private final AssetManager assets;
@@ -117,6 +119,7 @@ public final class GameView extends View implements Observer {
     private final Paint spritePaint = new Paint();
     private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final TextPaint hudTextPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+    private final TextPaint logTextPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
     private final Paint controlFillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint controlStrokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint controlTextPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -148,6 +151,8 @@ public final class GameView extends View implements Observer {
         textPaint.setColor(Color.WHITE);
         hudTextPaint.setColor(Color.WHITE);
         hudTextPaint.setTypeface(Typeface.create(Typeface.SERIF, Typeface.BOLD));
+        logTextPaint.setColor(Color.WHITE);
+        logTextPaint.setTypeface(Typeface.create(Typeface.SERIF, Typeface.BOLD));
         controlTextPaint.setColor(Color.WHITE);
         controlTextPaint.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
         controlTextPaint.setTextAlign(Paint.Align.CENTER);
@@ -883,8 +888,8 @@ public final class GameView extends View implements Observer {
             return;
         }
         float t = (float) elapsed / (float) a.durationNanos;
-        float x = a.startX + (a.endX - a.startX) * t;
-        float y = a.startY + (a.endY - a.startY) * t;
+        float x = a.startX + (a.endX - a.startX) * t - viewportx;
+        float y = a.startY + (a.endY - a.startY) * t - viewporty;
         float ux = a.dx;
         float uy = a.dy;
         float px = -uy;
@@ -1017,7 +1022,8 @@ public final class GameView extends View implements Observer {
     }
 
     private void drawMessageLog(Canvas canvas, int w) {
-        List<String> lines = MessageLog.shared().getRecent(3);
+        List<MessageLog.VisibleLine> lines = MessageLog.shared()
+                .getRecentVisibleLines(3, System.currentTimeMillis(), MESSAGE_TTL_MS);
         if (lines.isEmpty()) {
             return;
         }
@@ -1029,25 +1035,33 @@ public final class GameView extends View implements Observer {
             maxW = w * 0.55f;
         }
         float textSize = 12f * density;
-        hudTextPaint.setTextSize(textSize);
-        Paint.FontMetrics fm = hudTextPaint.getFontMetrics();
+        logTextPaint.setTextSize(textSize);
+        Paint.FontMetrics fm = logTextPaint.getFontMetrics();
         float lineH = (fm.descent - fm.ascent) * 1.1f;
         float pad = 5f * density;
 
         String[] ellipsized = new String[lines.size()];
         float maxLineW = 0;
         for (int i = 0; i < lines.size(); i++) {
-            CharSequence cs = TextUtils.ellipsize(lines.get(i), hudTextPaint, maxW, TextUtils.TruncateAt.END);
+            CharSequence cs = TextUtils.ellipsize(lines.get(i).getText(), logTextPaint,
+                    maxW, TextUtils.TruncateAt.END);
             ellipsized[i] = cs.toString();
-            maxLineW = Math.max(maxLineW, hudTextPaint.measureText(ellipsized[i]));
+            maxLineW = Math.max(maxLineW, logTextPaint.measureText(ellipsized[i]));
         }
         tempRect.set(left, top, left + maxLineW + pad * 2, top + lineH * lines.size() + pad * 2);
         canvas.drawRoundRect(tempRect, 5f * density, 5f * density, logBgPaint);
         float baseline = top + pad - fm.ascent;
-        for (String line : ellipsized) {
-            canvas.drawText(line, left + pad, baseline, hudTextPaint);
+        for (int i = 0; i < lines.size(); i++) {
+            long remaining = MESSAGE_TTL_MS - lines.get(i).getAgeMillis();
+            float alpha = remaining >= MESSAGE_FADE_MS
+                    ? 1f
+                    : Math.max(0f, Math.min(1f, remaining / (float) MESSAGE_FADE_MS));
+            logTextPaint.setColor(Color.WHITE);
+            logTextPaint.setAlpha(Math.round(alpha * 255f));
+            canvas.drawText(ellipsized[i], left + pad, baseline, logTextPaint);
             baseline += lineH;
         }
+        logTextPaint.setAlpha(255);
     }
 
     private void drawControls(Canvas canvas) {
