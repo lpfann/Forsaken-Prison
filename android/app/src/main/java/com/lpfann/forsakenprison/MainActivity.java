@@ -63,17 +63,27 @@ public class MainActivity extends Activity implements GameView.Listener {
     private static final int COLOR_DIVIDER_SOFT = 0x1FFFFFFF;
     private static final int COLOR_ROW_ALT = 0x12FFFFFF;
 
-    private static final String STORY_TEXT =
-            "Du bist ein erfolgloser Abenteurer auf der Suche nach Reichtum. Eines Tages hörst du in einer Taverne von einem verfluchten Gefängnis in den Bergen. Dort soll es viele Schätze zu finden geben, aber auch Gefahren! Schnell besorgst du dir Proviant und machst dich auf den Weg in die Gegend, wo das Gefängnis sein soll. Nach einigen Tagen kommst du an. Du siehst einen großen kahlen Berg.In einem Tal davor rotten einige Steinbauten vor sich hin. Du machst dich dort auf die Suche nach einem Eingang. Schließlich findest du eine zugewachsene und halb verfallene Tür in den Berg. Du überlegst nicht lange und stemmst die Tür auf und machst dich auf den Weg in die Dunkelheit...\n\n";
+    private static final String STORY_TITLE = "Forsaken Prison";
+    private static final String STORY_QUOTE =
+            "„Wer hinabsteigt, findet Gold. Wer zurückkehrt, erzählt von Dunkelheit.“";
+    private static final String[] STORY_PARAGRAPHS = {
+            "Du bist ein abgebrannter Abenteurer — pleite, ohne Ruhm und mit einer letzten Münze in der Tasche. In einer verrauchten Taverne am Fuße der Berge hörst du das Geflüster der Fuhrleute: Tief in den Klippen liege ein verfluchtes Gefängnis, erbaut von einem längst vergessenen Orden. Wer seine Kammern betritt, soll auf Gold, alte Waffen und vergessene Schätze stoßen. Doch niemand, der hinabstieg, kehrte je zurück.",
+            "Du zögerst nicht lange. Du kaufst Proviant, schärfst deine Klinge und brichst noch in derselben Nacht auf.",
+            "Nach Tagen des Marsches ragt ein kahler Berg vor dir auf. In einem Tal zu seinen Füßen rotten verfallene Steinbauten vor sich hin, vom Wind zerfressen. Zwischen Wurzeln und Geröll findest du schließlich eine halb verfallene Tür, die in den Fels geschlagen wurde.",
+            "Du stemmst dich gegen das morsche Holz. Ein kalter Luftzug streift dein Gesicht — und aus der Dunkelheit dahinter flackert ein schwaches Licht."
+    };
+    private static final String STORY_CLOSING = "Willkommen in Forsaken Prison.";
 
     private static final String HELP_TEXT =
             "Bedienung:\n"
                     + "Steuerkreuz unten links - Bewegung\n"
                     + "Angriff - Monster angreifen\n"
+                    + "Schuss - Pfeil mit dem ausgerüsteten Bogen schießen (Bogen im Inventar ausrüsten)\n"
                     + "Aktion - Türen/Truhen/Gegenstände benutzen\n"
                     + "Trank - Heiltrank benutzen\n"
                     + "Menü - Pausenmenü\n"
-                    + "Inventar - Ausrüstung und Items verwalten\n\n"
+                    + "Inventar - Ausrüstung und Items verwalten\n"
+                    + "Tastatur: WASD/Pfeile - Bewegung, Leertaste - Angriff, B - Schuss, E - Aktion, R - Trank, I - Inventar\n\n"
                     + "Ziel: \n"
                     + "-Töte die Monster die sich dir in den Weg stellen und finde Schätze.\n"
                     + "-Suche den Schlüssel zur Treppe um tiefer zu kommen\n"
@@ -369,33 +379,87 @@ public class MainActivity extends Activity implements GameView.Listener {
     }
 
     private View buildStoryScreen() {
-        LinearLayout col = new LinearLayout(this);
-        col.setOrientation(LinearLayout.VERTICAL);
-        col.setBackgroundColor(COLOR_ACCENT);
-        col.setPadding(dp(14), dp(10), dp(14), dp(10));
+        FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(COLOR_BG);
+
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable panelBg = new GradientDrawable();
+        panelBg.setColor(COLOR_PANEL);
+        panelBg.setCornerRadius(dp(16));
+        panelBg.setStroke(dp(2), COLOR_ACCENT);
+        panel.setBackground(panelBg);
+        panel.setPadding(dp(16), dp(10), dp(16), dp(10));
 
         ScrollView scroll = new ScrollView(this);
-        TextView text = createText(STORY_TEXT, 16f, COLOR_WHITE, true, false);
-        text.setLineSpacing(dp(3), 1f);
-        text.setPadding(dp(10), dp(8), dp(10), dp(8));
-        scroll.addView(text, new ScrollView.LayoutParams(
+        scroll.setFillViewport(true);
+        scroll.setVerticalScrollBarEnabled(false);
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(4), dp(2), dp(4), dp(2));
+
+        TextView title = createText(STORY_TITLE, 26f, COLOR_ACCENT, true, true);
+        title.setGravity(Gravity.CENTER);
+        title.setIncludeFontPadding(false);
+        if (Build.VERSION.SDK_INT >= 21) {
+            title.setLetterSpacing(0.04f);
+        }
+        LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        titleLp.setMargins(0, 0, 0, dp(6));
+        content.addView(title, titleLp);
+
+        TextView quote = createText(STORY_QUOTE, 15f, 0xFFFFD9A8, true, false);
+        quote.setTypeface(Typeface.create(Typeface.SERIF, Typeface.ITALIC));
+        quote.setGravity(Gravity.CENTER);
+        quote.setLineSpacing(dp(2), 1.08f);
+        LinearLayout.LayoutParams quoteLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        quoteLp.setMargins(0, 0, 0, dp(10));
+        content.addView(quote, quoteLp);
+
+        for (String paragraph : STORY_PARAGRAPHS) {
+            TextView tv = createText(paragraph, 15f, COLOR_TEXT, true, false);
+            tv.setLineSpacing(dp(2), 1.08f);
+            tv.setGravity(Gravity.START);
+            LinearLayout.LayoutParams pLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            pLp.setMargins(0, 0, 0, dp(8));
+            content.addView(tv, pLp);
+        }
+
+        TextView closing = createText(STORY_CLOSING, 17f, COLOR_WHITE, true, true);
+        closing.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams closingLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        closingLp.setMargins(0, dp(2), 0, dp(4));
+        content.addView(closing, closingLp);
+
+        scroll.addView(content, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        col.addView(scroll, new LinearLayout.LayoutParams(
+        panel.addView(scroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         Button start = createButton("Start");
-        start.setTextSize(20f);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(54));
-        lp.setMargins(0, dp(8), 0, 0);
+        start.setTextSize(18f);
         start.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 startGame();
             }
         });
-        col.addView(start, lp);
-        return col;
+        LinearLayout.LayoutParams startLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(46));
+        startLp.setMargins(0, dp(6), 0, 0);
+        panel.addView(start, startLp);
+
+        int screenW = getResources().getDisplayMetrics().widthPixels;
+        int panelW = Math.min(dp(660), Math.max(dp(200), screenW - dp(16)));
+        FrameLayout.LayoutParams panelLp = new FrameLayout.LayoutParams(
+                panelW, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER);
+        panelLp.setMargins(0, dp(8), 0, dp(8));
+        root.addView(panel, panelLp);
+        return root;
     }
 
     private View buildPauseOverlay() {
@@ -1263,6 +1327,9 @@ public class MainActivity extends Activity implements GameView.Listener {
 
     private void showGame() {
         screen = Screen.GAME;
+        if (gameView != null) {
+            gameView.clearArrow();
+        }
         closeInventoryIfOpen();
         menuScreen.setVisibility(View.GONE);
         storyScreen.setVisibility(View.GONE);

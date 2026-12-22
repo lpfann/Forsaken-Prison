@@ -49,11 +49,15 @@ Touch (Landscape):
 - **Steuerkreuz unten links**: Bewegung (halten = weiterlaufen, Daumen gleiten
   lässt die Richtung wechseln; Multi-Touch-fähig).
 - **Angriff** (unten rechts, groß): Monster in Blickrichtung angreifen.
+- **Schuss** (über Trank, links neben Aktion): Pfeil mit dem ausgerüsteten
+  Bogen in Blickrichtung schießen. Der Bogen wird im Inventar unter
+  „Waffen“ angezeigt und per **Benutzen** ausgerüstet; ohne ausgerüsteten
+  Bogen erscheint ein Hinweis im Nachrichtenlog.
 - **Aktion**: Türen, Truhen und benutzbare Gegenstände benutzen.
 - **Trank**: Heiltrank benutzen (es wird immer der kleinste verfügbare genommen).
 - **Inventar** (oben rechts, links neben Menü): öffnet den Inventar-Bildschirm
   als zentriertes, deckendes Panel (dunkler Scrim dahinter) und pausiert das Spiel. Links stehen
-  Waffe, Rüstungsslots, Werte und Trankvorräte fest sichtbar, rechts die
+  Waffen (Waffe und Bogen mit Schaden/Reichweite), Rüstungsslots, Werte und Trankvorräte fest sichtbar, rechts die
   scrollbare Item-Liste (Benutzen/Verkaufen pro Zeile); Schließen sitzt im
   Header. Schließen setzt das Spiel fort; das Spiel bleibt pausiert, solange
   das Inventar offen ist. Pausenmenü und Inventar stapeln sich nicht.
@@ -70,6 +74,7 @@ Hardware-Tastatur (z. B. für adb/Emulator):
 
 - Pfeiltasten oder WASD: Bewegung
 - Leertaste: Angriff
+- B: Schuss mit dem ausgerüsteten Bogen
 - E: Aktion
 - R: Trank
 - I: Inventar öffnen/schließen
@@ -81,7 +86,7 @@ Zurück-Taste (System-Back): schließt zuerst das Inventar, dann Hilfe/Credits/
 Pausenmenü bzw. wechselt Story → Menü, Spiel → Pausenmenü, Game Over →
 Hauptmenü, Menü → beenden.
 
-Sound: Effekte (Treffer, Tod, Tür, Truhe, Level-Up, Schritte) laufen über
+Sound: Effekte (Treffer, Tod, Tür, Truhe, Level-Up, Bogenschuss, Schritte) laufen über
 einen SoundPool-`Observer` (`SoundPlayer`) und folgen der Schrittschritt-Kadenz
 aus `Spiel.View.Sounds`; die Audioausgabe wird bei `onPause`/`onResume`
 pausiert/fortgesetzt und bei `onDestroy` freigegeben.
@@ -91,7 +96,14 @@ pausiert/fortgesetzt und bei `onDestroy` freigegeben.
 Der Spielstand wird als Java-Serialisierung in `getFilesDir()/save.ser`
 gespeichert und geladen (Datei-I/O läuft außerhalb des UI-Threads; Fehler
 werden per Toast gemeldet). Gespeichert wird das vollständige `MainModel`
-(Level, HP, XP, Münzen, Inventar, Karte, Entities, Dungeonlevel).
+(Level, HP, XP, Münzen, Inventar inkl. ausgerüstetem Bogen, Karte, Entities,
+Dungeonlevel). Ältere Spielstände mit inkompatiblem Klassenlayout werden
+abgefangen und mit „Spielstand ist mit dieser Version nicht kompatibel“
+gemeldet, statt die App abstürzen zu lassen.
+
+Das Nachrichtenlog blendet Meldungen nach 6 Sekunden aus (die letzte Sekunde
+faded der Text); Monster finden ihren Weg per BFS-Pfadsuche um Wände und
+Gegenstände herum.
 
 ## Architektur
 
