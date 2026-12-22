@@ -1311,6 +1311,7 @@ public class MainActivity extends Activity implements GameView.Listener {
         screen = Screen.MENU;
         if (gameView != null) {
             gameView.clearArrow();
+            gameView.clearAnimations();
         }
         closeInventoryIfOpen();
         removePauseOverlay();
@@ -1332,6 +1333,9 @@ public class MainActivity extends Activity implements GameView.Listener {
     }
 
     private void startGame() {
+        if (gameView != null) {
+            gameView.clearAnimations();
+        }
         if (!hasStartedGame) {
             hasStartedGame = true;
             controller.resumeGame();
@@ -1345,6 +1349,7 @@ public class MainActivity extends Activity implements GameView.Listener {
         screen = Screen.GAME;
         if (gameView != null) {
             gameView.clearArrow();
+            gameView.clearAnimations();
         }
         closeInventoryIfOpen();
         menuScreen.setVisibility(View.GONE);
@@ -1416,6 +1421,7 @@ public class MainActivity extends Activity implements GameView.Listener {
         controller.pauseGame();
         gameView.cancelTouches();
         gameView.clearArrow();
+        gameView.clearAnimations();
         clearKeyboardDirection();
         closeInventoryIfOpen();
         removePauseOverlay();
@@ -1471,6 +1477,7 @@ public class MainActivity extends Activity implements GameView.Listener {
                 closeInventoryIfOpen();
                 removePauseOverlay();
                 gameView.clearArrow();
+                gameView.clearAnimations();
                 applyLightingPreference();
                 controller.resumeGame();
                 gameView.requestFocus();
@@ -1526,6 +1533,7 @@ public class MainActivity extends Activity implements GameView.Listener {
             public void onSuccess() {
                 closeInventoryIfOpen();
                 gameView.clearArrow();
+                gameView.clearAnimations();
                 applyLightingPreference();
                 controller.resumeGame();
                 Toast.makeText(MainActivity.this, "Spielstand geladen", Toast.LENGTH_SHORT).show();
@@ -1739,6 +1747,7 @@ public class MainActivity extends Activity implements GameView.Listener {
             pausedByLifecycle = true;
             gameView.cancelTouches();
             gameView.clearArrow();
+            gameView.clearAnimations();
             clearKeyboardDirection();
         }
     }

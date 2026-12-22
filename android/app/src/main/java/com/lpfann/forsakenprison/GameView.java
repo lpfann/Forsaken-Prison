@@ -28,7 +28,9 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 
 import Spiel.View.Observer;
 import Spiel.model.MainModel;
@@ -72,6 +74,13 @@ public final class GameView extends View implements Observer {
     private static final float PLAYER_GLOW_RADIUS_TILES = 3.2f;
     private static final float TORCH_GLOW_RADIUS_TILES = 3.0f;
 
+    private static final int ANIM_CHEST_OPEN = 0;
+    private static final int ANIM_DOOR_OPEN = 1;
+    private static final int ANIM_HEAL = 2;
+    private static final int ANIM_DEATH_PUFF = 3;
+    private static final int ANIM_LEVEL_UP = 4;
+    private static final int MAX_ANIM_EVENTS = 48;
+
     private final GameController controller;
     private final AssetManager assets;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
@@ -111,6 +120,16 @@ public final class GameView extends View implements Observer {
     private final Paint glowPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final PorterDuffXfermode dstOut = new PorterDuffXfermode(PorterDuff.Mode.DST_OUT);
     private final RectF lightDstRect = new RectF();
+
+    // Visuelle Animationen (rein aus Snapshots abgeleitet)
+    private final Object animLock = new Object();
+    private final List<AnimEvent> animEvents = new ArrayList<>();
+    private final List<AnimEvent> frameAnims = new ArrayList<>();
+    private Map<NPC, Boolean> prevFlags = new IdentityHashMap<>();
+    private Map<NPC, int[]> prevMonsters = new IdentityHashMap<>();
+    private Map<Effect, int[]> prevLevelUpEffects = new IdentityHashMap<>();
+    private int prevPlayerHp = -1;
+    private final Paint fxPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
     private Bitmap heartIcon;
     private Bitmap tomeIcon;
@@ -407,9 +426,21 @@ public final class GameView extends View implements Observer {
                 MainModel.dungeonrepaint = false;
                 dungeonGeneration++;
                 arrow = null;
+                clearAnimations();
             }
         }
         postInvalidate();
+    }
+
+    /** Setzt laufende Animationen und Übergangszustände zurück (Neustart/Laden/Ebene/Pause). */
+    public void clearAnimations() {
+        synchronized (animLock) {
+            animEvents.clear();
+            prevFlags = new IdentityHashMap<>();
+            prevMonsters = new IdentityHashMap<>();
+            prevLevelUpEffects = new IdentityHashMap<>();
+            prevPlayerHp = -1;
+        }
     }
 
     @Override
@@ -477,27 +508,56 @@ public final class GameView extends View implements Observer {
     private void snapshotEntities(MainModel mm) {
         List<NPC> entities = mm.getEntities();
         List<EntitySnap> snaps = new ArrayList<>(entities.size());
-        for (NPC e : entities) {
-            EntitySnap s = new EntitySnap();
-            s.type = e.getClass().getSimpleName();
-            s.x = e.getX();
-            s.y = e.getY();
-            s.orient = e.getOrientierung();
-            s.walking = e.isWalking();
-            s.attacking = e.isAttacking();
-            s.hit = e.isHit();
-            s.counter = e.getCounter();
-            if (e instanceof Door) {
-                s.flag = ((Door) e).getOpen();
-            } else if (e instanceof Chest) {
-                s.flag = ((Chest) e).isOpened();
+        long now = SystemClock.uptimeMillis();
+        Map<NPC, Boolean> newFlags = new IdentityHashMap<>();
+        Map<NPC, int[]> newMonsters = new IdentityHashMap<>();
+        synchronized (animLock) {
+            for (NPC e : entities) {
+                EntitySnap s = new EntitySnap();
+                s.type = e.getClass().getSimpleName();
+                s.x = e.getX();
+                s.y = e.getY();
+                s.orient = e.getOrientierung();
+                s.walking = e.isWalking();
+                s.attacking = e.isAttacking();
+                s.hit = e.isHit();
+                s.counter = e.getCounter();
+                boolean hasFlag = false;
+                if (e instanceof Door) {
+                    s.flag = ((Door) e).getOpen();
+                    hasFlag = true;
+                } else if (e instanceof Chest) {
+                    s.flag = ((Chest) e).isOpened();
+                    hasFlag = true;
+                }
+                snaps.add(s);
+
+                if (hasFlag) {
+                    Boolean prev = prevFlags.get(e);
+                    newFlags.put(e, s.flag);
+                    if (prev != null && AnimationMath.flagTurnedTrue(prev, s.flag)) {
+                        addAnimEventLocked(e instanceof Chest ? ANIM_CHEST_OPEN : ANIM_DOOR_OPEN,
+                                s.x, s.y, now);
+                    }
+                }
+                if (isMonsterType(s.type)) {
+                    newMonsters.put(e, new int[]{s.x, s.y});
+                }
             }
-            snaps.add(s);
+            // Verschwundene Monster (Tod, stabile Objekt-Identität): kurzer Puff am letzten Tile.
+            List<int[]> vanished = AnimationMath.vanishedPositions(prevMonsters, newMonsters);
+            for (int i = 0; i < vanished.size(); i++) {
+                int[] pos = vanished.get(i);
+                addAnimEventLocked(ANIM_DEATH_PUFF, pos[0], pos[1], now);
+            }
+            prevFlags = newFlags;
+            prevMonsters = newMonsters;
         }
         entitySnaps = snaps;
 
         List<Effect> effects = mm.getEffects();
         List<EffectSnap> esnaps = new ArrayList<>(effects.size());
+        Map<Effect, int[]> newLevelUps = new IdentityHashMap<>();
         for (Effect e : effects) {
             EffectSnap es = new EffectSnap();
             es.x = e.getX();
@@ -510,6 +570,18 @@ public final class GameView extends View implements Observer {
                 es.b = c.getB();
             }
             esnaps.add(es);
+            if ("LEVEL UP!".equals(e.getContent())) {
+                newLevelUps.put(e, new int[]{e.getX(), e.getY()});
+            }
+        }
+        synchronized (animLock) {
+            for (Map.Entry<Effect, int[]> entry : newLevelUps.entrySet()) {
+                if (!prevLevelUpEffects.containsKey(entry.getKey())) {
+                    int[] pos = entry.getValue();
+                    addAnimEventLocked(ANIM_LEVEL_UP, pos[0], pos[1], now);
+                }
+            }
+            prevLevelUpEffects = newLevelUps;
         }
         effectSnaps = esnaps;
     }
@@ -528,7 +600,47 @@ public final class GameView extends View implements Observer {
         ps.dmg = p.getDmg();
         ps.defence = p.getDefence();
         ps.orient = p.getOrientierung();
+        synchronized (animLock) {
+            if (AnimationMath.hpIncreased(prevPlayerHp, ps.hp)) {
+                addAnimEventLocked(ANIM_HEAL, ps.x, ps.y, SystemClock.uptimeMillis());
+            }
+            prevPlayerHp = ps.hp;
+        }
         playerSnap = ps;
+    }
+
+    private void addAnimEventLocked(int type, int x, int y, long start) {
+        if (animEvents.size() >= MAX_ANIM_EVENTS) {
+            animEvents.remove(0);
+        }
+        AnimEvent ev = new AnimEvent();
+        ev.type = type;
+        ev.x = x;
+        ev.y = y;
+        ev.start = start;
+        animEvents.add(ev);
+    }
+
+    private static boolean isMonsterType(String type) {
+        return "EvilMonk".equals(type) || "Skelett".equals(type) || "Ork".equals(type)
+                || "Knight".equals(type) || "Troll".equals(type);
+    }
+
+    private static long animDuration(int type) {
+        switch (type) {
+            case ANIM_CHEST_OPEN:
+                return AnimationMath.CHEST_OPEN_MS;
+            case ANIM_DOOR_OPEN:
+                return AnimationMath.DOOR_OPEN_MS;
+            case ANIM_HEAL:
+                return AnimationMath.HEAL_MS;
+            case ANIM_DEATH_PUFF:
+                return AnimationMath.DEATH_PUFF_MS;
+            case ANIM_LEVEL_UP:
+                return AnimationMath.LEVEL_UP_MS;
+            default:
+                return 0L;
+        }
     }
 
     private void snapshotFog(MainModel mm) {
@@ -669,13 +781,14 @@ public final class GameView extends View implements Observer {
             canvas.scale(scale, scale);
 
             long nowMillis = SystemClock.uptimeMillis();
+            List<AnimEvent> anims = collectActiveAnimations(nowMillis);
             if (dungeonBitmap != null) {
                 canvas.drawBitmap(dungeonBitmap, -viewportx, -viewporty, spritePaint);
             }
             if (lightingEnabled) {
                 drawTorches(canvas, mapRef, fogRef, nowMillis);
             }
-            drawEntities(canvas);
+            drawEntities(canvas, anims, nowMillis);
             if (lightingEnabled) {
                 drawLighting(canvas, mapRef, fogRef, ps, nowMillis);
             }
@@ -683,6 +796,7 @@ public final class GameView extends View implements Observer {
                 canvas.drawBitmap(fogBitmap, -viewportx, -viewporty, spritePaint);
             }
             drawEffects(canvas);
+            drawAnimations(canvas, anims, nowMillis);
             drawProjectile(canvas, System.nanoTime());
             canvas.restore();
         }
@@ -908,7 +1022,27 @@ public final class GameView extends View implements Observer {
         glowPaint.setAlpha(255);
     }
 
-    private void drawEntities(Canvas canvas) {
+    private List<AnimEvent> collectActiveAnimations(long now) {
+        synchronized (animLock) {
+            for (int i = animEvents.size() - 1; i >= 0; i--) {
+                AnimEvent ev = animEvents.get(i);
+                if (now - ev.start > animDuration(ev.type)) {
+                    animEvents.remove(i);
+                }
+            }
+            frameAnims.clear();
+            frameAnims.addAll(animEvents);
+            return frameAnims;
+        }
+    }
+
+    private static int hashSeed(int x, int y) {
+        int h = x * 73856093 ^ y * 19349663;
+        h ^= (h >>> 16);
+        return h;
+    }
+
+    private void drawEntities(Canvas canvas, List<AnimEvent> anims, long now) {
         List<EntitySnap> snaps = entitySnaps;
         for (EntitySnap e : snaps) {
             if (e.x < viewportx - FIELDSIZE || e.x > viewportx + FIELDSIZE + VIEWPORTWIDTH * FIELDSIZE
@@ -917,49 +1051,266 @@ public final class GameView extends View implements Observer {
             }
             float x1 = e.x - viewportx;
             float y1 = e.y - viewporty;
+            boolean monster = isMonsterType(e.type);
+            float ox = 0f;
+            float oy = 0f;
+            if (monster && e.hit) {
+                int seed = hashSeed(e.x, e.y);
+                int step = (int) ((now / 45L) & 0xFFL);
+                ox = (AnimationMath.hash01(seed, step) - 0.5f) * 4.5f;
+                oy = (AnimationMath.hash01(seed, step + 131) - 0.5f) * 4.5f;
+            }
+            float dx = x1 + ox;
+            float dy = y1 + oy;
             switch (e.type) {
                 case "Player":
-                    drawHumanoid(canvas, e, x1, y1, playerimage, playerattackingimage);
+                    drawHumanoid(canvas, e, dx, dy, playerimage, playerattackingimage);
                     break;
                 case "EvilMonk":
-                    drawHumanoid(canvas, e, x1, y1, monkimage, monkattackingimage);
+                    drawHumanoid(canvas, e, dx, dy, monkimage, monkattackingimage);
                     break;
                 case "Skelett":
-                    drawHumanoid(canvas, e, x1, y1, skelettimage, skelettattackingimage);
+                    drawHumanoid(canvas, e, dx, dy, skelettimage, skelettattackingimage);
                     break;
                 case "Door":
-                    drawFrame(canvas, frame1D(doorimage, e.flag ? 1 : 0), x1, y1);
+                    drawFrame(canvas, frame1D(doorimage, e.flag ? 1 : 0), dx, dy);
                     break;
                 case "Chest":
-                    drawFrame(canvas, frame1D(chestimage, e.flag ? 1 : 0), x1, y1);
+                    drawFrameScaled(canvas, frame1D(chestimage, e.flag ? 1 : 0), dx, dy,
+                            chestPopScale(e, anims, now));
                     break;
                 case "Ork":
-                    drawFrame(canvas, frame1D(orkimage, orkIndex(e.orient)), x1, y1);
+                    drawFrame(canvas, frame1D(orkimage, orkIndex(e.orient)), dx, dy);
                     break;
                 case "Knight":
-                    drawFrame(canvas, frame1D(knightimage, orkIndex(e.orient)), x1, y1);
+                    drawFrame(canvas, frame1D(knightimage, orkIndex(e.orient)), dx, dy);
                     break;
                 case "Troll":
-                    drawFrame(canvas, frame1D(trollimage, e.hit ? 1 : 0), x1, y1);
+                    drawFrame(canvas, frame1D(trollimage, e.hit ? 1 : 0), dx, dy);
                     break;
                 case "Stairs":
-                    drawFrame(canvas, frame1D(stairsimage, 0), x1, y1);
+                    drawFrame(canvas, frame1D(stairsimage, 0), dx, dy);
                     break;
                 case "Key":
-                    drawFrame(canvas, keyimage, x1, y1);
+                    drawFrame(canvas, keyimage, dx, dy);
                     break;
                 case "Heart":
-                    drawFrame(canvas, heartimage, x1, y1);
+                    drawFrame(canvas, heartimage, dx, dy);
                     break;
                 case "Coin":
-                    drawFrame(canvas, coinimage, x1, y1);
+                    drawFrame(canvas, coinimage, dx, dy);
                     break;
                 default:
                     break;
             }
             if (e.hit) {
-                drawFrame(canvas, frame1D(bloodimage, e.counter), x1, y1);
+                drawFrame(canvas, frame1D(bloodimage, e.counter), dx, dy);
             }
+            if (monster && e.hit) {
+                boolean whiteFlash = ((now / 70L) & 1L) == 0L;
+                fxPaint.setStyle(Paint.Style.FILL);
+                fxPaint.setColor(whiteFlash ? 0x4DFFFFFF : 0x4DFF4444);
+                canvas.drawRect(dx, dy, dx + FIELDSIZE, dy + FIELDSIZE, fxPaint);
+            }
+        }
+    }
+
+    private static float chestPopScale(EntitySnap e, List<AnimEvent> anims, long now) {
+        if (!"Chest".equals(e.type) || !e.flag || anims.isEmpty()) {
+            return 1f;
+        }
+        for (int i = 0; i < anims.size(); i++) {
+            AnimEvent ev = anims.get(i);
+            if (ev.type == ANIM_CHEST_OPEN && ev.x == e.x && ev.y == e.y) {
+                long elapsed = now - ev.start;
+                if (elapsed >= 0L && elapsed < AnimationMath.CHEST_POP_MS) {
+                    float p = elapsed / (float) AnimationMath.CHEST_POP_MS;
+                    return 1f + 0.15f * (float) Math.sin(Math.PI * p);
+                }
+            }
+        }
+        return 1f;
+    }
+
+    private void drawFrameScaled(Canvas canvas, Bitmap bmp, float x, float y, float scale) {
+        if (bmp == null) {
+            return;
+        }
+        if (scale == 1f) {
+            drawFrame(canvas, bmp, x, y);
+            return;
+        }
+        float cx = x + FIELDSIZE / 2f;
+        float cy = y + FIELDSIZE / 2f;
+        float half = FIELDSIZE / 2f * scale;
+        spriteDst.set(cx - half, cy - half, cx + half, cy + half);
+        canvas.drawBitmap(bmp, null, spriteDst, spritePaint);
+    }
+
+    private void drawAnimations(Canvas canvas, List<AnimEvent> anims, long now) {
+        if (anims.isEmpty()) {
+            return;
+        }
+        ensureLightBitmaps();
+        float worldW = VIEWPORTWIDTH * FIELDSIZE;
+        float worldH = VIEWPORTHEIGHT * FIELDSIZE;
+        for (int i = 0; i < anims.size(); i++) {
+            AnimEvent ev = anims.get(i);
+            long elapsed = now - ev.start;
+            if (elapsed < 0L) {
+                elapsed = 0L;
+            }
+            long duration = animDuration(ev.type);
+            if (elapsed > duration) {
+                continue;
+            }
+            float cx = ev.x - viewportx + FIELDSIZE / 2f;
+            float cy = ev.y - viewporty + FIELDSIZE / 2f;
+            float margin = 2f * FIELDSIZE;
+            if (cx < -margin || cx > worldW + margin || cy < -margin || cy > worldH + margin) {
+                continue;
+            }
+            float p = AnimationMath.progress(elapsed, duration);
+            int seed = hashSeed(ev.x, ev.y);
+            switch (ev.type) {
+                case ANIM_CHEST_OPEN:
+                    drawChestOpenFx(canvas, cx, cy, p, seed);
+                    break;
+                case ANIM_DOOR_OPEN:
+                    drawDoorOpenFx(canvas, cx, cy, p, seed);
+                    break;
+                case ANIM_HEAL:
+                    drawHealFx(canvas, cx, cy, p, seed);
+                    break;
+                case ANIM_DEATH_PUFF:
+                    drawDeathPuffFx(canvas, cx, cy, p, seed);
+                    break;
+                case ANIM_LEVEL_UP:
+                    drawLevelUpFx(canvas, cx, cy, p, seed);
+                    break;
+                default:
+                    break;
+            }
+        }
+    }
+
+    private void drawParticle(Canvas canvas, float x, float y, float radius, int color, int alpha) {
+        if (alpha <= 0 || radius <= 0f) {
+            return;
+        }
+        fxPaint.setStyle(Paint.Style.FILL);
+        fxPaint.setColor(color);
+        fxPaint.setAlpha(Math.min(255, alpha));
+        canvas.drawCircle(x, y, radius, fxPaint);
+        fxPaint.setAlpha(255);
+    }
+
+    private void drawChestOpenFx(Canvas canvas, float cx, float cy, float p, int seed) {
+        long elapsed = (long) (p * AnimationMath.CHEST_OPEN_MS);
+        float flashP = AnimationMath.progress(elapsed, 420L);
+        float flashR = (1.1f + 1.0f * AnimationMath.easeOutCubic(flashP)) * FIELDSIZE;
+        glowPaint.setAlpha(Math.round(170f * AnimationMath.fadeOut(flashP)));
+        lightDstRect.set(cx - flashR, cy - flashR, cx + flashR, cy + flashR);
+        canvas.drawBitmap(torchGlowBitmap, null, lightDstRect, glowPaint);
+        glowPaint.setAlpha(255);
+        for (int i = 0; i < 10; i++) {
+            float angle = AnimationMath.hash01(seed, i * 7 + 1) * (float) (Math.PI * 2.0);
+            float dist = (0.2f + 0.7f * AnimationMath.hash01(seed, i * 7 + 2)) * FIELDSIZE
+                    * AnimationMath.easeOutCubic(p);
+            float rise = AnimationMath.floatRise(p,
+                    FIELDSIZE * (0.6f + 0.5f * AnimationMath.hash01(seed, i * 7 + 3)));
+            float px = cx + (float) Math.cos(angle) * dist;
+            float py = cy + (float) Math.sin(angle) * dist * 0.55f - rise;
+            float r = 1.8f + 1.8f * AnimationMath.hash01(seed, i * 7 + 4);
+            int alpha = Math.round(255f * AnimationMath.particleAlpha(p));
+            int color = (i % 3 == 0) ? 0xFFFFF2A8 : (i % 3 == 1 ? 0xFFFFD24A : 0xFFFFB347);
+            drawParticle(canvas, px, py, r, color, alpha);
+        }
+    }
+
+    private void drawDoorOpenFx(Canvas canvas, float cx, float cy, float p, int seed) {
+        float flashR = (0.8f + 0.5f * AnimationMath.easeOutCubic(p)) * FIELDSIZE;
+        glowPaint.setAlpha(Math.round(120f * AnimationMath.fadeOut(p)));
+        lightDstRect.set(cx - flashR, cy - flashR, cx + flashR, cy + flashR);
+        canvas.drawBitmap(torchGlowBitmap, null, lightDstRect, glowPaint);
+        glowPaint.setAlpha(255);
+        for (int i = 0; i < 8; i++) {
+            float angle = AnimationMath.hash01(seed, i * 5 + 21) * (float) (Math.PI * 2.0);
+            float dist = (0.15f + 0.5f * AnimationMath.hash01(seed, i * 5 + 22)) * FIELDSIZE
+                    * AnimationMath.easeOutCubic(p);
+            float rise = AnimationMath.floatRise(p,
+                    FIELDSIZE * (0.25f + 0.35f * AnimationMath.hash01(seed, i * 5 + 23)));
+            float px = cx + (float) Math.cos(angle) * dist;
+            float py = cy + (float) Math.sin(angle) * dist * 0.6f - rise;
+            float r = 1.2f + 1.6f * AnimationMath.hash01(seed, i * 5 + 24);
+            int alpha = Math.round(220f * AnimationMath.particleAlpha(p));
+            int color = (i % 2 == 0) ? 0xFFD8B98A : 0xFFB89060;
+            drawParticle(canvas, px, py, r, color, alpha);
+        }
+    }
+
+    private void drawHealFx(Canvas canvas, float cx, float cy, float p, int seed) {
+        float ringR = (0.35f + 1.05f * AnimationMath.easeOutCubic(p)) * FIELDSIZE;
+        fxPaint.setStyle(Paint.Style.STROKE);
+        fxPaint.setStrokeWidth(3f);
+        fxPaint.setColor(0xFF66FF88);
+        fxPaint.setAlpha(Math.round(210f * AnimationMath.fadeOut(p)));
+        canvas.drawCircle(cx, cy, ringR, fxPaint);
+        fxPaint.setAlpha(255);
+        for (int i = 0; i < 10; i++) {
+            float spread = (AnimationMath.hash01(seed, i * 5 + 1) - 0.5f) * 1.4f * FIELDSIZE;
+            float drift = (AnimationMath.hash01(seed, i * 5 + 2) - 0.5f) * 0.25f * FIELDSIZE;
+            float px = cx + spread * (0.5f + 0.5f * p) + drift * p;
+            float rise = AnimationMath.floatRise(p,
+                    FIELDSIZE * (0.9f + 0.5f * AnimationMath.hash01(seed, i * 5 + 3)));
+            float py = cy + FIELDSIZE * 0.25f - rise;
+            float r = 1.6f + 1.6f * AnimationMath.hash01(seed, i * 5 + 4);
+            int alpha = Math.round(240f * AnimationMath.particleAlpha(p));
+            int color = (i % 2 == 0) ? 0xFF8CFFA8 : 0xFFB8FFC4;
+            drawParticle(canvas, px, py, r, color, alpha);
+        }
+    }
+
+    private void drawDeathPuffFx(Canvas canvas, float cx, float cy, float p, int seed) {
+        float cloudR = (0.35f + 0.55f * AnimationMath.easeOutCubic(p)) * FIELDSIZE;
+        fxPaint.setStyle(Paint.Style.FILL);
+        fxPaint.setColor(0xFF5A0E0E);
+        fxPaint.setAlpha(Math.round(90f * AnimationMath.fadeOut(p)));
+        canvas.drawCircle(cx, cy, cloudR, fxPaint);
+        fxPaint.setAlpha(255);
+        for (int i = 0; i < 10; i++) {
+            float angle = AnimationMath.hash01(seed, i * 3 + 1) * (float) (Math.PI * 2.0);
+            float dist = (0.25f + 0.55f * AnimationMath.hash01(seed, i * 3 + 2)) * FIELDSIZE
+                    * AnimationMath.easeOutCubic(p);
+            float px = cx + (float) Math.cos(angle) * dist;
+            float py = cy + (float) Math.sin(angle) * dist * 0.7f
+                    - AnimationMath.floatRise(p, FIELDSIZE * 0.4f);
+            float r = (2.4f + 2.0f * AnimationMath.hash01(seed, i * 3 + 3)) * (1f - 0.4f * p);
+            int alpha = Math.round(230f * AnimationMath.particleAlpha(p));
+            int color = (i % 3 == 0) ? 0xFF3A0C0C : (i % 3 == 1 ? 0xFF8A1A1A : 0xFF2A2A2A);
+            drawParticle(canvas, px, py, r, color, alpha);
+        }
+    }
+
+    private void drawLevelUpFx(Canvas canvas, float cx, float cy, float p, int seed) {
+        float ringR = (0.3f + 1.2f * AnimationMath.easeOutCubic(p)) * FIELDSIZE;
+        fxPaint.setStyle(Paint.Style.STROKE);
+        fxPaint.setStrokeWidth(3f);
+        fxPaint.setColor(0xFFFFD24A);
+        fxPaint.setAlpha(Math.round(200f * AnimationMath.fadeOut(p)));
+        canvas.drawCircle(cx, cy, ringR, fxPaint);
+        fxPaint.setAlpha(255);
+        for (int i = 0; i < 12; i++) {
+            float angle = AnimationMath.hash01(seed, i * 5 + 11) * (float) (Math.PI * 2.0);
+            float dist = (0.25f + 0.8f * AnimationMath.hash01(seed, i * 5 + 12)) * FIELDSIZE
+                    * AnimationMath.easeOutCubic(p);
+            float px = cx + (float) Math.cos(angle) * dist;
+            float py = cy + (float) Math.sin(angle) * dist * 0.6f
+                    - AnimationMath.floatRise(p, FIELDSIZE * 0.7f);
+            float r = 1.8f + 2.0f * AnimationMath.hash01(seed, i * 5 + 13);
+            int alpha = Math.round(255f * AnimationMath.particleAlpha(p));
+            int color = (i % 2 == 0) ? 0xFFFFF2A8 : 0xFFFFC83D;
+            drawParticle(canvas, px, py, r, color, alpha);
         }
     }
 
@@ -1427,6 +1778,13 @@ public final class GameView extends View implements Observer {
         int dmg;
         int defence;
         MainModel.Richtung orient;
+    }
+
+    private static final class AnimEvent {
+        int type;
+        int x;
+        int y;
+        long start;
     }
 
     private static final class ArrowSnap {

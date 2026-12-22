@@ -130,6 +130,13 @@ Gegenstände herum.
 - `LightingLayout`: reine Java-Helfer für deterministische Fackelpositionen
   (Wand-Tiles an Boden, Abstand ≥ 4 Tiles, nicht an Türen), Sichtbarkeit über
   Fog-of-War, Flacker-/Puls-Kurven und Flammen-Frame (unit-testbar).
+- Visuelle Animationen (`GameView` + `AnimationMath`): rein aus Snapshots
+  abgeleitet, ohne Spielzustand zu ändern — Truhen-Pop mit goldenem Flash und
+  Funken (~650 ms), Tür-Dunst/Warm-Flash (~350 ms), grüner Heil-Ring mit
+  aufsteigenden Funken bei HP-Anstieg (~600 ms), Treffer-Jitter + weiß/roter
+  Flash bei Monstern, Todes-Puff beim Verschwinden (stabile Objekt-Identität,
+  kein Puff bei laufenden Monstern) und goldener Burst bei „LEVEL UP!“.
+  Animationen werden bei Neustart/Laden/Ebenenwechsel/Pause zurückgesetzt.
 - `TouchControlsState`: reine Java-Zustandsmaschine für D-Pad/Multi-Touch/Buttons
   (unit-testbar).
 - `SoundPlayer`/`SoundRule`: Android-SoundPool-Observer bzw. reine
@@ -155,6 +162,9 @@ Gegenstände herum.
   Licht-/Inventar-/Menü-Buttons oben rechts.
 - `LightingLayoutTest`: deterministische Fackelplatzierung/Abstände,
   Wand-/Tür-Regeln, Fog-Sichtbarkeit, Flacker-/Puls-Grenzen, Flammen-Frames.
+- `AnimationMathTest`: Übergangserkennung (Truhe/Tür/HP), Fortschritts- und
+  Partikelkurven, deterministische Partikel-Hashes, Todes-Puff nur bei
+  verschwundenen (nicht laufenden) Monstern.
 - `InventoryTextTest`: Item-/Waffen-/Rüstungstexte des Inventars.
 - `InventoryLayoutTest`: Standard-/Kompaktwahl und Spalten-/Höhenbudget für
   2400x1080, 1920x1080@420 und 1280x720@320.
