@@ -55,6 +55,11 @@ Touch (Landscape):
   scrollbare Item-Liste (Benutzen/Verkaufen pro Zeile); Schließen sitzt im
   Header. Schließen setzt das Spiel fort; das Spiel bleibt pausiert, solange
   das Inventar offen ist. Pausenmenü und Inventar stapeln sich nicht.
+  `InventoryLayout` wählt anhand der tatsächlichen Inhaltsgröße in dp das
+  Standard-Layout (breite Screens, z. B. 2400x1080) oder ein kompaktes Layout
+  mit kleineren Schriften/Icons, schmalerer Label-Spalte, 48/52-Split und
+  umbrechenden Werten/Itemnamen (z. B. 1920x1080@420 und 1280x720@320); links
+  und rechts scrollen bei Bedarf unabhängig mit sichtbarer Scrollleiste.
 - **Menü** (oben rechts): Pausenmenü (Weiterspielen, Speichern, Laden, Hilfe,
   Credits, Zum Hauptmenü, Beenden).
 
@@ -102,6 +107,8 @@ werden per Toast gemeldet). Gespeichert wird das vollständige `MainModel`
   Nachbildung der Desktop-Soundlogik (Schrittschritt-Kadenz, unit-testbar).
 - `InventoryText`: reine Textformatierung für den Inventar-Bildschirm
   (unit-testbar); Icons werden gecacht aus `items1.png` und `items/<Typ> (<n>).png`.
+- `InventoryLayout`: reine dp-Metriken für das Inventar (Standard vs. kompakt,
+  Split-/Spaltenbreiten- und Höhenbudget, unit-testbar).
 - `MessageLog`: thread-sicherer Ringpuffer für `System.out` (unit-testbar),
   leitet Zeilen zusätzlich an `android.util.Log`.
 - `MainActivity`: Menü, Story, Inventar, Hilfe, Credits, Pause, Game Over,
@@ -118,5 +125,7 @@ werden per Toast gemeldet). Gespeichert wird das vollständige `MainModel`
 - `TouchControlsStateTest`: D-Pad, Sliden, Release, Multi-Touch, Hit-Regionen,
   Inventar-/Menü-Buttons oben rechts.
 - `InventoryTextTest`: Item-/Waffen-/Rüstungstexte des Inventars.
+- `InventoryLayoutTest`: Standard-/Kompaktwahl und Spalten-/Höhenbudget für
+  2400x1080, 1920x1080@420 und 1280x720@320.
 - `SoundRuleTest`: Event-Zuordnung und Schrittschritt-Kadenz.
 - `MessageLogTest`: Ringpuffer und PrintStream-Zeilenaufteilung.

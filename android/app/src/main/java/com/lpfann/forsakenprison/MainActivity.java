@@ -107,6 +107,7 @@ public class MainActivity extends Activity implements GameView.Listener {
     private LinearLayout inventoryItemsList;
     private View inventoryEmptyLabel;
     private ScrollView inventoryItemsScroll;
+    private InventoryLayout inventoryLayout;
     private final Map<Bitmap, SparseArray<Bitmap>> scaledIconCache = new IdentityHashMap<>();
     private Bitmap[][] singleItemIcons;
     private Bitmap[][] armorIcons;
@@ -741,7 +742,8 @@ public class MainActivity extends Activity implements GameView.Listener {
     }
 
     private TextView sectionHeader(String text) {
-        TextView tv = createText(text, 15f, COLOR_SECTION, true, true);
+        InventoryLayout m = inventoryLayout;
+        TextView tv = createText(text, m.sectionTextSp, COLOR_SECTION, true, true);
         tv.setIncludeFontPadding(false);
         tv.setGravity(Gravity.CENTER_VERTICAL);
         tv.setSingleLine(true);
@@ -750,6 +752,7 @@ public class MainActivity extends Activity implements GameView.Listener {
 
     private View buildInventoryOverlay() {
         ensureInventoryIcons();
+        final InventoryLayout m = inventoryLayout;
 
         FrameLayout overlay = new FrameLayout(this);
         overlay.setBackgroundColor(0xB3000000);
@@ -768,71 +771,74 @@ public class MainActivity extends Activity implements GameView.Listener {
         panelBg.setCornerRadius(dp(16));
         panelBg.setStroke(dp(2), COLOR_ACCENT);
         inventoryPanel.setBackground(panelBg);
-        inventoryPanel.setPadding(dp(16), dp(6), dp(16), dp(6));
+        inventoryPanel.setPadding(dp(m.panelPaddingH), dp(m.panelPaddingV),
+                dp(m.panelPaddingH), dp(m.panelPaddingV));
         inventoryPanel.setClickable(true);
 
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        header.addView(iconView(backpackIcon, 28));
-        TextView title = createText("Ausrüstung", 22f, COLOR_WHITE, true, true);
+        header.addView(iconView(backpackIcon, m.headerIconDp));
+        TextView title = createText("Ausrüstung", m.headerTitleSp, COLOR_WHITE, true, true);
         title.setIncludeFontPadding(false);
         title.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
-        titleLp.leftMargin = dp(10);
+        titleLp.leftMargin = dp(m.headerTitleMarginLeft);
         header.addView(title, titleLp);
         Button close = createButton("Schließen");
-        close.setTextSize(14f);
+        close.setTextSize(m.closeTextSp);
         close.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 closeInventoryAndResume();
             }
         });
-        header.addView(close, new LinearLayout.LayoutParams(dp(120), dp(40)));
+        header.addView(close, new LinearLayout.LayoutParams(
+                dp(m.closeWidth), dp(m.closeHeight)));
         inventoryPanel.addView(header, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(40)));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(m.headerHeight)));
 
         View headerDivider = new View(this);
         headerDivider.setBackgroundColor(COLOR_DIVIDER);
         LinearLayout.LayoutParams hdlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(1));
-        hdlp.topMargin = dp(2);
-        hdlp.bottomMargin = dp(2);
+        hdlp.topMargin = dp(m.headerDividerMargin);
+        hdlp.bottomMargin = dp(m.headerDividerMargin);
         inventoryPanel.addView(headerDivider, hdlp);
 
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.HORIZONTAL);
 
         ScrollView leftScroll = new ScrollView(this);
-        leftScroll.setVerticalScrollBarEnabled(false);
+        leftScroll.setVerticalScrollBarEnabled(m.compact);
+        leftScroll.setScrollbarFadingEnabled(!m.compact);
         leftScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
         inventoryEquipmentContent = new LinearLayout(this);
         inventoryEquipmentContent.setOrientation(LinearLayout.VERTICAL);
         leftScroll.addView(inventoryEquipmentContent, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         body.addView(leftScroll, new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.MATCH_PARENT, 0.42f));
+                0, ViewGroup.LayoutParams.MATCH_PARENT, m.leftWeight));
 
         View verticalDivider = new View(this);
         verticalDivider.setBackgroundColor(COLOR_DIVIDER);
         LinearLayout.LayoutParams vdlp = new LinearLayout.LayoutParams(
-                dp(1), ViewGroup.LayoutParams.MATCH_PARENT);
-        vdlp.leftMargin = dp(6);
-        vdlp.rightMargin = dp(6);
+                dp(m.dividerWidth), ViewGroup.LayoutParams.MATCH_PARENT);
+        vdlp.leftMargin = dp(m.dividerMargin);
+        vdlp.rightMargin = dp(m.dividerMargin);
         body.addView(verticalDivider, vdlp);
 
         LinearLayout rightPane = new LinearLayout(this);
         rightPane.setOrientation(LinearLayout.VERTICAL);
         TextView listTitle = sectionHeader("Inventar");
         rightPane.addView(listTitle, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(21)));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(m.sectionHeight)));
 
         FrameLayout listArea = new FrameLayout(this);
         inventoryItemsScroll = new ScrollView(this);
         inventoryItemsScroll.setVerticalScrollBarEnabled(true);
-        inventoryItemsScroll.setScrollbarFadingEnabled(true);
+        inventoryItemsScroll.setScrollbarFadingEnabled(!m.compact);
         inventoryItemsScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
         inventoryItemsList = new LinearLayout(this);
         inventoryItemsList.setOrientation(LinearLayout.VERTICAL);
@@ -841,7 +847,7 @@ public class MainActivity extends Activity implements GameView.Listener {
         listArea.addView(inventoryItemsScroll, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        TextView empty = createText("Inventar ist leer", 14f, COLOR_TEXT, true, true);
+        TextView empty = createText("Inventar ist leer", m.emptyTextSp, COLOR_TEXT, true, true);
         empty.setGravity(Gravity.CENTER);
         listArea.addView(empty, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -850,7 +856,7 @@ public class MainActivity extends Activity implements GameView.Listener {
         rightPane.addView(listArea, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         body.addView(rightPane, new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.MATCH_PARENT, 0.58f));
+                0, ViewGroup.LayoutParams.MATCH_PARENT, m.rightWeight));
         inventoryPanel.addView(body, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
@@ -872,8 +878,8 @@ public class MainActivity extends Activity implements GameView.Listener {
             contentW = dm.widthPixels;
             contentH = dm.heightPixels;
         }
-        int width = Math.round(contentW * 0.94f);
-        int height = Math.round(contentH * 0.94f);
+        int width = Math.round(contentW * InventoryLayout.PANEL_SIZE_FRACTION);
+        int height = Math.round(contentH * InventoryLayout.PANEL_SIZE_FRACTION);
         ViewGroup.LayoutParams existing = inventoryPanel.getLayoutParams();
         if (existing instanceof FrameLayout.LayoutParams
                 && existing.width == width && existing.height == height) {
@@ -882,10 +888,22 @@ public class MainActivity extends Activity implements GameView.Listener {
         inventoryPanel.setLayoutParams(new FrameLayout.LayoutParams(width, height, Gravity.CENTER));
     }
 
+    private InventoryLayout computeInventoryLayout() {
+        int contentW = root.getWidth() - root.getPaddingLeft() - root.getPaddingRight();
+        int contentH = root.getHeight() - root.getPaddingTop() - root.getPaddingBottom();
+        if (contentW <= 0 || contentH <= 0) {
+            DisplayMetrics dm = getResources().getDisplayMetrics();
+            contentW = dm.widthPixels;
+            contentH = dm.heightPixels;
+        }
+        return InventoryLayout.forContent(contentW / density, contentH / density);
+    }
+
     private void refreshInventory() {
         if (inventoryEquipmentContent == null || inventoryItemsList == null) {
             return;
         }
+        final InventoryLayout m = inventoryLayout;
         ensureInventoryIcons();
         inventoryEquipmentContent.removeAllViews();
         inventoryItemsList.removeAllViews();
@@ -909,13 +927,21 @@ public class MainActivity extends Activity implements GameView.Listener {
         addSection("Werte");
         TextView stats = createText(
                 InventoryText.statsSummary(p.getDefence(), weapon, p.getCoins()),
-                14f, COLOR_TEXT, true, true);
+                m.statsTextSp, COLOR_TEXT, true, true);
         stats.setIncludeFontPadding(false);
-        stats.setSingleLine(true);
         stats.setGravity(Gravity.CENTER_VERTICAL);
-        stats.setEllipsize(TextUtils.TruncateAt.END);
-        inventoryEquipmentContent.addView(stats, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(21)));
+        if (m.statsSingleLine) {
+            stats.setSingleLine(true);
+            stats.setEllipsize(TextUtils.TruncateAt.END);
+            inventoryEquipmentContent.addView(stats, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(m.statsRowMinHeight)));
+        } else {
+            stats.setSingleLine(false);
+            stats.setEllipsize(null);
+            stats.setMinHeight(dp(m.statsRowMinHeight));
+            inventoryEquipmentContent.addView(stats, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
 
         addSection("Tränke");
         LinearLayout potionsRow = new LinearLayout(this);
@@ -925,7 +951,7 @@ public class MainActivity extends Activity implements GameView.Listener {
         addPotionCount(potionsRow, mediumPotionIcon, "Mittel: ", p.getMediumpotions());
         addPotionCount(potionsRow, bigPotionIcon, "Groß: ", p.getBigpotions());
         inventoryEquipmentContent.addView(potionsRow, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(24)));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(m.potionRowHeight)));
 
         List<Item> items = new ArrayList<>(p.getInventar());
         boolean empty = items.isEmpty();
@@ -939,30 +965,41 @@ public class MainActivity extends Activity implements GameView.Listener {
 
     private void addSection(String text) {
         inventoryEquipmentContent.addView(sectionHeader(text),
-                new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(21)));
+                new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                        dp(inventoryLayout.sectionHeight)));
     }
 
     private void addWeaponRow(Waffe weapon) {
+        final InventoryLayout m = inventoryLayout;
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.addView(iconView(weapon == null ? null : itemIcon(weapon), 22));
+        row.addView(iconView(weapon == null ? null : itemIcon(weapon), m.weaponIconDp));
         TextView text = createText(InventoryText.weaponName(weapon)
                 + "  Schaden: " + InventoryText.weaponDamage(weapon),
-                14f, COLOR_TEXT, true, true);
+                m.bodyTextSp, COLOR_TEXT, true, true);
         text.setIncludeFontPadding(false);
-        text.setSingleLine(true);
         text.setGravity(Gravity.CENTER_VERTICAL);
-        text.setEllipsize(TextUtils.TruncateAt.END);
+        if (m.compact) {
+            text.setSingleLine(false);
+            text.setEllipsize(null);
+        } else {
+            text.setSingleLine(true);
+            text.setEllipsize(TextUtils.TruncateAt.END);
+        }
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
-        lp.leftMargin = dp(6);
+                0, m.compact ? ViewGroup.LayoutParams.WRAP_CONTENT
+                        : ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+        lp.leftMargin = dp(m.weaponTextGap);
         row.addView(text, lp);
+        row.setMinimumHeight(dp(m.weaponRowMinHeight));
         inventoryEquipmentContent.addView(row, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(24)));
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                m.compact ? ViewGroup.LayoutParams.WRAP_CONTENT : dp(m.weaponRowMinHeight)));
     }
 
     private void addArmorSlot(int index, String slotName, Armor armor, String emptyText) {
+        final InventoryLayout m = inventoryLayout;
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
@@ -970,73 +1007,93 @@ public class MainActivity extends Activity implements GameView.Listener {
             row.setBackgroundColor(COLOR_ROW_ALT);
         }
 
-        TextView slot = createText(slotName + ":", 14f, COLOR_TEXT, true, true);
+        TextView slot = createText(slotName + ":", m.bodyTextSp, COLOR_TEXT, true, true);
         slot.setIncludeFontPadding(false);
         slot.setSingleLine(true);
         slot.setGravity(Gravity.CENTER_VERTICAL);
         row.addView(slot, new LinearLayout.LayoutParams(
-                dp(114), ViewGroup.LayoutParams.MATCH_PARENT));
-        row.addView(iconView(armor == null ? null : armorIcon(armor), 20));
+                dp(m.armorLabelWidth), m.compact ? ViewGroup.LayoutParams.WRAP_CONTENT
+                        : ViewGroup.LayoutParams.MATCH_PARENT));
+        row.addView(iconView(armor == null ? null : armorIcon(armor), m.armorIconDp));
 
         TextView value = createText(InventoryText.armorLabel(armor, emptyText),
-                14f, COLOR_TEXT, true, true);
+                m.bodyTextSp, COLOR_TEXT, true, true);
         value.setIncludeFontPadding(false);
-        value.setSingleLine(true);
         value.setGravity(Gravity.CENTER_VERTICAL);
-        value.setEllipsize(TextUtils.TruncateAt.END);
+        if (m.compact) {
+            value.setSingleLine(false);
+            value.setEllipsize(null);
+        } else {
+            value.setSingleLine(true);
+            value.setEllipsize(TextUtils.TruncateAt.END);
+        }
         LinearLayout.LayoutParams valueLp = new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
-        valueLp.leftMargin = dp(6);
+                0, m.compact ? ViewGroup.LayoutParams.WRAP_CONTENT
+                        : ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+        valueLp.leftMargin = dp(m.armorGap);
         row.addView(value, valueLp);
 
+        row.setMinimumHeight(dp(m.armorRowMinHeight));
         inventoryEquipmentContent.addView(row, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(24)));
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                m.compact ? ViewGroup.LayoutParams.WRAP_CONTENT : dp(m.armorRowMinHeight)));
     }
 
     private void addPotionCount(LinearLayout row, Bitmap icon, String label, int count) {
-        row.addView(iconView(icon, 20));
-        TextView tv = createText(label + count, 14f, COLOR_TEXT, true, true);
+        final InventoryLayout m = inventoryLayout;
+        row.addView(iconView(icon, m.potionIconDp));
+        TextView tv = createText(label + count, m.bodyTextSp, COLOR_TEXT, true, true);
         tv.setIncludeFontPadding(false);
         tv.setSingleLine(true);
         tv.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT);
-        lp.leftMargin = dp(2);
-        lp.rightMargin = dp(10);
+        lp.leftMargin = dp(m.potionTextLeftMargin);
+        lp.rightMargin = dp(m.potionTextRightMargin);
         row.addView(tv, lp);
     }
 
     private void styleInventoryRowButton(Button b) {
-        b.setTextSize(13f);
+        final InventoryLayout m = inventoryLayout;
+        b.setTextSize(m.itemButtonTextSp);
         b.setSingleLine(true);
-        b.setPadding(dp(4), 0, dp(4), 0);
+        b.setPadding(dp(m.itemButtonPadH), 0, dp(m.itemButtonPadH), 0);
     }
 
     private void addInventoryItemRow(final Item item, int index) {
+        final InventoryLayout m = inventoryLayout;
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(4), 0, dp(4), 0);
+        row.setPadding(dp(m.itemRowPadH), 0, dp(m.itemRowPadH), 0);
         if (index % 2 == 1) {
             row.setBackgroundColor(COLOR_ROW_ALT);
         }
 
-        row.addView(iconView(itemIcon(item), 32));
-        TextView label = createText(InventoryText.rowLabel(item), 14f, COLOR_TEXT, true, true);
+        row.addView(iconView(itemIcon(item), m.itemIconDp));
+        TextView label = createText(InventoryText.rowLabel(item),
+                m.itemTextSp, COLOR_TEXT, true, true);
         label.setIncludeFontPadding(false);
-        label.setSingleLine(true);
         label.setGravity(Gravity.CENTER_VERTICAL);
-        label.setEllipsize(TextUtils.TruncateAt.END);
+        if (m.compact) {
+            label.setSingleLine(false);
+            label.setEllipsize(null);
+        } else {
+            label.setSingleLine(true);
+            label.setEllipsize(TextUtils.TruncateAt.END);
+        }
         LinearLayout.LayoutParams labelLp = new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
-        labelLp.leftMargin = dp(8);
-        labelLp.rightMargin = dp(4);
+                0, m.compact ? ViewGroup.LayoutParams.WRAP_CONTENT
+                        : ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+        labelLp.leftMargin = dp(m.itemLabelGapLeft);
+        labelLp.rightMargin = dp(m.itemLabelGapRight);
         row.addView(label, labelLp);
 
         Button use = createButton("Benutzen");
         styleInventoryRowButton(use);
-        LinearLayout.LayoutParams useLp = new LinearLayout.LayoutParams(dp(100), dp(44));
-        useLp.rightMargin = dp(4);
+        LinearLayout.LayoutParams useLp = new LinearLayout.LayoutParams(
+                dp(m.itemButtonWidth), dp(m.itemButtonHeight));
+        useLp.rightMargin = dp(m.itemButtonGap);
         use.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -1061,7 +1118,8 @@ public class MainActivity extends Activity implements GameView.Listener {
 
         Button sell = createButton("Verkaufen");
         styleInventoryRowButton(sell);
-        LinearLayout.LayoutParams sellLp = new LinearLayout.LayoutParams(dp(100), dp(44));
+        LinearLayout.LayoutParams sellLp = new LinearLayout.LayoutParams(
+                dp(m.itemButtonWidth), dp(m.itemButtonHeight));
         sell.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -1087,8 +1145,10 @@ public class MainActivity extends Activity implements GameView.Listener {
         });
         row.addView(sell, sellLp);
 
+        row.setMinimumHeight(dp(m.itemRowHeight));
         inventoryItemsList.addView(row, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(46)));
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                m.compact ? ViewGroup.LayoutParams.WRAP_CONTENT : dp(m.itemRowHeight)));
     }
 
     private void showInventory() {
@@ -1099,7 +1159,14 @@ public class MainActivity extends Activity implements GameView.Listener {
         controller.pauseGame();
         gameView.cancelTouches();
         clearKeyboardDirection();
-        if (inventoryOverlay == null) {
+        InventoryLayout layout = computeInventoryLayout();
+        if (inventoryOverlay == null || inventoryLayout == null
+                || inventoryLayout.compact != layout.compact) {
+            if (inventoryOverlay != null && inventoryOverlay.getParent() != null) {
+                root.removeView(inventoryOverlay);
+            }
+            inventoryOverlay = null;
+            inventoryLayout = layout;
             inventoryOverlay = buildInventoryOverlay();
         }
         updateInventoryPanelSize();

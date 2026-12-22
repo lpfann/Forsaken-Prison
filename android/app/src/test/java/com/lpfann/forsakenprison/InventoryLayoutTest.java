@@ -1,0 +1,91 @@
+package com.lpfann.forsakenprison;
+
+import org.junit.Test;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+
+public class InventoryLayoutTest {
+
+    private static int panelWidth(float contentWidthDp) {
+        return Math.round(contentWidthDp * InventoryLayout.PANEL_SIZE_FRACTION);
+    }
+
+    private static int panelHeight(float contentHeightDp) {
+        return Math.round(contentHeightDp * InventoryLayout.PANEL_SIZE_FRACTION);
+    }
+
+    @Test
+    public void wide2400x1080KeepsStandardLayout() {
+        InventoryLayout layout = InventoryLayout.forContent(914f, 355f);
+        assertFalse(layout.compact);
+        assertEquals(0.42f, layout.leftWeight, 0.0001f);
+        assertEquals(114, layout.armorLabelWidth);
+        assertEquals(100, layout.itemButtonWidth);
+        int panelH = panelHeight(355f);
+        assertTrue(layout.leftContentHeightDp(1) <= layout.bodyHeightDp(panelH));
+    }
+
+    @Test
+    public void smallerViewportsSelectCompactLayout() {
+        assertTrue(InventoryLayout.forContent(731f, 411f).compact);
+        assertTrue(InventoryLayout.forContent(640f, 360f).compact);
+        assertTrue(InventoryLayout.forContent(600f, 340f).compact);
+    }
+
+    @Test
+    public void compactBudgetFits1920x1080AtDensity420() {
+        InventoryLayout m = InventoryLayout.forContent(731f, 411f);
+        int panelW = panelWidth(731f);
+        int left = m.leftPaneWidthDp(panelW);
+        int right = m.rightPaneWidthDp(panelW);
+        assertEquals(314, left);
+        assertEquals(340, right);
+        // "Lederrüstung 4 Def" (19 chars, 12sp bold serif) needs ~120-132dp.
+        assertTrue(m.armorValueWidthDp(left) >= 180);
+        // "Flammenschwert +3" (17 chars) needs ~105-120dp; wraps if needed.
+        assertTrue(m.itemLabelWidthDp(right) >= 160);
+        int bodyH = m.bodyHeightDp(panelHeight(411f));
+        assertEquals(339, bodyH);
+        assertTrue(m.leftContentHeightDp(2) <= bodyH);
+    }
+
+    @Test
+    public void compactBudgetFits1280x720AtDensity320() {
+        InventoryLayout m = InventoryLayout.forContent(640f, 360f);
+        int panelW = panelWidth(640f);
+        int left = m.leftPaneWidthDp(panelW);
+        int right = m.rightPaneWidthDp(panelW);
+        assertEquals(273, left);
+        assertEquals(296, right);
+        // "Körperrüstung:" 14 chars at 12sp fits the 104dp label column;
+        // "Lederrüstung 4 Def" gets 144dp (wraps cleanly if a font is wider).
+        assertTrue(m.armorLabelWidth >= 104);
+        assertEquals(144, m.armorValueWidthDp(left));
+        assertTrue(m.armorValueWidthDp(left) >= 140);
+        // "Flammenschwert +3" gets 120dp; 2-line wrap allowed in 44dp row.
+        assertEquals(120, m.itemLabelWidthDp(right));
+        assertTrue(m.itemLabelWidthDp(right) >= 115);
+        // Single-line buttons: "Verkaufen" 9 chars at 12sp + 4dp padding < 68dp.
+        assertTrue(m.itemButtonWidth >= 68);
+        int bodyH = m.bodyHeightDp(panelHeight(360f));
+        assertEquals(291, bodyH);
+        // Left stack with wrapped 2-line Werte text stays fully visible.
+        assertTrue(m.leftContentHeightDp(2) <= bodyH);
+    }
+
+    @Test
+    public void compactBudgetHasMarginDownTo600x340() {
+        InventoryLayout m = InventoryLayout.forContent(600f, 340f);
+        int panelW = panelWidth(600f);
+        int left = m.leftPaneWidthDp(panelW);
+        int right = m.rightPaneWidthDp(panelW);
+        assertEquals(255, left);
+        assertEquals(276, right);
+        assertEquals(126, m.armorValueWidthDp(left));
+        assertEquals(100, m.itemLabelWidthDp(right));
+        int bodyH = m.bodyHeightDp(panelHeight(340f));
+        assertTrue(m.leftContentHeightDp(2) <= bodyH);
+    }
+}
