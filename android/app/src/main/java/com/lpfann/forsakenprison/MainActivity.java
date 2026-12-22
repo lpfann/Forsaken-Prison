@@ -29,6 +29,14 @@ import android.widget.Toast;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.List;
+
+import Spiel.model.Entities.Items.Armor.Armor;
+import Spiel.model.Entities.Items.Armor.Armor.Armortype;
+import Spiel.model.Entities.Items.Item;
+import Spiel.model.Entities.Items.Waffe;
+import Spiel.model.Entities.Player;
 
 /**
  * Einzige Activity: Menü, Story, Spiel, Pause, Hilfe, Credits, Game Over.
@@ -50,7 +58,8 @@ public class MainActivity extends Activity implements GameView.Listener {
                     + "Angriff - Monster angreifen\n"
                     + "Aktion - Türen/Truhen/Gegenstände benutzen\n"
                     + "Trank - Heiltrank benutzen\n"
-                    + "Menü - Pausenmenü\n\n"
+                    + "Menü - Pausenmenü\n"
+                    + "Inventar - Ausrüstung und Items verwalten\n\n"
                     + "Ziel: \n"
                     + "-Töte die Monster die sich dir in den Weg stellen und finde Schätze.\n"
                     + "-Suche den Schlüssel zur Treppe um tiefer zu kommen\n"
@@ -81,6 +90,15 @@ public class MainActivity extends Activity implements GameView.Listener {
     private View gameOverOverlay;
     private View helpOverlay;
     private View creditsOverlay;
+    private View inventoryOverlay;
+    private LinearLayout inventoryContent;
+    private Bitmap[][] singleItemIcons;
+    private Bitmap[][] armorIcons;
+    private Bitmap backpackIcon;
+    private Bitmap smallPotionIcon;
+    private Bitmap mediumPotionIcon;
+    private Bitmap bigPotionIcon;
+    private boolean inventoryIconsLoaded = false;
     private Button menuLoadButton;
     private Button pauseLoadButton;
     private TextView gameOverScore;
@@ -90,6 +108,7 @@ public class MainActivity extends Activity implements GameView.Listener {
     private Screen screen = Screen.MENU;
     private boolean hasStartedGame = false;
     private boolean pauseOpen = false;
+    private boolean inventoryOpen = false;
     private boolean gameOverVisible = false;
     private boolean pausedByLifecycle = false;
 
@@ -595,10 +614,357 @@ public class MainActivity extends Activity implements GameView.Listener {
         return (Button) last;
     }
 
+    // ------------------------------------------------------------- inventory
+
+    private void ensureInventoryIcons() {
+        if (inventoryIconsLoaded) {
+            return;
+        }
+        inventoryIconsLoaded = true;
+
+        singleItemIcons = new Bitmap[8][8];
+        Bitmap allItems = loadAssetBitmap("resources/items1.png");
+        if (allItems != null) {
+            int cell = 32;
+            for (int x = 0; x < 8; x++) {
+                for (int y = 0; y < 8; y++) {
+                    int px = x * cell;
+                    int py = y * cell;
+                    if (px + cell <= allItems.getWidth() && py + cell <= allItems.getHeight()) {
+                        singleItemIcons[x][y] = Bitmap.createBitmap(allItems, px, py, cell, cell);
+                    }
+                }
+            }
+        }
+
+        armorIcons = new Bitmap[5][20];
+        for (Armortype ar : Armortype.values()) {
+            for (int i = 1; i < 20; i++) {
+                Bitmap icon = loadAssetBitmap("resources/items/" + ar.name() + " (" + i + ").png");
+                if (icon == null) {
+                    break;
+                }
+                armorIcons[ar.getValue()][i] = icon;
+            }
+        }
+
+        backpackIcon = loadAssetBitmap("resources/backpack.png");
+        smallPotionIcon = loadAssetBitmap("resources/small-potion.png");
+        mediumPotionIcon = loadAssetBitmap("resources/medium-potion.png");
+        bigPotionIcon = loadAssetBitmap("resources/big-potion.png");
+    }
+
+    private Bitmap singleItemIcon(int x, int y) {
+        if (singleItemIcons == null || x < 0 || x >= singleItemIcons.length
+                || y < 0 || y >= singleItemIcons[0].length) {
+            return null;
+        }
+        return singleItemIcons[x][y];
+    }
+
+    private Bitmap armorIcon(Armor armor) {
+        if (armor == null || armorIcons == null || armor.getType() == null) {
+            return null;
+        }
+        int type = armor.getType().getValue();
+        if (type < 0 || type >= armorIcons.length) {
+            return null;
+        }
+        int lvl = armor.getItemlvl();
+        if (lvl >= 0 && lvl < armorIcons[type].length && armorIcons[type][lvl] != null) {
+            return armorIcons[type][lvl];
+        }
+        int sx = armor.getSubimagex();
+        int sy = armor.getSubimagey();
+        if (sx >= 0 && sx < armorIcons.length && sy >= 0 && sy < armorIcons[sx].length) {
+            return armorIcons[sx][sy];
+        }
+        return null;
+    }
+
+    private Bitmap itemIcon(Item item) {
+        if (item instanceof Armor) {
+            return armorIcon((Armor) item);
+        }
+        if (item instanceof Waffe) {
+            return singleItemIcon(item.getSubimagex(), item.getSubimagey());
+        }
+        return null;
+    }
+
+    private ImageView iconView(Bitmap bmp, int sizeDp) {
+        ImageView iv = new ImageView(this);
+        iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        if (bmp != null) {
+            iv.setImageBitmap(bmp);
+        }
+        iv.setLayoutParams(new LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp)));
+        return iv;
+    }
+
+    private TextView sectionTitle(String text) {
+        TextView tv = createText(text, 16f, COLOR_WHITE, false, true);
+        tv.setPadding(0, dp(6), 0, dp(2));
+        return tv;
+    }
+
+    private View buildInventoryOverlay() {
+        ensureInventoryIcons();
+
+        FrameLayout overlay = new FrameLayout(this);
+        overlay.setBackgroundColor(0xB3000000);
+        overlay.setClickable(true);
+        overlay.setFocusable(true);
+        overlay.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+            }
+        });
+
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setBackgroundColor(0xF2272727);
+        panel.setPadding(dp(12), dp(8), dp(12), dp(8));
+        panel.setClickable(true);
+
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.addView(iconView(backpackIcon, 32));
+        TextView title = createText("Ausrüstung", 22f, COLOR_WHITE, false, true);
+        LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        titleLp.leftMargin = dp(8);
+        header.addView(title, titleLp);
+        panel.addView(header, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(40)));
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        inventoryContent = new LinearLayout(this);
+        inventoryContent.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(inventoryContent, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        panel.addView(scroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        Button close = createButton("Schließen");
+        close.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                closeInventoryAndResume();
+            }
+        });
+        LinearLayout.LayoutParams closeLp = new LinearLayout.LayoutParams(dp(180), dp(44));
+        closeLp.gravity = Gravity.CENTER;
+        closeLp.topMargin = dp(4);
+        panel.addView(close, closeLp);
+
+        overlay.addView(panel, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        return overlay;
+    }
+
+    private void refreshInventory() {
+        if (inventoryContent == null) {
+            return;
+        }
+        ensureInventoryIcons();
+        inventoryContent.removeAllViews();
+        Player p = controller != null ? controller.getPlayer() : null;
+        if (p == null) {
+            return;
+        }
+
+        Waffe weapon = p.getWeapon();
+        inventoryContent.addView(sectionTitle("Waffe"));
+        LinearLayout weaponRow = new LinearLayout(this);
+        weaponRow.setOrientation(LinearLayout.HORIZONTAL);
+        weaponRow.setGravity(Gravity.CENTER_VERTICAL);
+        weaponRow.addView(iconView(weapon == null ? null : itemIcon(weapon), 32));
+        TextView weaponText = createText(InventoryText.weaponName(weapon)
+                + "  Schaden: " + InventoryText.weaponDamage(weapon), 15f, COLOR_WHITE, true, false);
+        LinearLayout.LayoutParams weaponLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        weaponLp.leftMargin = dp(8);
+        weaponRow.addView(weaponText, weaponLp);
+        inventoryContent.addView(weaponRow);
+
+        inventoryContent.addView(sectionTitle("Rüstung"));
+        addArmorSlot("Körperrüstung", p.getArmor(Armortype.BodyArmor), "Keine Rüstung");
+        addArmorSlot("Helm", p.getArmor(Armortype.Helmet), "Kein Helm");
+        addArmorSlot("Schuhe", p.getArmor(Armortype.Shoes), "Keine Schuhe");
+        addArmorSlot("Handschuhe", p.getArmor(Armortype.Gloves), "Keine Handschuhe");
+        addArmorSlot("Schild", p.getArmor(Armortype.Shield), "Kein Schild");
+
+        inventoryContent.addView(sectionTitle("Werte"));
+        TextView stats = createText("Verteidigung: " + InventoryText.defenseLabel(p.getDefence())
+                + "    Schaden: " + InventoryText.weaponDamage(weapon)
+                + "    Münzen: " + p.getCoins(), 15f, COLOR_WHITE, true, false);
+        inventoryContent.addView(stats);
+
+        LinearLayout potionsRow = new LinearLayout(this);
+        potionsRow.setOrientation(LinearLayout.HORIZONTAL);
+        potionsRow.setGravity(Gravity.CENTER_VERTICAL);
+        addPotionCount(potionsRow, smallPotionIcon, "Klein: ", p.getSmallpotions());
+        addPotionCount(potionsRow, mediumPotionIcon, "Mittel: ", p.getMediumpotions());
+        addPotionCount(potionsRow, bigPotionIcon, "Groß: ", p.getBigpotions());
+        inventoryContent.addView(potionsRow);
+
+        inventoryContent.addView(sectionTitle("Inventar"));
+        List<Item> items = new ArrayList<>(p.getInventar());
+        if (items.isEmpty()) {
+            inventoryContent.addView(createText("Inventar ist leer", 15f, COLOR_WHITE, true, false));
+        } else {
+            for (Item item : items) {
+                addInventoryItemRow(item);
+            }
+        }
+    }
+
+    private void addArmorSlot(String slotName, Armor armor, String emptyText) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+
+        TextView slot = createText(slotName + ":", 14f, COLOR_WHITE, true, true);
+        LinearLayout.LayoutParams slotLp = new LinearLayout.LayoutParams(
+                dp(116), ViewGroup.LayoutParams.WRAP_CONTENT);
+        row.addView(slot, slotLp);
+        row.addView(iconView(armor == null ? null : armorIcon(armor), 28));
+        TextView value = createText(InventoryText.armorLabel(armor, emptyText),
+                14f, COLOR_WHITE, true, false);
+        LinearLayout.LayoutParams valueLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        valueLp.leftMargin = dp(6);
+        row.addView(value, valueLp);
+        inventoryContent.addView(row);
+    }
+
+    private void addPotionCount(LinearLayout row, Bitmap icon, String label, int count) {
+        row.addView(iconView(icon, 24));
+        TextView tv = createText(label + count, 14f, COLOR_WHITE, true, false);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.leftMargin = dp(2);
+        lp.rightMargin = dp(12);
+        row.addView(tv, lp);
+    }
+
+    private void addInventoryItemRow(final Item item) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, dp(2), 0, dp(2));
+
+        row.addView(iconView(itemIcon(item), 32));
+        TextView label = createText(InventoryText.rowLabel(item), 14f, COLOR_WHITE, true, false);
+        LinearLayout.LayoutParams labelLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        labelLp.leftMargin = dp(8);
+        labelLp.rightMargin = dp(4);
+        row.addView(label, labelLp);
+
+        Button use = createButton("Benutzen");
+        use.setTextSize(14f);
+        LinearLayout.LayoutParams useLp = new LinearLayout.LayoutParams(dp(96), dp(44));
+        useLp.rightMargin = dp(4);
+        use.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                Player current = controller.getPlayer();
+                if (current == null) {
+                    return;
+                }
+                String name = item.getName();
+                try {
+                    current.useItem(item);
+                    Toast.makeText(MainActivity.this, "Benutzt: " + name,
+                            Toast.LENGTH_SHORT).show();
+                } catch (Throwable t) {
+                    Toast.makeText(MainActivity.this, "Benutzen fehlgeschlagen: " + t.getMessage(),
+                            Toast.LENGTH_SHORT).show();
+                } finally {
+                    refreshInventory();
+                }
+            }
+        });
+        row.addView(use, useLp);
+
+        Button sell = createButton("Verkaufen");
+        sell.setTextSize(14f);
+        LinearLayout.LayoutParams sellLp = new LinearLayout.LayoutParams(dp(96), dp(44));
+        sell.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                Player current = controller.getPlayer();
+                if (current == null) {
+                    return;
+                }
+                String name = item.getName();
+                int before = current.getCoins();
+                try {
+                    current.sellItem(item);
+                    int gained = current.getCoins() - before;
+                    Toast.makeText(MainActivity.this,
+                            "Verkauft: " + name + " (+" + gained + " Münzen)",
+                            Toast.LENGTH_SHORT).show();
+                } catch (Throwable t) {
+                    Toast.makeText(MainActivity.this, "Verkaufen fehlgeschlagen: " + t.getMessage(),
+                            Toast.LENGTH_SHORT).show();
+                } finally {
+                    refreshInventory();
+                }
+            }
+        });
+        row.addView(sell, sellLp);
+
+        inventoryContent.addView(row);
+    }
+
+    private void showInventory() {
+        if (inventoryOpen || screen != Screen.GAME || pauseOpen || gameOverVisible) {
+            return;
+        }
+        inventoryOpen = true;
+        controller.pauseGame();
+        gameView.cancelTouches();
+        clearKeyboardDirection();
+        if (inventoryOverlay == null) {
+            inventoryOverlay = buildInventoryOverlay();
+        }
+        refreshInventory();
+        root.addView(inventoryOverlay, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    private void removeInventoryOverlay() {
+        if (inventoryOverlay != null && inventoryOverlay.getParent() != null) {
+            root.removeView(inventoryOverlay);
+        }
+        inventoryOpen = false;
+    }
+
+    private void closeInventoryAndResume() {
+        if (!inventoryOpen) {
+            return;
+        }
+        removeInventoryOverlay();
+        controller.resumeGame();
+        gameView.requestFocus();
+    }
+
+    private void closeInventoryIfOpen() {
+        if (inventoryOpen) {
+            removeInventoryOverlay();
+        }
+    }
+
     // ------------------------------------------------------------ screen flow
 
     private void showMenu() {
         screen = Screen.MENU;
+        closeInventoryIfOpen();
         removePauseOverlay();
         hideGameOver();
         closeHelp();
@@ -629,6 +995,7 @@ public class MainActivity extends Activity implements GameView.Listener {
 
     private void showGame() {
         screen = Screen.GAME;
+        closeInventoryIfOpen();
         menuScreen.setVisibility(View.GONE);
         storyScreen.setVisibility(View.GONE);
         gameContainer.setVisibility(View.VISIBLE);
@@ -637,7 +1004,7 @@ public class MainActivity extends Activity implements GameView.Listener {
     }
 
     private void showPause() {
-        if (pauseOpen || screen != Screen.GAME || gameOverVisible) {
+        if (pauseOpen || inventoryOpen || screen != Screen.GAME || gameOverVisible) {
             return;
         }
         pauseOpen = true;
@@ -676,6 +1043,7 @@ public class MainActivity extends Activity implements GameView.Listener {
         controller.pauseGame();
         gameView.cancelTouches();
         clearKeyboardDirection();
+        closeInventoryIfOpen();
         removePauseOverlay();
         if (gameOverOverlay == null) {
             gameOverOverlay = buildGameOverOverlay();
@@ -726,6 +1094,7 @@ public class MainActivity extends Activity implements GameView.Listener {
         controller.loadAsync(new GameController.IoCallback() {
             @Override
             public void onSuccess() {
+                closeInventoryIfOpen();
                 removePauseOverlay();
                 controller.resumeGame();
                 gameView.requestFocus();
@@ -744,6 +1113,7 @@ public class MainActivity extends Activity implements GameView.Listener {
             @Override
             public void onSuccess() {
                 hasStartedGame = true;
+                closeInventoryIfOpen();
                 showGame();
                 controller.resumeGame();
             }
@@ -777,6 +1147,7 @@ public class MainActivity extends Activity implements GameView.Listener {
         controller.loadAsync(new GameController.IoCallback() {
             @Override
             public void onSuccess() {
+                closeInventoryIfOpen();
                 controller.resumeGame();
                 Toast.makeText(MainActivity.this, "Spielstand geladen", Toast.LENGTH_SHORT).show();
             }
@@ -800,8 +1171,20 @@ public class MainActivity extends Activity implements GameView.Listener {
 
     @Override
     public void onMenuRequested() {
-        if (screen == Screen.GAME && !pauseOpen && !gameOverVisible) {
+        if (screen == Screen.GAME && !pauseOpen && !inventoryOpen && !gameOverVisible) {
             showPause();
+        }
+    }
+
+    @Override
+    public void onInventoryRequested() {
+        if (screen != Screen.GAME || gameOverVisible) {
+            return;
+        }
+        if (inventoryOpen) {
+            closeInventoryAndResume();
+        } else if (!pauseOpen) {
+            showInventory();
         }
     }
 
@@ -812,6 +1195,19 @@ public class MainActivity extends Activity implements GameView.Listener {
         if (screen == Screen.GAME && !gameOverVisible) {
             int keyCode = event.getKeyCode();
             int action = event.getAction();
+            if (inventoryOpen) {
+                if (action == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0
+                        && (keyCode == KeyEvent.KEYCODE_I || keyCode == KeyEvent.KEYCODE_ESCAPE)) {
+                    closeInventoryAndResume();
+                }
+                return true;
+            }
+            if (keyCode == KeyEvent.KEYCODE_I) {
+                if (action == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0 && !pauseOpen) {
+                    showInventory();
+                }
+                return true;
+            }
             if (keyCode == KeyEvent.KEYCODE_ESCAPE) {
                 if (action == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
                     if (helpOverlay != null) {
@@ -941,7 +1337,7 @@ public class MainActivity extends Activity implements GameView.Listener {
     @Override
     protected void onPause() {
         super.onPause();
-        if (screen == Screen.GAME && !pauseOpen && !gameOverVisible) {
+        if (screen == Screen.GAME && !pauseOpen && !inventoryOpen && !gameOverVisible) {
             controller.pauseGame();
             pausedByLifecycle = true;
             gameView.cancelTouches();
@@ -953,7 +1349,8 @@ public class MainActivity extends Activity implements GameView.Listener {
     protected void onResume() {
         super.onResume();
         hideSystemUi();
-        if (pausedByLifecycle && screen == Screen.GAME && !pauseOpen && !gameOverVisible) {
+        if (pausedByLifecycle && screen == Screen.GAME && !pauseOpen && !inventoryOpen
+                && !gameOverVisible) {
             controller.resumeGame();
             pausedByLifecycle = false;
         }
@@ -977,6 +1374,10 @@ public class MainActivity extends Activity implements GameView.Listener {
 
     @Override
     public void onBackPressed() {
+        if (inventoryOpen) {
+            closeInventoryAndResume();
+            return;
+        }
         if (helpOverlay != null) {
             closeHelp();
             return;

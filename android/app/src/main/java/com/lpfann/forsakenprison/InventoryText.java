@@ -1,0 +1,38 @@
+package com.lpfann.forsakenprison;
+
+import Spiel.model.Entities.Items.Armor.Armor;
+import Spiel.model.Entities.Items.Item;
+import Spiel.model.Entities.Items.Waffe;
+
+/**
+ * Reine Textformatierung für den Inventar-Bildschirm (ohne Android-Abhängigkeiten).
+ */
+public final class InventoryText {
+
+    private InventoryText() {
+    }
+
+    /** Zeilenbeschriftung wie im Desktop-ItemListRenderer: "Name +Stat". */
+    public static String rowLabel(Item item) {
+        return item.getName() + " +" + item.showStat();
+    }
+
+    public static String weaponName(Waffe weapon) {
+        return weapon == null ? "Keine Waffe" : weapon.getName();
+    }
+
+    public static String weaponDamage(Waffe weapon) {
+        return Integer.toString(weapon == null ? 0 : weapon.getDamage());
+    }
+
+    public static String armorLabel(Armor armor, String emptyText) {
+        if (armor == null) {
+            return emptyText;
+        }
+        return armor.getName() + " " + armor.showStat() + " Def";
+    }
+
+    public static String defenseLabel(int defence) {
+        return Integer.toString(defence);
+    }
+}

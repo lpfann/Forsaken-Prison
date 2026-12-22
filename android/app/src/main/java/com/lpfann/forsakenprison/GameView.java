@@ -44,6 +44,8 @@ public final class GameView extends View implements Observer {
         void onGameOver(int lvl, int coins);
 
         void onMenuRequested();
+
+        void onInventoryRequested();
     }
 
     private static final int FIELDSIZE = 40;
@@ -195,6 +197,11 @@ public final class GameView extends View implements Observer {
             case MENU:
                 if (listener != null) {
                     listener.onMenuRequested();
+                }
+                break;
+            case INVENTORY:
+                if (listener != null) {
+                    listener.onInventoryRequested();
                 }
                 break;
         }
@@ -813,7 +820,7 @@ public final class GameView extends View implements Observer {
         float top = safeTop + 8f * density;
         float rowH = iconSize + 4f * density;
 
-        float menuLeft = touch.getMenuLeft();
+        float menuLeft = touch.getTopRightLeft();
         float maxW = menuLeft - left - 12f * density;
         if (maxW < 80f * density) {
             maxW = w - left - 16f * density;
@@ -863,7 +870,7 @@ public final class GameView extends View implements Observer {
         }
         float left = safeLeft + 8f * density;
         float top = safeTop + 8f * density + 44f * density;
-        float menuLeft = touch.getMenuLeft();
+        float menuLeft = touch.getTopRightLeft();
         float maxW = menuLeft - left - 12f * density;
         if (maxW < 120f * density) {
             maxW = w * 0.55f;
@@ -898,7 +905,12 @@ public final class GameView extends View implements Observer {
                 "Aktion", touch.isButtonPressed(TouchControlsState.Action.ACTION));
         drawRoundButton(canvas, touch.getPotionCx(), touch.getPotionCy(), touch.getPotionRadius(),
                 "Trank", touch.isButtonPressed(TouchControlsState.Action.POTION));
-        drawMenuButton(canvas);
+        drawTopRightButton(canvas, touch.getInventoryLeft(), touch.getInventoryTop(),
+                touch.getInventoryRight(), touch.getInventoryBottom(), "Inventar",
+                TouchControlsState.Action.INVENTORY);
+        drawTopRightButton(canvas, touch.getMenuLeft(), touch.getMenuTop(),
+                touch.getMenuRight(), touch.getMenuBottom(), "Menü",
+                TouchControlsState.Action.MENU);
     }
 
     private void drawDpad(Canvas canvas) {
@@ -998,12 +1010,9 @@ public final class GameView extends View implements Observer {
         canvas.drawText(label, cx, baseline, controlTextPaint);
     }
 
-    private void drawMenuButton(Canvas canvas) {
-        float l = touch.getMenuLeft();
-        float t = touch.getMenuTop();
-        float r = touch.getMenuRight();
-        float b = touch.getMenuBottom();
-        boolean pressed = touch.isButtonPressed(TouchControlsState.Action.MENU);
+    private void drawTopRightButton(Canvas canvas, float l, float t, float r, float b,
+                                    String label, TouchControlsState.Action action) {
+        boolean pressed = touch.isButtonPressed(action);
         tempRect.set(l, t, r, b);
         controlFillPaint.setStyle(Paint.Style.FILL);
         controlFillPaint.setColor(pressed ? 0xCCB75916 : 0x99000000);
@@ -1012,7 +1021,6 @@ public final class GameView extends View implements Observer {
         controlStrokePaint.setColor(0xAAFFFFFF);
         canvas.drawRoundRect(tempRect, 6f * density, 6f * density, controlStrokePaint);
 
-        String label = "Menü";
         float textSize = (b - t) * 0.42f;
         controlTextPaint.setTextSize(textSize);
         float maxW = (r - l) * 0.8f;

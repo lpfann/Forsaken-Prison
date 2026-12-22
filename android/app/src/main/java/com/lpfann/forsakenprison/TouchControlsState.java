@@ -10,7 +10,7 @@ import java.util.Map;
 public final class TouchControlsState {
 
     public enum Action {
-        ATTACK, ACTION, POTION, MENU
+        ATTACK, ACTION, POTION, MENU, INVENTORY
     }
 
     public interface Listener {
@@ -35,6 +35,7 @@ public final class TouchControlsState {
     private float actionCx, actionCy, actionRadius;
     private float potionCx, potionCy, potionRadius;
     private float menuLeft, menuTop, menuRight, menuBottom;
+    private float inventoryLeft, inventoryTop, inventoryRight, inventoryBottom;
 
     private int dpadPointerId = -1;
     private int direction = DIR_NONE;
@@ -73,12 +74,16 @@ public final class TouchControlsState {
         potionCx = attackCx - attackRadius - potionRadius - 8f * dp;
         potionCy = attackCy;
 
-        float menuW = Math.min(86f * dp, availableW * 0.25f);
+        float menuW = Math.min(86f * dp, availableW * 0.22f);
         float menuH = 48f * dp;
         menuRight = width - safeRight - margin;
         menuTop = safeTop + margin;
         menuLeft = menuRight - menuW;
         menuBottom = menuTop + menuH;
+        inventoryRight = menuLeft - 8f * dp;
+        inventoryLeft = inventoryRight - menuW;
+        inventoryTop = menuTop;
+        inventoryBottom = menuBottom;
     }
 
     public float getDpadCx() { return dpadCx; }
@@ -97,6 +102,13 @@ public final class TouchControlsState {
     public float getMenuTop() { return menuTop; }
     public float getMenuRight() { return menuRight; }
     public float getMenuBottom() { return menuBottom; }
+    public float getInventoryLeft() { return inventoryLeft; }
+    public float getInventoryTop() { return inventoryTop; }
+    public float getInventoryRight() { return inventoryRight; }
+    public float getInventoryBottom() { return inventoryBottom; }
+
+    /** Linke Kante der oberen rechten Buttongruppe (Inventar + Menü). */
+    public float getTopRightLeft() { return inventoryLeft; }
 
     public int getDirection() {
         return direction;
@@ -209,6 +221,9 @@ public final class TouchControlsState {
     }
 
     public Action hitTestButton(float x, float y) {
+        if (x >= inventoryLeft && x <= inventoryRight && y >= inventoryTop && y <= inventoryBottom) {
+            return Action.INVENTORY;
+        }
         if (x >= menuLeft && x <= menuRight && y >= menuTop && y <= menuBottom) {
             return Action.MENU;
         }

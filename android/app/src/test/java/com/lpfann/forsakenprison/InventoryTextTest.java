@@ -1,0 +1,35 @@
+package com.lpfann.forsakenprison;
+
+import org.junit.Test;
+
+import Spiel.model.Entities.Items.Armor.BodyArmor;
+import Spiel.model.Entities.Items.Schwert;
+
+import static org.junit.Assert.assertEquals;
+
+public class InventoryTextTest {
+
+    @Test
+    public void rowLabelMatchesDesktopRendererFormat() {
+        assertEquals("Dolch +1", InventoryText.rowLabel(new Schwert.Dolch()));
+        assertEquals("Leichtes Hemd +1", InventoryText.rowLabel(new BodyArmor.LHemd()));
+        assertEquals("Lederrüstung +4", InventoryText.rowLabel(new BodyArmor.Lederruestung()));
+    }
+
+    @Test
+    public void weaponFormattingHandlesEquippedAndEmpty() {
+        assertEquals("Keine Waffe", InventoryText.weaponName(null));
+        assertEquals("0", InventoryText.weaponDamage(null));
+        Schwert.Dolch dolch = new Schwert.Dolch();
+        assertEquals("Dolch", InventoryText.weaponName(dolch));
+        assertEquals("1", InventoryText.weaponDamage(dolch));
+    }
+
+    @Test
+    public void armorFormattingHandlesEquippedAndEmpty() {
+        assertEquals("Kein Helm", InventoryText.armorLabel(null, "Kein Helm"));
+        assertEquals("Lederrüstung 4 Def",
+                InventoryText.armorLabel(new BodyArmor.Lederruestung(), "Keine Rüstung"));
+        assertEquals("12", InventoryText.defenseLabel(12));
+    }
+}

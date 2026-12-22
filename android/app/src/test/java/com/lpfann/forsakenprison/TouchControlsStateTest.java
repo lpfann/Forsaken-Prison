@@ -162,6 +162,29 @@ public class TouchControlsStateTest {
     }
 
     @Test
+    public void inventoryButtonSitsLeftOfMenuWithoutOverlap() {
+        assertEquals(state.getInventoryLeft(), state.getTopRightLeft(), 0.001f);
+        assertEquals(state.getMenuLeft() - 8f * 2f, state.getInventoryRight(), 0.001f);
+        assertTrue(state.getInventoryLeft() < state.getInventoryRight());
+        assertTrue(state.getInventoryRight() < state.getMenuLeft());
+        assertEquals(state.getMenuTop(), state.getInventoryTop(), 0.001f);
+        assertEquals(state.getMenuBottom(), state.getInventoryBottom(), 0.001f);
+
+        float invCx = (state.getInventoryLeft() + state.getInventoryRight()) / 2f;
+        float invCy = (state.getInventoryTop() + state.getInventoryBottom()) / 2f;
+        assertEquals(TouchControlsState.Action.INVENTORY, state.hitTestButton(invCx, invCy));
+        assertNull(state.hitTestButton((state.getInventoryRight() + state.getMenuLeft()) / 2f, invCy));
+
+        state.onPointerDown(20, invCx, invCy);
+        assertEquals(1, downActions.size());
+        assertEquals(TouchControlsState.Action.INVENTORY, downActions.get(0));
+        assertTrue(state.isButtonPressed(TouchControlsState.Action.INVENTORY));
+        state.onPointerUp(20, invCx, invCy);
+        assertFalse(state.isButtonPressed(TouchControlsState.Action.INVENTORY));
+        assertEquals(TouchControlsState.Action.INVENTORY, upActions.get(0));
+    }
+
+    @Test
     public void cancelClearsEverythingAndNotifiesButtonUp() {
         state.onPointerDown(1, state.getDpadCx(), state.getDpadCy() - state.getDpadRadius() * 0.6f);
         state.onPointerDown(2, state.getAttackCx(), state.getAttackCy());

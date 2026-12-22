@@ -164,6 +164,10 @@ public final class GameController {
         }
     }
 
+    public synchronized Player getPlayer() {
+        return model.getPlayer();
+    }
+
     public boolean hasSave() {
         return saveFile.exists() && saveFile.length() > 0;
     }
