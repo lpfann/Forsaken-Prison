@@ -104,6 +104,7 @@ public class MainActivity extends Activity implements GameView.Listener {
     private TextView gameOverScore;
 
     private GameController controller;
+    private SoundPlayer soundPlayer;
 
     private Screen screen = Screen.MENU;
     private boolean hasStartedGame = false;
@@ -134,7 +135,9 @@ public class MainActivity extends Activity implements GameView.Listener {
         controller = new GameController(new File(getFilesDir(), "save.ser"));
         gameView = new GameView(this, controller);
         gameView.setListener(this);
+        soundPlayer = new SoundPlayer(this);
         controller.setObserver(gameView);
+        controller.addObserver(soundPlayer);
 
         gameContainer = new FrameLayout(this);
         gameContainer.addView(gameView, new FrameLayout.LayoutParams(
@@ -1337,6 +1340,9 @@ public class MainActivity extends Activity implements GameView.Listener {
     @Override
     protected void onPause() {
         super.onPause();
+        if (soundPlayer != null) {
+            soundPlayer.autoPause();
+        }
         if (screen == Screen.GAME && !pauseOpen && !inventoryOpen && !gameOverVisible) {
             controller.pauseGame();
             pausedByLifecycle = true;
@@ -1348,6 +1354,9 @@ public class MainActivity extends Activity implements GameView.Listener {
     @Override
     protected void onResume() {
         super.onResume();
+        if (soundPlayer != null) {
+            soundPlayer.autoResume();
+        }
         hideSystemUi();
         if (pausedByLifecycle && screen == Screen.GAME && !pauseOpen && !inventoryOpen
                 && !gameOverVisible) {
@@ -1366,6 +1375,9 @@ public class MainActivity extends Activity implements GameView.Listener {
 
     @Override
     protected void onDestroy() {
+        if (soundPlayer != null) {
+            soundPlayer.release();
+        }
         if (controller != null) {
             controller.shutdown();
         }
