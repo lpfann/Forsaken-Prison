@@ -31,15 +31,16 @@ public final class GameController {
 
     private final File saveFile;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final ArrayList<Observer> observers = new ArrayList<>();
 
     private MainModel model;
-    private Observer observer;
     private Thread thread;
     private volatile boolean running = true;
 
     public GameController(File saveFile) {
         this.saveFile = saveFile;
         this.model = new MainModel();
+        ModelLifecycle.prepareForDisplay(this.model);
         this.thread = new Thread(new Runnable() {
             @Override
             public void run() {
@@ -50,9 +51,25 @@ public final class GameController {
     }
 
     public synchronized void setObserver(Observer observer) {
-        this.observer = observer;
-        if (observer != null && !model.getObserver().contains(observer)) {
+        addObserver(observer);
+    }
+
+    public synchronized void addObserver(Observer observer) {
+        if (observer == null) {
+            return;
+        }
+        if (!observers.contains(observer)) {
+            observers.add(observer);
+        }
+        if (model != null && !model.getObserver().contains(observer)) {
             model.addObserver(observer);
+        }
+    }
+
+    private void attachObservers(MainModel target) {
+        target.setObserver(new ArrayList<Observer>());
+        for (Observer o : observers) {
+            target.getObserver().add(o);
         }
     }
 
@@ -106,12 +123,9 @@ public final class GameController {
     public synchronized void restartGame() {
         model.setWait(true);
         MainModel fresh = new MainModel();
-        MainModel.dungeonrepaint = true;
-        MainModel.fogofwarrepaint = true;
-        fresh.setObserver(new ArrayList<Observer>());
-        if (observer != null) {
-            fresh.addObserver(observer);
-        }
+        fresh.setWait(true);
+        attachObservers(fresh);
+        ModelLifecycle.prepareForDisplay(fresh);
         model = fresh;
         fresh.notifyAllObservers();
         fresh.setWait(false);
@@ -209,13 +223,9 @@ public final class GameController {
                         loaded = (MainModel) o;
                     }
                     synchronized (GameController.this) {
-                        MainModel.dungeonrepaint = true;
-                        MainModel.fogofwarrepaint = true;
                         loaded.setWait(true);
-                        loaded.setObserver(new ArrayList<Observer>());
-                        if (observer != null) {
-                            loaded.addObserver(observer);
-                        }
+                        attachObservers(loaded);
+                        ModelLifecycle.prepareForDisplay(loaded);
                         model = loaded;
                         loaded.notifyAllObservers();
                     }
