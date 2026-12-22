@@ -144,26 +144,23 @@ public class MainActivity extends Activity implements GameView.Listener {
             public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
                 int l = 0, t = 0, r = 0, b = 0;
                 if (Build.VERSION.SDK_INT >= 30) {
+                    // Systemleisten sind im immersiven Modus ausgeblendet; nur
+                    // Display-Cutout und Pflicht-Gestenbereiche einschränken.
                     Insets i = insets.getInsets(
-                            WindowInsets.Type.systemBars()
-                                    | WindowInsets.Type.displayCutout()
+                            WindowInsets.Type.displayCutout()
                                     | WindowInsets.Type.mandatorySystemGestures());
                     l = i.left;
                     t = i.top;
                     r = i.right;
                     b = i.bottom;
                 } else {
-                    l = insets.getSystemWindowInsetLeft();
-                    t = insets.getSystemWindowInsetTop();
-                    r = insets.getSystemWindowInsetRight();
-                    b = insets.getSystemWindowInsetBottom();
                     if (Build.VERSION.SDK_INT >= 28) {
                         DisplayCutout dc = insets.getDisplayCutout();
                         if (dc != null) {
-                            l = Math.max(l, dc.getSafeInsetLeft());
-                            t = Math.max(t, dc.getSafeInsetTop());
-                            r = Math.max(r, dc.getSafeInsetRight());
-                            b = Math.max(b, dc.getSafeInsetBottom());
+                            l = dc.getSafeInsetLeft();
+                            t = dc.getSafeInsetTop();
+                            r = dc.getSafeInsetRight();
+                            b = dc.getSafeInsetBottom();
                         }
                     }
                     if (Build.VERSION.SDK_INT >= 29) {
@@ -271,7 +268,7 @@ public class MainActivity extends Activity implements GameView.Listener {
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setGravity(Gravity.CENTER_HORIZONTAL | Gravity.CENTER_VERTICAL);
-        col.setPadding(dp(16), dp(12), dp(16), dp(12));
+        col.setPadding(dp(12), dp(4), dp(12), dp(4));
 
         Bitmap logo = loadAssetBitmap("resources/logo.png");
         if (logo != null) {
@@ -279,12 +276,12 @@ public class MainActivity extends Activity implements GameView.Listener {
             iv.setImageBitmap(logo);
             iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
             iv.setAdjustViewBounds(true);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(300), dp(80));
-            lp.setMargins(0, 0, 0, dp(10));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(260), dp(46));
+            lp.setMargins(0, 0, 0, dp(4));
             col.addView(iv, lp);
         }
 
-        Button newGame = addButton(col, "Neues Spiel", 280, 48, 4);
+        Button newGame = addButton(col, "Neues Spiel", 280, 44, 2);
         newGame.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -292,7 +289,7 @@ public class MainActivity extends Activity implements GameView.Listener {
             }
         });
 
-        menuLoadButton = addButton(col, "Laden", 280, 48, 4);
+        menuLoadButton = addButton(col, "Laden", 280, 44, 2);
         menuLoadButton.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -300,7 +297,7 @@ public class MainActivity extends Activity implements GameView.Listener {
             }
         });
 
-        Button help = addButton(col, "Hilfe", 280, 48, 4);
+        Button help = addButton(col, "Hilfe", 280, 44, 2);
         help.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -308,7 +305,7 @@ public class MainActivity extends Activity implements GameView.Listener {
             }
         });
 
-        Button credits = addButton(col, "Credits", 280, 48, 4);
+        Button credits = addButton(col, "Credits", 280, 44, 2);
         credits.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -316,7 +313,7 @@ public class MainActivity extends Activity implements GameView.Listener {
             }
         });
 
-        Button exit = addButton(col, "Beenden", 280, 48, 4);
+        Button exit = addButton(col, "Beenden", 280, 44, 2);
         exit.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -369,17 +366,17 @@ public class MainActivity extends Activity implements GameView.Listener {
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setGravity(Gravity.CENTER);
-        col.setPadding(dp(16), dp(10), dp(16), dp(10));
+        col.setPadding(dp(12), dp(6), dp(12), dp(6));
 
-        Button resume = addButton(col, "Weiterspielen", 280, 48, 3);
+        LinearLayout row1 = addGridRow(col);
+        Button resume = addGridButton(row1, "Weiterspielen");
         resume.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 hidePauseAndResume();
             }
         });
-
-        Button save = addButton(col, "Speichern", 280, 48, 3);
+        Button save = addGridButton(row1, "Speichern");
         save.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -387,15 +384,15 @@ public class MainActivity extends Activity implements GameView.Listener {
             }
         });
 
-        pauseLoadButton = addButton(col, "Laden", 280, 48, 3);
+        LinearLayout row2 = addGridRow(col);
+        pauseLoadButton = addGridButton(row2, "Laden");
         pauseLoadButton.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 loadFromPause();
             }
         });
-
-        Button help = addButton(col, "Hilfe", 280, 48, 3);
+        Button help = addGridButton(row2, "Hilfe");
         help.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -403,15 +400,15 @@ public class MainActivity extends Activity implements GameView.Listener {
             }
         });
 
-        Button credits = addButton(col, "Credits", 280, 48, 3);
+        LinearLayout row3 = addGridRow(col);
+        Button credits = addGridButton(row3, "Credits");
         credits.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 showCredits();
             }
         });
-
-        Button mainMenu = addButton(col, "Zum Hauptmenü", 280, 48, 3);
+        Button mainMenu = addGridButton(row3, "Zum Hauptmenü");
         mainMenu.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -419,7 +416,8 @@ public class MainActivity extends Activity implements GameView.Listener {
             }
         });
 
-        Button exit = addButton(col, "Beenden", 280, 48, 3);
+        LinearLayout row4 = addGridRow(col);
+        Button exit = addGridButton(row4, "Beenden");
         exit.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -432,6 +430,23 @@ public class MainActivity extends Activity implements GameView.Listener {
         overlay.addView(scroll, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         return overlay;
+    }
+
+    private LinearLayout addGridRow(LinearLayout parent) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER);
+        parent.addView(row, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        return row;
+    }
+
+    private Button addGridButton(LinearLayout row, String text) {
+        Button b = createButton(text);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(200), dp(44));
+        lp.setMargins(dp(3), dp(2), dp(3), dp(2));
+        row.addView(b, lp);
+        return b;
     }
 
     private View buildGameOverOverlay() {
@@ -500,6 +515,14 @@ public class MainActivity extends Activity implements GameView.Listener {
         col.setOrientation(LinearLayout.VERTICAL);
         col.setBackgroundColor(backgroundColor);
         col.setPadding(dp(14), dp(10), dp(14), dp(10));
+        // Overlay-Root verschluckt alle Taps (kein Durchfallen auf darunterliegende Buttons).
+        col.setClickable(true);
+        col.setFocusable(true);
+        col.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+            }
+        });
 
         ScrollView scroll = new ScrollView(this);
         TextView tv = createText(text, textSizeSp, COLOR_WHITE, true, false);
