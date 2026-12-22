@@ -726,7 +726,7 @@ public class MainActivity extends Activity implements GameView.Listener {
 
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setBackgroundColor(0xF2272727);
+        panel.setBackgroundColor(0xCC272727);
         panel.setPadding(dp(12), dp(8), dp(12), dp(8));
         panel.setClickable(true);
 
@@ -763,8 +763,10 @@ public class MainActivity extends Activity implements GameView.Listener {
         closeLp.topMargin = dp(4);
         panel.addView(close, closeLp);
 
-        overlay.addView(panel, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        FrameLayout.LayoutParams panelLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+        panelLp.setMargins(dp(12), dp(12), dp(12), dp(12));
+        overlay.addView(panel, panelLp);
         return overlay;
     }
 
@@ -1200,7 +1202,8 @@ public class MainActivity extends Activity implements GameView.Listener {
             int action = event.getAction();
             if (inventoryOpen) {
                 if (action == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0
-                        && (keyCode == KeyEvent.KEYCODE_I || keyCode == KeyEvent.KEYCODE_ESCAPE)) {
+                        && (keyCode == KeyEvent.KEYCODE_I || keyCode == KeyEvent.KEYCODE_ESCAPE
+                        || keyCode == KeyEvent.KEYCODE_BACK)) {
                     closeInventoryAndResume();
                 }
                 return true;
