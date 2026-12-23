@@ -1,8 +1,8 @@
 This is a Netbeans Project.
 Open it in Netbeans or import it in your IDE.
 Android-Port (nativ, Java, keine Drittanbieter-Abhängigkeiten):
-Siehe android/README.md. Build mit JDK 21 und Android SDK (Platform 35,
-Build-Tools 35.0.0):
+Siehe android/README.md. Build mit JDK 21 und Android SDK (Platform 37,
+Build-Tools 36.0.0):
   cd android
   ./gradlew assembleDebug
 APK: android/app/build/outputs/apk/debug/app-debug.apk

@@ -12,7 +12,7 @@ die Ressourcen unter `../src/resources` werden als Assets unter
 Voraussetzungen:
 
 - JDK 21 (`JAVA_HOME` gesetzt)
-- Android SDK mit Platform 35 und Build-Tools 35.0.0 (`ANDROID_HOME` gesetzt)
+- Android SDK mit Platform 37 und Build-Tools 36.0.0 (`ANDROID_HOME` gesetzt)
 - Gradle über den mitgelieferten Wrapper (`./gradlew`)
 
 ```bash
