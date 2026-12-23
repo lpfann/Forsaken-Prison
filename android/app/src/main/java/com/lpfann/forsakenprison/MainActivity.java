@@ -301,6 +301,19 @@ public class MainActivity extends Activity implements GameView.Listener {
         return b;
     }
 
+    private String appVersionLabel() {
+        try {
+            String versionName = getPackageManager()
+                    .getPackageInfo(getPackageName(), 0).versionName;
+            if (versionName != null && !versionName.isEmpty()) {
+                return "Version " + versionName;
+            }
+        } catch (Exception ignored) {
+            // Fall through to safe fallback.
+        }
+        return "Version ?";
+    }
+
     private TextView createText(String text, float sizeSp, int color, boolean serif, boolean bold) {
         TextView tv = new TextView(this);
         tv.setText(text);
@@ -385,6 +398,13 @@ public class MainActivity extends Activity implements GameView.Listener {
                 finish();
             }
         });
+
+        TextView version = createText(appVersionLabel(), 11f, 0xFF888888, true, false);
+        version.setGravity(Gravity.CENTER_HORIZONTAL);
+        LinearLayout.LayoutParams versionLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        versionLp.setMargins(0, dp(8), 0, 0);
+        col.addView(version, versionLp);
 
         scroll.addView(col, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
