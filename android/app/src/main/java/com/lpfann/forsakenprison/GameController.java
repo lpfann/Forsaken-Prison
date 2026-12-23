@@ -1,5 +1,6 @@
 package com.lpfann.forsakenprison;
 
+import android.content.Context;
 import android.os.Handler;
 import android.os.Looper;
 
@@ -32,6 +33,7 @@ public final class GameController {
     }
 
     private final File saveFile;
+    private final Context appContext;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final ArrayList<Observer> observers = new ArrayList<>();
 
@@ -39,14 +41,31 @@ public final class GameController {
     private Thread thread;
     private volatile boolean running = true;
     private volatile int targetFps = TargetFps.HZ_60;
+    private volatile boolean adpfActive;
 
     public GameController(File saveFile) {
-        this(saveFile, TargetFps.HZ_60);
+        this(saveFile, TargetFps.HZ_60, null);
     }
 
     public GameController(File saveFile, int targetFps) {
+        this(saveFile, targetFps, null);
+    }
+
+    /** Optionaler Kontext aktiviert ADPF-Performance-Hinweise im Loop-Thread. */
+    public GameController(File saveFile, int targetFps, Context context) {
         this.saveFile = saveFile;
         this.targetFps = TargetFps.clamp(targetFps);
+        Context app = null;
+        if (context != null) {
+            try {
+                app = context.getApplicationContext();
+            } catch (Throwable ignored) {
+            }
+            if (app == null) {
+                app = context;
+            }
+        }
+        this.appContext = app;
         this.model = new MainModel();
         ModelLifecycle.prepareForDisplay(this.model);
         this.thread = new Thread(new Runnable() {
@@ -60,6 +79,11 @@ public final class GameController {
 
     public int getTargetFps() {
         return targetFps;
+    }
+
+    /** True, solange die ADPF-Hint-Session des Loop-Threads aktiv ist. */
+    public boolean isAdpfActive() {
+        return adpfActive;
     }
 
     /** Setzt die Loop-Zielrate live (geklemmt auf [30, 120] Hz). */
@@ -91,48 +115,78 @@ public final class GameController {
     }
 
     private void runLoop() {
-        long deadlineNanos = LoopTiming.RESET_DEADLINE;
-        while (running) {
-            long frameNanos;
-            synchronized (this) {
-                boolean waited = false;
-                while (running && model.isWait()) {
-                    waited = true;
+        FrameHintSession hint = null;
+        int hintTargetFps = targetFps;
+        if (appContext != null) {
+            try {
+                hint = new FrameHintSession(appContext, hintTargetFps);
+                adpfActive = hint.isActive();
+            } catch (Throwable t) {
+                hint = null;
+                adpfActive = false;
+            }
+        }
+        try {
+            long deadlineNanos = LoopTiming.RESET_DEADLINE;
+            while (running) {
+                long frameNanos;
+                long logicStartNs = 0L;
+                long logicEndNs = 0L;
+                synchronized (this) {
+                    boolean waited = false;
+                    while (running && model.isWait()) {
+                        waited = true;
+                        try {
+                            wait();
+                        } catch (InterruptedException e) {
+                            if (!running) {
+                                return;
+                            }
+                        }
+                    }
+                    if (!running) {
+                        return;
+                    }
+                    MainModel m = model;
+                    if (waited) {
+                        deadlineNanos = LoopTiming.RESET_DEADLINE;
+                        m.setLast(System.nanoTime());
+                    }
+                    logicStartNs = System.nanoTime();
+                    m.computeDelta();
+                    m.doSpiellogik();
+                    m.moveNPCs();
+                    logicEndNs = System.nanoTime();
+                    frameNanos = LoopTiming.frameNanos(targetFps);
+                }
+                if (hint != null && hint.isActive()) {
+                    int tf = targetFps;
+                    if (tf != hintTargetFps) {
+                        hintTargetFps = tf;
+                        hint.updateTargetFps(tf);
+                    }
+                    hint.reportWorkNanos(logicEndNs - logicStartNs);
+                }
+                long now = System.nanoTime();
+                deadlineNanos = LoopTiming.nextDeadline(deadlineNanos, now, frameNanos);
+                long sleepNs = LoopTiming.sleepNanos(now, deadlineNanos);
+                if (sleepNs > 0) {
                     try {
-                        wait();
+                        Thread.sleep(sleepNs / 1_000_000L, (int) (sleepNs % 1_000_000L));
                     } catch (InterruptedException e) {
                         if (!running) {
                             return;
                         }
                     }
+                } else {
+                    Thread.yield();
                 }
-                if (!running) {
-                    return;
-                }
-                MainModel m = model;
-                if (waited) {
-                    deadlineNanos = LoopTiming.RESET_DEADLINE;
-                    m.setLast(System.nanoTime());
-                }
-                m.computeDelta();
-                m.doSpiellogik();
-                m.moveNPCs();
-                frameNanos = LoopTiming.frameNanos(targetFps);
             }
-            long now = System.nanoTime();
-            deadlineNanos = LoopTiming.nextDeadline(deadlineNanos, now, frameNanos);
-            long sleepNs = LoopTiming.sleepNanos(now, deadlineNanos);
-            if (sleepNs > 0) {
-                try {
-                    Thread.sleep(sleepNs / 1_000_000L, (int) (sleepNs % 1_000_000L));
-                } catch (InterruptedException e) {
-                    if (!running) {
-                        return;
-                    }
-                }
-            } else {
-                Thread.yield();
+        } finally {
+            if (hint != null) {
+                hint.close();
             }
+            adpfActive = false;
         }
     }
 

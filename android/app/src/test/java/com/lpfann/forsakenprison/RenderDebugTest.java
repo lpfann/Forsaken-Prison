@@ -143,14 +143,16 @@ public class RenderDebugTest {
         String joined = String.join("\n", lines);
         assertTrue(joined.contains("Gerät: TestCorp Pixel 9 | Android 15 (API 35)"));
         assertTrue(joined.contains("ABIs: arm64-v8a | HW: hw/board"));
-        assertTrue(joined.contains("Display: 2400x1080 @ 60.0Hz / 420dpi | Ziel 120 Hz"));
-        assertTrue(joined.contains("Render: Shader An | GLES 3.0 | Grid An | Licht Aus"));
+        assertTrue(joined.contains("Display: 2400x1080 60Hz 420dpi"));
+        assertTrue(joined.contains("Spiel: Standard | Ziel 120 Hz"));
+        assertTrue(joined.contains("Render: Shader An | ES 3.0"));
+        assertTrue(joined.contains("Grid An | Licht Aus | ADPF An"));
         assertTrue(joined.contains("Welt: 964x400 -> 2400x1080 (2.49x Nearest)"));
         assertTrue(joined.contains("GPU: SwiftShader | Google SwiftShader"));
         assertTrue(joined.contains("GL: OpenGL ES 3.0 | GLSL OpenGL ES GLSL ES 3.00 | MaxTex 4096 | Kontext 3.0"));
         assertTrue(joined.contains("FPS: UI 60.0 | GL 60.0"));
         assertTrue(joined.contains("CPU ms: UI 8.0 | Welt 5.0 | HUD 1.0"));
-        assertTrue(joined.contains("GL-CPU ms: 4.0 | Upload 1.0 | Post 2.0 | Upscale 0.5"));
+        assertTrue(joined.contains("GL ms: 4.0 | Up 1.0 | Post 2.0 | Scale 0.5"));
         assertFalse(joined.contains("Shader-Fehler"));
     }
 
@@ -170,7 +172,8 @@ public class RenderDebugTest {
         assertTrue(joined.contains("Shader-Fehler: program link failed"));
         assertTrue(joined.contains("FPS: UI 60.0 | GL -"));
         assertTrue(joined.contains("GPU: n/a (eglInitialize fehlgeschlagen)"));
-        assertTrue(joined.contains("GL-CPU ms: - | Upload - | Post - | Upscale -"));
+        assertTrue(joined.contains("GL ms: - | Up - | Post - | Scale -"));
+        assertTrue(joined.contains("Grid An | Licht Aus | ADPF An"));
 
         d.gpuState = RenderDebugData.GPU_UNKNOWN;
         joined = String.join("\n", RenderDebugFormatter.format(d, 200));
@@ -200,21 +203,59 @@ public class RenderDebugTest {
         d.glActive = true;
 
         List<String> lines = RenderDebugFormatter.format(d, overlayLimit);
-        assertEquals("Display: 2400x1080 @ 60.0Hz / 420dpi | Ziel 60 Hz", lines.get(2));
-        assertEquals("Render: Shader An | GLES 3.0 | Grid An | Licht An (GPU)", lines.get(3));
+        assertEquals("Display: 2400x1080 60Hz 420dpi", lines.get(2));
+        assertEquals("Spiel: Standard | Ziel 60 Hz", lines.get(3));
+        assertEquals("Render: Shader An | ES 3.0", lines.get(4));
+        assertEquals("Grid An | Licht An GPU | ADPF An", lines.get(5));
         assertFalse(lines.get(2).contains("..."));
         assertFalse(lines.get(3).contains("..."));
+        assertFalse(lines.get(4).contains("..."));
+        assertFalse(lines.get(5).contains("..."));
 
         // Shader off: lighting preference stays on, but no GPU indicator.
         d.glActive = false;
         lines = RenderDebugFormatter.format(d, overlayLimit);
-        assertEquals("Render: Shader An | GLES 3.0 | Grid An | Licht An", lines.get(3));
+        assertEquals("Grid An | Licht An | ADPF An", lines.get(5));
         d.glActive = true;
 
         // Lighting off: no GPU indicator even with active GPU path.
         d.lighting = false;
         lines = RenderDebugFormatter.format(d, overlayLimit);
-        assertEquals("Render: Shader An | GLES 3.0 | Grid An | Licht Aus", lines.get(3));
+        assertEquals("Grid An | Licht Aus | ADPF An", lines.get(5));
+    }
+
+    @Test
+    public void formatterFitsNarrowPhoneOverlayWithoutLosingKeyFields() {
+        RenderDebugData d = sampleData();
+        d.deviceName = "Pixel 9";
+        d.displayW = 3168;
+        d.displayH = 1440;
+        d.refreshHz = 120f;
+        d.densityDpi = 560;
+        d.targetFps = 120;
+        d.gameModeLabel = "Performance";
+        d.lighting = true;
+        d.glActive = true;
+        d.adpfActive = true;
+
+        int limit = 45;
+        List<String> lines = RenderDebugFormatter.format(d, limit);
+        for (String line : lines) {
+            assertTrue("line too long (" + line.length() + "): " + line,
+                    line.length() <= limit);
+        }
+        String joined = String.join("\n", lines);
+        assertTrue(joined.contains("Display: 3168x1440 120Hz 560dpi"));
+        assertTrue(joined.contains("Spiel: Performance | Ziel 120 Hz"));
+        assertTrue(joined.contains("Render: Shader An | ES 3.0"));
+        assertTrue(joined.contains("Grid An | Licht An GPU | ADPF An"));
+        assertTrue(joined.contains("GL ms: 4.0 | Up 1.0 | Post 2.0 | Scale 0.5"));
+        assertFalse(joined.contains("..."));
+
+        d.gameModeLabel = "Benutzerdefiniert";
+        joined = String.join("\n", RenderDebugFormatter.format(d, limit));
+        assertTrue(joined.contains("Spiel: Benutzerdefiniert | Ziel 120 Hz"));
+        assertFalse(joined.contains("..."));
     }
 
     @Test
@@ -342,6 +383,8 @@ public class RenderDebugTest {
         d.refreshHz = 60f;
         d.targetFps = 120;
         d.densityDpi = 420;
+        d.gameModeLabel = "Standard";
+        d.adpfActive = true;
         d.shaderStatus = "An";
         d.glesVersion = "3.0";
         d.pixelGrid = true;

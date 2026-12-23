@@ -7,8 +7,35 @@ die Ressourcen unter `../src/resources` werden als Assets unter
 `resources/...` verpackt. Es gibt keine AndroidX- oder Drittanbieter-Abhängigkeiten
 (nur JUnit für Unit-Tests).
 
-## Version 1.8.0 – Funktionen im Überblick
+## Version 1.9.0 – Funktionen im Überblick
 
+- **Als Spiel klassifiziert + Game Mode/Game State/ADPF (Android 12+)**:
+  Das Manifest setzt `android:isGame="true"`, `android:appCategory="game"`,
+  `android:hardwareAccelerated="true"`, die Launcher-Kategorie
+  `android.intent.category.GAME`, optionale `uses-feature`-Einträge
+  (GLES 3.0, Gamepad, Touchscreen – alle `required="false"`) und verweist per
+  Meta-Data `android.game_mode_config` auf `res/xml/game_mode_config.xml`
+  (`supportsBatteryGameMode` + `supportsPerformanceGameMode`). Zur Laufzeit
+  liest `GameModePolicy` (Android-frei, getestet) den `GameManager`-Modus
+  (API 31+, alle Aufrufe gekapselt/abgesichert) und bildet ihn auf die
+  Ziel-Bildrate ab: **Performance** → Display-Maximum (bis 120 Hz),
+  **Akku** → 60 Hz (sofern das Display 60 Hz kann, sonst Display-Ziel),
+  **Standard/Benutzerdefiniert/Nicht unterstützt** → Display-Ziel. Der Modus
+  wird beim Start, in `onResume` und ~1×/s abgefragt, damit Umschalten im
+  System/OnePlus-Overlay live wirkt. Der Game State wird als
+  `MODE_GAMEPLAY_UNINTERRUPTIBLE` (spielend), `MODE_GAMEPLAY_INTERRUPTIBLE`
+  (Pause/Inventar/Game Over) oder `MODE_CONTENT` (Menü/Story/Hilfe/Credits)
+  samt `isLoading` während Speichern/Laden gemeldet. ADPF-Performance-Hinweise
+  (`FrameHintSession`, `PerformanceHintManager`, API 31+) laufen im
+  Game-Loop-Thread (Logic-Zeit) und im GL-Thread (Render-Zeit) und melden
+  Ziel-/Arbeitsdauer; auf älteren APIs oder bei Fehlern bleiben sie No-ops.
+- **Explizite Hochwiederholraten-Anforderung**: `MainActivity` setzt
+  `WindowManager.LayoutParams.preferredRefreshRate` und (bei passendem Modus
+  innerhalb 1 Hz, aktuelle/maximale Auflösung) `preferredDisplayModeId` über
+  `applyFrameRateRequest`; `ShaderRenderView` ruft nach Surface-Aufbau und bei
+  Zielratenwechsel `Surface.setFrameRate(target, FIXED_SOURCE)` (API 30+) auf.
+  Zusammen mit der Game-Mode-Zielrate fordert die App 120/90 Hz aktiv an,
+  statt bei 60 Hz zu bleiben; 60-Hz-Geräte bleiben unverändert.
 - **Automatischer 120/90/60-Hz-Loop**: ermittelt beim Start und bei
   `onResume` die maximale Display-Wiederholrate (`DisplayManager`,
   `getSupportedModes()`; Fallback aktuelle `getRefreshRate()`, sonst 60 Hz)
@@ -16,19 +43,18 @@ die Ressourcen unter `../src/resources` werden als Assets unter
   (Zielrate auf 30–120 Hz geklemmt, Live-Wechsel per `volatile`). Die
   Simulation bleibt delta-zeitbasiert (`MainModel.getDelta()` in ms); Pause/
   Resume setzt Deadline und `setLast` weiterhin zurück, 60-Hz-Geräte laufen
-  unverändert. Das Render-Debug-Overlay zeigt die Zielrate auf der Display-Zeile
-  als `Ziel N Hz` neben den Live-UI-/GL-FPS.
+  unverändert. Die effektive Zielrate folgt Game Mode + Display-Maximum.
 - **Render-Debug-Overlay**: im Pausenmenü per `Render-Debug: An/Aus`
   (`render_debug_enabled`, Standard aus, persistiert) zuschaltbar. Zeigt als
   halbtransparentes Monospace-Panel über dem Spiel (alle ~4 Hz aktualisiert,
-  Touch bleibt unberührt, Größe/Schrift an kleine Screens angepasst):
-  Gerät/Android/ABIs, Display-Auflösung/Refresh/dpi inkl. Zielrate `Ziel N Hz`,
-  Renderpfad (Shader-Status inkl. Fehlergrund, GLES-Anforderung, `Grid`,
-  `Licht` mit `(GPU)`-Indikator nur bei aktivem GPU-Pfad und eingeschalteter
-  Beleuchtung; `HWUI RenderNode + GLES3 lighting`), interne Weltgröße →
-  Viewgröße samt Nearest-Faktor, GPU/GL-Strings (Vendor, Renderer, Version,
-  GLSL, MaxTex, Kontextversion), UI-/GL-FPS sowie rollierende CPU-Timings
-  (UI, Welt, HUD, GL-CPU, Upload, Post, Upscale; 60-Frame-Fenster). GPU-Daten
+  Touch bleibt unberührt, Größe/Schrift an kleine Screens angepasst) kompakte
+  Zeilen für schmale Displays (~43–45 Zeichen): Gerät/Android/ABIs,
+  `Display: WxH NHz Ddpi`, `Spiel: <GameMode> | Ziel N Hz`,
+  `Render: Shader <Status> | ES <Version>`, `Grid An/Aus | Licht An/Aus [GPU] |
+  ADPF An/Aus`, Shader-Fehlergrund, interne Weltgröße → Viewgröße samt
+  Nearest-Faktor, GPU/GL-Strings (Vendor, Renderer, Version, GLSL, MaxTex,
+  Kontextversion), UI-/GL-FPS, CPU-Timings (UI, Welt, HUD) und kompakte
+  GL-Timings (`GL ms | Up | Post | Scale`; 60-Frame-Fenster). GPU-Daten
   kommen im Shader-Betrieb aus `PixelShaderRenderer.onSurfaceCreated`; bei
   ausgeschaltetem Shader probt `GpuInfoProbe` einmalig einen 1×1-EGL-Pbuffer
   (ES3, Fallback ES2) im Hintergrund. Zusätzlich alle ~4 s eine kompakte
@@ -290,8 +316,9 @@ Gegenstände herum.
   `TargetFps.choose`, geklemmt auf 30–120 Hz, `LoopTiming.frameNanos`,
   `LoopTiming.nextDeadline`, kein Delta-Feedback), klemmt großen Rückstand auf
   einen Tick statt nachzuholen und setzt Deadline samt `setLast` nach Pause/
-  Resume zurück. Die Zielrate wird bei `onResume` neu ermittelt und live
-  gesetzt (`volatile`).
+  Resume zurück. Die Zielrate wird bei `onResume` und ~1×/s beim Game-Mode-
+  Polling neu ermittelt und live gesetzt (`volatile`); ADPF-Hinweise laufen
+  über `FrameHintSession` im Loop-Thread.
 - `ModelLifecycle`: reiner Java-Helfer, der ausstehende Fog-of-War-Berechnung
   und Repaint-Markierungen vor dem Benachrichtigen der Observer abarbeitet.
 - `BackgroundSavePolicy`: reine Regel für das automatische Speichern beim

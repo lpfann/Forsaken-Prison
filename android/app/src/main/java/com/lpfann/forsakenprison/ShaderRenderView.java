@@ -8,6 +8,8 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
+import android.view.Surface;
+import android.view.SurfaceHolder;
 
 /**
  * GLSurfaceView-Wrapper für die GPU-Pixel-Pipeline (HWUI-RenderNode →
@@ -32,13 +34,15 @@ public final class ShaderRenderView extends GLSurfaceView {
     private boolean failed;
     private String failureReason;
     private boolean failureDelivered;
+    private volatile int targetFrameRate = TargetFps.HZ_60;
 
     public ShaderRenderView(Context context, HardwareWorldFrame frame) {
         super(context);
         setEGLContextClientVersion(3);
         setEGLConfigChooser(8, 8, 8, 8, 0, 0);
         setPreserveEGLContextOnPause(true);
-        renderer = new PixelShaderRenderer(frame, new PixelShaderRenderer.FailureListener() {
+        renderer = new PixelShaderRenderer(frame, context,
+                new PixelShaderRenderer.FailureListener() {
             @Override
             public void onFailure(final String reason) {
                 reportFailure(reason);
@@ -95,6 +99,53 @@ public final class ShaderRenderView extends GLSurfaceView {
 
     public RenderDebugStats getRenderDebugStats() {
         return renderer.getDebugStats();
+    }
+
+    /** True, solange die ADPF-Hint-Session des GL-Threads aktiv ist. */
+    public boolean isAdpfActive() {
+        return renderer.isAdpfActive();
+    }
+
+    /**
+     * Setzt Ziel-Bildrate für die GL-Surface (Surface.setFrameRate, API 30+)
+     * und ADPF. Muss nicht auf dem UI-Thread aufgerufen werden; die
+     * Surface-Anforderung wird bei Bedarf auf den Main-Thread gepostet.
+     */
+    public void setTargetFrameRate(int fps) {
+        int clamped = TargetFps.clamp(fps);
+        targetFrameRate = clamped;
+        renderer.setTargetFps(clamped);
+        applySurfaceFrameRate();
+    }
+
+    private void applySurfaceFrameRate() {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            mainHandler.post(new Runnable() {
+                @Override
+                public void run() {
+                    applySurfaceFrameRate();
+                }
+            });
+            return;
+        }
+        if (Build.VERSION.SDK_INT < 30) {
+            return;
+        }
+        try {
+            SurfaceHolder holder = getHolder();
+            Surface surface = holder != null ? holder.getSurface() : null;
+            if (surface != null && surface.isValid()) {
+                surface.setFrameRate(targetFrameRate,
+                        Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    @Override
+    public void surfaceChanged(SurfaceHolder holder, int format, int w, int h) {
+        super.surfaceChanged(holder, format, w, h);
+        applySurfaceFrameRate();
     }
 
     public boolean hasFailed() {

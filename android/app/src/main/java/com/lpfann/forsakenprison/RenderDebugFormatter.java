@@ -32,16 +32,23 @@ public final class RenderDebugFormatter {
         }
         out.add(clamp(abisLine.toString(), limit));
 
-        String display = String.format(Locale.US, "Display: %dx%d @ %.1fHz / %ddpi | Ziel %d Hz",
-                d.displayW, d.displayH, d.refreshHz, d.densityDpi, d.targetFps);
+        String display = String.format(Locale.US, "Display: %dx%d %s %ddpi",
+                d.displayW, d.displayH, fmtHz(d.refreshHz), d.densityDpi);
         out.add(clamp(display, limit));
 
+        String mode = "Spiel: " + (d.gameModeLabel.isEmpty() ? "Unbekannt" : d.gameModeLabel)
+                + " | Ziel " + d.targetFps + " Hz";
+        out.add(clamp(mode, limit));
+
         String render = "Render: Shader " + (d.shaderStatus.isEmpty() ? "?" : d.shaderStatus)
-                + " | GLES " + d.glesVersion
-                + " | Grid " + onOff(d.pixelGrid)
-                + " | Licht " + onOff(d.lighting)
-                + (d.glActive && d.lighting ? " (GPU)" : "");
+                + " | ES " + d.glesVersion;
         out.add(clamp(render, limit));
+
+        String flags = "Grid " + onOff(d.pixelGrid)
+                + " | Licht " + onOff(d.lighting)
+                + (d.glActive && d.lighting ? " GPU" : "")
+                + " | ADPF " + onOff(d.adpfActive);
+        out.add(clamp(flags, limit));
 
         if (!d.shaderFailReason.isEmpty()) {
             out.add(clamp("Shader-Fehler: " + compact(d.shaderFailReason), limit));
@@ -59,13 +66,20 @@ public final class RenderDebugFormatter {
                 + " | HUD " + fmtMs(d.avgHudMs);
         out.add(clamp(cpu, limit));
 
-        String gl = "GL-CPU ms: " + fmtMs(d.avgGlCpuMs)
-                + " | Upload " + fmtMs(d.avgUploadMs)
+        String gl = "GL ms: " + fmtMs(d.avgGlCpuMs)
+                + " | Up " + fmtMs(d.avgUploadMs)
                 + " | Post " + fmtMs(d.avgPostMs)
-                + " | Upscale " + fmtMs(d.avgUpscaleMs);
+                + " | Scale " + fmtMs(d.avgUpscaleMs);
         out.add(clamp(gl, limit));
 
         return out;
+    }
+
+    private static String fmtHz(float hz) {
+        if (!Float.isFinite(hz) || hz <= 0f) {
+            return "?Hz";
+        }
+        return Math.round(hz) + "Hz";
     }
 
     private static void appendGpuLines(List<String> out, RenderDebugData d, int limit) {

@@ -2,6 +2,8 @@ package com.lpfann.forsakenprison;
 
 import android.app.Activity;
 import android.app.ActivityManager;
+import android.app.GameManager;
+import android.app.GameState;
 import android.content.pm.ConfigurationInfo;
 import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
@@ -14,6 +16,8 @@ import android.graphics.drawable.StateListDrawable;
 import android.hardware.display.DisplayManager;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.Display;
 import android.view.DisplayCutout;
 import android.view.Gravity;
@@ -94,7 +98,8 @@ public class MainActivity extends Activity implements GameView.Listener {
                     + "Inventar - Ausrüstung und Items verwalten\n"
                     + "Licht - Beleuchtung an/aus\n"
                     + "Pausenmenü - Shader (GPU-Welt: HWUI RenderNode + GLES3 lighting/Post, API 29+) und Pixelgrid ein-/ausschalten\n"
-                    + "Pausenmenü - Render-Debug: Gerät, Display, Renderpfad, Ziel-FPS und Live-Timings (FPS/ms) als Overlay\n"
+                    + "Pausenmenü - Render-Debug: Gerät, Display, Spielmodus, Renderpfad, Ziel-FPS, ADPF und Live-Timings (FPS/ms) als Overlay\n"
+                    + "Spielmodus (Android 12+): Performance = Display-Maximum (bis 120 Hz), Akku = 60 Hz, Standard/Benutzerdefiniert = Display-Maximum; Game Mode, Game State und ADPF-Hinweise werden automatisch gesetzt\n"
                     + "Tastatur: WASD/Pfeile - Bewegung, Leertaste - Angriff, B - Schuss, E - Aktion, R - Trank, I - Inventar, L - Licht\n\n"
                     + "Ziel: \n"
                     + "-Töte die Monster die sich dir in den Weg stellen und finde Schätze.\n"
@@ -164,8 +169,28 @@ public class MainActivity extends Activity implements GameView.Listener {
     private String shaderFailureReason = "";
 
     private GameController controller;
+    private int displayTargetFps = TargetFps.HZ_60;
     private int targetFps = TargetFps.HZ_60;
+    private int gameMode = GameModePolicy.GAME_MODE_UNSUPPORTED;
+    private Object gameManager;
+    private boolean adpfEnabled;
     private SoundPlayer soundPlayer;
+
+    private boolean resumed = false;
+    private boolean gameStateLoading = false;
+    private int lastReportedGameStateMode = -1;
+    private boolean lastReportedGameStateLoading = false;
+    private final Handler gameModeHandler = new Handler(Looper.getMainLooper());
+    private final Runnable gameModePoll = new Runnable() {
+        @Override
+        public void run() {
+            if (!resumed) {
+                return;
+            }
+            refreshGameMode();
+            gameModeHandler.postDelayed(this, 1000L);
+        }
+    };
 
     private Screen screen = Screen.MENU;
     private boolean hasStartedGame = false;
@@ -193,8 +218,10 @@ public class MainActivity extends Activity implements GameView.Listener {
         root.setBackgroundColor(COLOR_BG);
         applyInsetsListener();
 
-        targetFps = TargetFps.choose(detectMaxRefreshHz());
-        controller = new GameController(new File(getFilesDir(), "save.ser"), targetFps);
+        displayTargetFps = TargetFps.choose(detectMaxRefreshHz());
+        gameMode = readGameMode();
+        targetFps = GameModePolicy.targetFps(gameMode, displayTargetFps);
+        controller = new GameController(new File(getFilesDir(), "save.ser"), targetFps, this);
         android.content.SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
         lightingEnabled = prefs.getBoolean(PREF_LIGHTING, true);
         shaderEnabled = prefs.getBoolean(PREF_SHADER, true);
@@ -217,6 +244,7 @@ public class MainActivity extends Activity implements GameView.Listener {
         if (shaderSupported) {
             shaderView = new ShaderRenderView(this, hardwareWorldFrame);
             shaderView.setRenderDebugStats(gameView.getRenderDebugStats());
+            shaderView.setTargetFrameRate(targetFps);
             shaderView.setVisibility(View.GONE);
             hardwareWorldFrame.setRequestRenderCallback(new Runnable() {
                 @Override
@@ -259,6 +287,7 @@ public class MainActivity extends Activity implements GameView.Listener {
 
         setContentView(root);
         applyShaderMode();
+        applyFrameRateRequest(targetFps);
         hideSystemUi();
         showMenu();
     }
@@ -867,12 +896,14 @@ public class MainActivity extends Activity implements GameView.Listener {
         helpOverlay = v;
         root.addView(helpOverlay, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        applyGameState();
     }
 
     private void closeHelp() {
         if (helpOverlay != null) {
             root.removeView(helpOverlay);
             helpOverlay = null;
+            applyGameState();
         }
     }
 
@@ -891,12 +922,14 @@ public class MainActivity extends Activity implements GameView.Listener {
         creditsOverlay = v;
         root.addView(creditsOverlay, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        applyGameState();
     }
 
     private void closeCredits() {
         if (creditsOverlay != null) {
             root.removeView(creditsOverlay);
             creditsOverlay = null;
+            applyGameState();
         }
     }
 
@@ -1657,6 +1690,7 @@ public class MainActivity extends Activity implements GameView.Listener {
         refreshInventory();
         root.addView(inventoryOverlay, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        applyGameState();
     }
 
     private void removeInventoryOverlay() {
@@ -1664,6 +1698,7 @@ public class MainActivity extends Activity implements GameView.Listener {
             root.removeView(inventoryOverlay);
         }
         inventoryOpen = false;
+        applyGameState();
     }
 
     private void closeInventoryAndResume() {
@@ -1699,6 +1734,7 @@ public class MainActivity extends Activity implements GameView.Listener {
         gameContainer.setVisibility(View.GONE);
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         refreshLoadButtons();
+        applyGameState();
     }
 
     private void showStory() {
@@ -1706,6 +1742,7 @@ public class MainActivity extends Activity implements GameView.Listener {
         menuScreen.setVisibility(View.GONE);
         storyScreen.setVisibility(View.VISIBLE);
         gameContainer.setVisibility(View.GONE);
+        applyGameState();
     }
 
     private void startGame() {
@@ -1735,6 +1772,7 @@ public class MainActivity extends Activity implements GameView.Listener {
         applyShaderMode();
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         gameView.requestFocus();
+        applyGameState();
     }
 
     private String lightingLabel() {
@@ -1880,6 +1918,181 @@ public class MainActivity extends Activity implements GameView.Listener {
         return current;
     }
 
+    /**
+     * Fordert beim Fenster die Ziel-Bildrate an (API 23+): setzt
+     * preferredRefreshRate und – falls ein Modus mit aktueller/maximaler
+     * Auflösung innerhalb 1 Hz existiert – dessen preferredDisplayModeId.
+     */
+    private void applyFrameRateRequest(int fps) {
+        try {
+            WindowManager.LayoutParams lp = getWindow().getAttributes();
+            lp.preferredRefreshRate = fps;
+            lp.preferredDisplayModeId = findModeIdForRefresh(fps);
+            getWindow().setAttributes(lp);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private int findModeIdForRefresh(int fps) {
+        try {
+            if (Build.VERSION.SDK_INT < 23) {
+                return 0;
+            }
+            DisplayManager dm = (DisplayManager) getSystemService(DISPLAY_SERVICE);
+            Display display = dm != null ? dm.getDisplay(Display.DEFAULT_DISPLAY) : null;
+            if (display == null) {
+                return 0;
+            }
+            Display.Mode[] modes = display.getSupportedModes();
+            if (modes == null || modes.length == 0) {
+                return 0;
+            }
+            Display.Mode current = display.getMode();
+            int targetW = current != null ? current.getPhysicalWidth() : 0;
+            int targetH = current != null ? current.getPhysicalHeight() : 0;
+            if (targetW <= 0 || targetH <= 0) {
+                long maxArea = -1L;
+                for (Display.Mode mode : modes) {
+                    if (mode == null) {
+                        continue;
+                    }
+                    long area = (long) mode.getPhysicalWidth() * mode.getPhysicalHeight();
+                    if (area > maxArea) {
+                        maxArea = area;
+                        targetW = mode.getPhysicalWidth();
+                        targetH = mode.getPhysicalHeight();
+                    }
+                }
+            }
+            int bestId = 0;
+            float bestDiff = 1.0001f;
+            for (Display.Mode mode : modes) {
+                if (mode == null) {
+                    continue;
+                }
+                if (targetW > 0 && targetH > 0
+                        && (mode.getPhysicalWidth() != targetW
+                        || mode.getPhysicalHeight() != targetH)) {
+                    continue;
+                }
+                float rate = mode.getRefreshRate();
+                if (!Float.isFinite(rate) || rate <= 0f) {
+                    continue;
+                }
+                float diff = Math.abs(rate - fps);
+                if (diff <= 1.0f && diff < bestDiff) {
+                    bestDiff = diff;
+                    bestId = mode.getModeId();
+                }
+            }
+            return bestId;
+        } catch (Throwable ignored) {
+            return 0;
+        }
+    }
+
+    private void ensureGameManager() {
+        if (gameManager != null || Build.VERSION.SDK_INT < 31) {
+            return;
+        }
+        try {
+            gameManager = getSystemService(GameManager.class);
+        } catch (Throwable t) {
+            gameManager = null;
+        }
+    }
+
+    private int readGameMode() {
+        if (Build.VERSION.SDK_INT < 31) {
+            return GameModePolicy.GAME_MODE_UNSUPPORTED;
+        }
+        try {
+            ensureGameManager();
+            if (gameManager != null) {
+                return ((GameManager) gameManager).getGameMode();
+            }
+        } catch (Throwable ignored) {
+        }
+        return GameModePolicy.GAME_MODE_UNSUPPORTED;
+    }
+
+    /** Liest Game Mode + Display-Ziel neu und übernimmt Änderungen live. */
+    private void refreshGameMode() {
+        int newDisplayTarget = TargetFps.choose(detectMaxRefreshHz());
+        int newMode = readGameMode();
+        int newTarget = GameModePolicy.targetFps(newMode, newDisplayTarget);
+        boolean changed = newDisplayTarget != displayTargetFps
+                || newMode != gameMode
+                || newTarget != targetFps;
+        displayTargetFps = newDisplayTarget;
+        gameMode = newMode;
+        if (changed) {
+            targetFps = newTarget;
+            if (controller != null) {
+                controller.setTargetFps(targetFps);
+            }
+            applyFrameRateRequest(targetFps);
+            if (shaderView != null) {
+                shaderView.setTargetFrameRate(targetFps);
+            }
+        }
+        applyRenderDebugInfo();
+    }
+
+    private int currentGameStateMode() {
+        if (helpOverlay != null || creditsOverlay != null) {
+            return GameState.MODE_CONTENT;
+        }
+        if (screen != Screen.GAME) {
+            return GameState.MODE_CONTENT;
+        }
+        if (pauseOpen || inventoryOpen || gameOverVisible || pausedByLifecycle) {
+            return GameState.MODE_GAMEPLAY_INTERRUPTIBLE;
+        }
+        return GameState.MODE_GAMEPLAY_UNINTERRUPTIBLE;
+    }
+
+    /** Meldet den aktuellen Game State an GameManager (API 31+, nie werfend). */
+    private void applyGameState() {
+        if (Build.VERSION.SDK_INT < 31) {
+            return;
+        }
+        try {
+            ensureGameManager();
+            if (gameManager == null) {
+                return;
+            }
+            int mode = currentGameStateMode();
+            boolean loading = gameStateLoading;
+            if (mode == lastReportedGameStateMode
+                    && loading == lastReportedGameStateLoading) {
+                return;
+            }
+            ((GameManager) gameManager).setGameState(new GameState(loading, mode));
+            lastReportedGameStateMode = mode;
+            lastReportedGameStateLoading = loading;
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void setGameStateLoading(boolean loading) {
+        if (gameStateLoading == loading) {
+            return;
+        }
+        gameStateLoading = loading;
+        applyGameState();
+    }
+
+    private boolean computeAdpfActive() {
+        if (controller == null || !controller.isAdpfActive()) {
+            return false;
+        }
+        if (isShaderActive()) {
+            return shaderView != null && shaderView.isAdpfActive();
+        }
+        return true;
+    }
+
     private void applyRenderDebugInfo() {
         if (gameView == null) {
             return;
@@ -1891,6 +2104,9 @@ public class MainActivity extends Activity implements GameView.Listener {
         boolean active = isShaderActive();
         String failReason = shaderFailed && shaderEnabled ? shaderFailureReason : "";
         stats.setTargetFps(controller != null ? controller.getTargetFps() : targetFps);
+        stats.setGameMode(GameModePolicy.label(gameMode));
+        adpfEnabled = computeAdpfActive();
+        stats.setAdpfActive(adpfEnabled);
         stats.setShaderInfo(shaderStatusLabel(), failReason,
                 requestedGlesVersionLabel());
         stats.setGlActive(active);
@@ -1970,6 +2186,7 @@ public class MainActivity extends Activity implements GameView.Listener {
         refreshLoadButtons();
         root.addView(pauseOverlay, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        applyGameState();
     }
 
     private void removePauseOverlay() {
@@ -1977,6 +2194,7 @@ public class MainActivity extends Activity implements GameView.Listener {
             root.removeView(pauseOverlay);
         }
         pauseOpen = false;
+        applyGameState();
     }
 
     private void hidePauseAndResume() {
@@ -2008,6 +2226,7 @@ public class MainActivity extends Activity implements GameView.Listener {
         gameOverVisible = true;
         root.addView(gameOverOverlay, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        applyGameState();
     }
 
     private void hideGameOver() {
@@ -2015,6 +2234,7 @@ public class MainActivity extends Activity implements GameView.Listener {
             root.removeView(gameOverOverlay);
         }
         gameOverVisible = false;
+        applyGameState();
     }
 
     private void refreshLoadButtons() {
@@ -2030,15 +2250,18 @@ public class MainActivity extends Activity implements GameView.Listener {
     // ----------------------------------------------------------- save / load
 
     private void saveFromPause() {
+        setGameStateLoading(true);
         controller.saveAsync(new GameController.IoCallback() {
             @Override
             public void onSuccess() {
+                setGameStateLoading(false);
                 Toast.makeText(MainActivity.this, "Spiel gespeichert", Toast.LENGTH_SHORT).show();
                 refreshLoadButtons();
             }
 
             @Override
             public void onError(String message) {
+                setGameStateLoading(false);
                 Toast.makeText(MainActivity.this, "Speichern fehlgeschlagen: " + message,
                         Toast.LENGTH_LONG).show();
             }
@@ -2046,9 +2269,11 @@ public class MainActivity extends Activity implements GameView.Listener {
     }
 
     private void loadFromPause() {
+        setGameStateLoading(true);
         controller.loadAsync(new GameController.IoCallback() {
             @Override
             public void onSuccess() {
+                setGameStateLoading(false);
                 closeInventoryIfOpen();
                 removePauseOverlay();
                 gameView.clearArrow();
@@ -2060,6 +2285,7 @@ public class MainActivity extends Activity implements GameView.Listener {
 
             @Override
             public void onError(String message) {
+                setGameStateLoading(false);
                 Toast.makeText(MainActivity.this, "Laden fehlgeschlagen: " + message,
                         Toast.LENGTH_LONG).show();
             }
@@ -2067,9 +2293,11 @@ public class MainActivity extends Activity implements GameView.Listener {
     }
 
     private void loadFromMenu() {
+        setGameStateLoading(true);
         controller.loadAsync(new GameController.IoCallback() {
             @Override
             public void onSuccess() {
+                setGameStateLoading(false);
                 hasStartedGame = true;
                 closeInventoryIfOpen();
                 gameView.clearArrow();
@@ -2079,6 +2307,7 @@ public class MainActivity extends Activity implements GameView.Listener {
 
             @Override
             public void onError(String message) {
+                setGameStateLoading(false);
                 Toast.makeText(MainActivity.this, "Laden fehlgeschlagen: " + message,
                         Toast.LENGTH_LONG).show();
                 refreshLoadButtons();
@@ -2087,15 +2316,18 @@ public class MainActivity extends Activity implements GameView.Listener {
     }
 
     private void quickSave() {
+        setGameStateLoading(true);
         controller.saveAsync(new GameController.IoCallback() {
             @Override
             public void onSuccess() {
+                setGameStateLoading(false);
                 Toast.makeText(MainActivity.this, "Spiel gespeichert", Toast.LENGTH_SHORT).show();
                 refreshLoadButtons();
             }
 
             @Override
             public void onError(String message) {
+                setGameStateLoading(false);
                 Toast.makeText(MainActivity.this, "Speichern fehlgeschlagen: " + message,
                         Toast.LENGTH_LONG).show();
             }
@@ -2103,9 +2335,11 @@ public class MainActivity extends Activity implements GameView.Listener {
     }
 
     private void quickLoad() {
+        setGameStateLoading(true);
         controller.loadAsync(new GameController.IoCallback() {
             @Override
             public void onSuccess() {
+                setGameStateLoading(false);
                 closeInventoryIfOpen();
                 gameView.clearArrow();
                 gameView.clearAnimations();
@@ -2116,6 +2350,7 @@ public class MainActivity extends Activity implements GameView.Listener {
 
             @Override
             public void onError(String message) {
+                setGameStateLoading(false);
                 Toast.makeText(MainActivity.this, "Laden fehlgeschlagen: " + message,
                         Toast.LENGTH_LONG).show();
             }
@@ -2313,6 +2548,8 @@ public class MainActivity extends Activity implements GameView.Listener {
 
     @Override
     protected void onPause() {
+        resumed = false;
+        gameModeHandler.removeCallbacks(gameModePoll);
         if (shaderView != null) {
             shaderView.onPause();
         }
@@ -2327,6 +2564,7 @@ public class MainActivity extends Activity implements GameView.Listener {
             gameView.clearAnimations();
             clearKeyboardDirection();
         }
+        applyGameState();
         if (controller != null && BackgroundSavePolicy.shouldSaveOnPause(
                 screen == Screen.GAME, gameOverVisible, controller.isGameOver())) {
             controller.saveForBackground();
@@ -2337,23 +2575,30 @@ public class MainActivity extends Activity implements GameView.Listener {
     @Override
     protected void onResume() {
         super.onResume();
+        resumed = true;
         if (shaderView != null) {
             shaderView.onResume();
         }
         if (soundPlayer != null) {
             soundPlayer.autoResume();
         }
-        targetFps = TargetFps.choose(detectMaxRefreshHz());
-        if (controller != null) {
-            controller.setTargetFps(targetFps);
+        lastReportedGameStateMode = -1;
+        refreshGameMode();
+        applyFrameRateRequest(targetFps);
+        if (shaderView != null) {
+            shaderView.setTargetFrameRate(targetFps);
         }
         applyLightingPreference();
         applyShaderMode();
+        applyGameState();
         hideSystemUi();
+        gameModeHandler.removeCallbacks(gameModePoll);
+        gameModeHandler.postDelayed(gameModePoll, 1000L);
         if (pausedByLifecycle && screen == Screen.GAME && !pauseOpen && !inventoryOpen
                 && !gameOverVisible) {
             controller.resumeGame();
             pausedByLifecycle = false;
+            applyGameState();
         }
     }
 
@@ -2367,6 +2612,8 @@ public class MainActivity extends Activity implements GameView.Listener {
 
     @Override
     protected void onDestroy() {
+        resumed = false;
+        gameModeHandler.removeCallbacks(gameModePoll);
         if (gameView != null) {
             gameView.setShaderFrameSource(null);
         }

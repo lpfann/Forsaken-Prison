@@ -22,6 +22,8 @@ public final class RenderDebugData {
     public float refreshHz;
     public int targetFps = 60;
     public int densityDpi;
+    public String gameModeLabel = "Nicht unterstützt";
+    public boolean adpfActive;
 
     public String shaderStatus = "Aus";
     public String shaderFailReason = "";

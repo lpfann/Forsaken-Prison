@@ -25,6 +25,9 @@ public final class RenderDebugStats {
     private float refreshHz;
     private int targetFps = TargetFps.HZ_60;
     private int densityDpi;
+    private String gameModeLabel =
+            GameModePolicy.label(GameModePolicy.GAME_MODE_UNSUPPORTED);
+    private boolean adpfActive;
 
     private String shaderStatus = "Aus";
     private String shaderFailReason = "";
@@ -103,6 +106,14 @@ public final class RenderDebugStats {
 
     public synchronized void setTargetFps(int targetFps) {
         this.targetFps = TargetFps.clamp(targetFps);
+    }
+
+    public synchronized void setGameMode(String label) {
+        this.gameModeLabel = label == null || label.isEmpty() ? "Unbekannt" : label;
+    }
+
+    public void setAdpfActive(boolean active) {
+        this.adpfActive = active;
     }
 
     public synchronized void setShaderInfo(String shaderStatus, String shaderFailReason,
@@ -224,6 +235,8 @@ public final class RenderDebugStats {
         d.refreshHz = refreshHz;
         d.targetFps = targetFps;
         d.densityDpi = densityDpi;
+        d.gameModeLabel = gameModeLabel;
+        d.adpfActive = adpfActive;
         d.shaderStatus = shaderStatus;
         d.shaderFailReason = shaderFailReason;
         d.glesVersion = glesVersion;

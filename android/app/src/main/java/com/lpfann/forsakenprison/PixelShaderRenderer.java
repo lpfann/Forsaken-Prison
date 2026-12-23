@@ -1,5 +1,6 @@
 package com.lpfann.forsakenprison;
 
+import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.SurfaceTexture;
 import android.opengl.GLES11Ext;
@@ -257,6 +258,11 @@ public final class PixelShaderRenderer implements GLSurfaceView.Renderer {
             new LinkedHashMap<>(64, 0.75f, true);
     private final FailureListener failureListener;
     private final FloatBuffer quadBuffer;
+    private final Context appContext;
+    private volatile int targetFps = TargetFps.HZ_60;
+    private FrameHintSession hintSession;
+    private int hintTargetFps = TargetFps.HZ_60;
+    private volatile boolean adpfActive;
 
     private boolean failed;
     private boolean glReady;
@@ -337,14 +343,36 @@ public final class PixelShaderRenderer implements GLSurfaceView.Renderer {
     private boolean lastPixelGrid;
     private long lastTimeMs;
 
-    public PixelShaderRenderer(HardwareWorldFrame worldFrame, FailureListener failureListener) {
+    public PixelShaderRenderer(HardwareWorldFrame worldFrame, Context context,
+                               FailureListener failureListener) {
         this.worldFrame = worldFrame;
         this.failureListener = failureListener;
+        Context app = null;
+        if (context != null) {
+            try {
+                app = context.getApplicationContext();
+            } catch (Throwable ignored) {
+            }
+            if (app == null) {
+                app = context;
+            }
+        }
+        this.appContext = app;
         ByteBuffer bb = ByteBuffer.allocateDirect(QUAD.length * 4);
         bb.order(ByteOrder.nativeOrder());
         quadBuffer = bb.asFloatBuffer();
         quadBuffer.put(QUAD);
         quadBuffer.position(0);
+    }
+
+    /** Ziel-Bildrate für ADPF (vom UI-Thread gesetzt, vom GL-Thread gelesen). */
+    public void setTargetFps(int fps) {
+        targetFps = TargetFps.clamp(fps);
+    }
+
+    /** True, solange die ADPF-Hint-Session des GL-Threads aktiv ist. */
+    public boolean isAdpfActive() {
+        return adpfActive;
     }
 
     /** Callback für einen erneuten Draw, z. B. nach Größenänderung. */
@@ -396,6 +424,19 @@ public final class PixelShaderRenderer implements GLSurfaceView.Renderer {
     @Override
     public void onSurfaceCreated(GL10 gl, EGLConfig config) {
         captureGpuInfo();
+        if (hintSession != null) {
+            hintSession.close();
+            hintSession = null;
+        }
+        if (appContext != null) {
+            try {
+                hintTargetFps = targetFps;
+                hintSession = new FrameHintSession(appContext, hintTargetFps);
+            } catch (Throwable t) {
+                hintSession = null;
+            }
+        }
+        adpfActive = hintSession != null && hintSession.isActive();
         failed = false;
         glReady = false;
         haveFrame = false;
@@ -688,7 +729,7 @@ public final class PixelShaderRenderer implements GLSurfaceView.Renderer {
     public void onDrawFrame(GL10 gl) {
         RenderDebugStats stats = debugStats;
         boolean debug = stats != null && stats.isEnabled();
-        long frameStartNs = debug ? System.nanoTime() : 0L;
+        long frameStartNs = System.nanoTime();
         float uploadMs = -1f;
         float postMs = -1f;
         float upscaleMs = -1f;
@@ -809,10 +850,19 @@ public final class PixelShaderRenderer implements GLSurfaceView.Renderer {
             clearBlack();
             return;
         }
+        long endNs = System.nanoTime();
         if (debug) {
-            long endNs = System.nanoTime();
             stats.recordGlFrame(endNs, (endNs - frameStartNs) / 1_000_000f,
                     uploadMs, postMs, upscaleMs);
+        }
+        FrameHintSession hint = hintSession;
+        if (hint != null && hint.isActive()) {
+            int tf = targetFps;
+            if (tf != hintTargetFps) {
+                hintTargetFps = tf;
+                hint.updateTargetFps(tf);
+            }
+            hint.reportWorkNanos(endNs - frameStartNs);
         }
     }
 
