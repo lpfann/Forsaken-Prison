@@ -31,7 +31,7 @@ final class InventoryLayout {
     final float rightWeight;
     final int dividerWidth;
     final int dividerMargin;
-    /** Breite der Inside-Inset-Scrollleiste (muss zu InventoryScrollbar passen). */
+    /** Freiraum für die Framework-Scrollleiste (createInventoryScroll nutzt Default-Drawables). */
     final int scrollbarInsetDp;
 
     // Linke Spalte: Paper-Doll + Ausrüstungs-Sockets + Werte-Leiste.

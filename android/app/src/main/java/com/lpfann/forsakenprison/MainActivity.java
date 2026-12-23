@@ -958,7 +958,7 @@ public class MainActivity extends Activity implements GameView.Listener {
     }
 
     private ScrollView createInventoryScroll() {
-        ScrollView scroll = new ScrollView(this, null, 0, R.style.InventoryScrollbar);
+        ScrollView scroll = new ScrollView(this);
         scroll.setVerticalScrollBarEnabled(true);
         scroll.setScrollbarFadingEnabled(false);
         scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);

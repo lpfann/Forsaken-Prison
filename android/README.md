@@ -116,8 +116,8 @@ Touch (Landscape):
   verkleinerten langen Namen statt Ellipsen; Socket-Namen dürfen bei
   Bedarf auf zwei Zeilen umbrechen und schrumpfen bis auf 7sp statt zu
   clippen. Der Rucksack hat unten 10–12dp Puffer und beide Spalten nutzen
-  eine 7dp breite, goldene Scrollleiste mit dunklem Track; der
-  Scrollleisten-Inset ist in `InventoryLayout.scrollbarInsetDp` eingerechnet.
+  die Framework-Default-Scrollleiste (ohne eigene Drawables/Styles);
+  7dp Freiraum sind in `InventoryLayout.scrollbarInsetDp` eingerechnet.
   `InventoryDollLayout` liefert die reine Socket-/Doll-Geometrie, links und
   rechts scrollen bei Bedarf unabhängig. Der Paper-Doll samt Sockets trägt
   eine Accessibility-Zusammenfassung der Ausrüstung.
