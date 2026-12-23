@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import Spiel.model.MainModel;
+import Spiel.model.Room;
 import Spiel.model.Entities.Monster;
 import Spiel.model.Entities.Player;
 
@@ -53,11 +54,19 @@ public class HoldAttackTest {
             player.setDelay(0);
             model.map[5][5] = 'P';
 
+            // Random dungeon rooms carry random entities; replace them with one room
+            // that deterministically contains player and monster.
+            model.getDungeon().getRooms().clear();
+            Room room = new Room(0, 0, 8, 8, model.getDungeon());
+            player.setRoom(room);
+
             monster = new TestMonster(5, 6, model);
             monster.setHp(MONSTER_HP);
             monster.setDefence(0);
             model.map[6][5] = 'T';
             model.getEntities().add(monster);
+            room.getEntities().add(monster);
+            monster.setRoom(room);
         }
 
         void tick() {
