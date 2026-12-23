@@ -128,8 +128,14 @@ public final class HeroLightCone {
     public static double combinedAlpha(double dx, double dy, MainModel.Richtung dir,
                                        double baseRadiusTiles, double coneRadiusTiles,
                                        double halfAngleDeg, double coneStrength) {
+        if (!Double.isFinite(dx) || !Double.isFinite(dy)) {
+            return 0.0;
+        }
         double dist = Math.sqrt(dx * dx + dy * dy);
-        double base = LightOcclusion.radialFalloff(dist, baseRadiusTiles);
+        double base = Double.isFinite(baseRadiusTiles)
+                && baseRadiusTiles > 0.0
+                ? LightOcclusion.radialFalloff(dist, baseRadiusTiles)
+                : 0.0;
         double strength = coneStrength;
         if (Double.isNaN(strength) || strength < 0.0) {
             strength = 0.0;

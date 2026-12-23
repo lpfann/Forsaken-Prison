@@ -249,6 +249,13 @@ public class HeroLightConeTest {
                 HeroLightCone.combinedAlpha(6.0, 0, dir, baseR, coneR, half, 2.0), 1e-12);
         assertEquals(LightOcclusion.radialFalloff(6.0, baseR),
                 HeroLightCone.combinedAlpha(6.0, 0, dir, baseR, coneR, half, Double.NaN), 1e-12);
+        // Ungueltige Koordinaten/Radien bleiben endlich (0 statt NaN).
+        assertEquals(0.0, HeroLightCone.combinedAlpha(Double.NaN, 0, dir,
+                baseR, coneR, half), 0.0);
+        assertEquals(0.0, HeroLightCone.combinedAlpha(0, Double.POSITIVE_INFINITY, dir,
+                baseR, coneR, half), 0.0);
+        assertEquals(HeroLightCone.alphaFactor(2.0, 0, dir),
+                HeroLightCone.combinedAlpha(2.0, 0, dir, Double.NaN, coneR, half), 1e-12);
     }
 
     private static double extentAt(MainModel.Richtung dir, double forward) {
