@@ -7,7 +7,7 @@ die Ressourcen unter `../src/resources` werden als Assets unter
 `resources/...` verpackt. Es gibt keine AndroidX- oder Drittanbieter-Abhängigkeiten
 (nur JUnit für Unit-Tests).
 
-## Version 1.6.4 – Funktionen im Überblick
+## Version 1.7.0 – Funktionen im Überblick
 
 - **Render-Debug-Overlay**: im Pausenmenü per `Render-Debug: An/Aus`
   (`render_debug_enabled`, Standard aus, persistiert) zuschaltbar. Zeigt als
@@ -23,41 +23,54 @@ die Ressourcen unter `../src/resources` werden als Assets unter
   (ES3, Fallback ES2) im Hintergrund. Zusätzlich alle ~4 s eine kompakte
   `RenderDebug:`-Zeile im Logcat (`ForsakenPrison`). Bei ausgeschaltetem
   Debug-Overlay entsteht kein Zeichenaufwand und nur ein trivialer
-  `if`-Check pro Frame.
+  `if`-Check pro Frame. Im GPU-Weltpfad misst `Welt` den kombinierten
+  HWUI-Record+Submit auf dem UI-Thread und `Upload` den external-OES-
+  `updateTexImage`+Blit auf dem GL-Thread (`lastSubmitMs()` an der Bridge
+  verfügbar).
 
-- **Experimentelle GPU-Pixel-Pipeline (OpenGL ES 3.0)**: standardmäßig aktiv,
-  wo das Gerät `reqGlEsVersion >= 0x30000` meldet; im Pausenmenü live
-  umschaltbar (`Shader: An/Aus`, `Pixelgrid: An/Aus`, persistiert). Die
-  Low-Res-Welt (1 Texel = 1 logischer Weltpixel, z. B. 964×400 bei 2400×996
-  bzw. 712×400 bei 1280×720) wird weiterhin mit dem Canvas-Pfad gerastert und
-  über eine Dreifach-Puffer-Übergabe an GL gereicht; GL rendert Bright-Pass
-  (halbe Auflösung), separablen 5-Tap-Gauß-Blur (2 Iterationen), Composite in
-  **Szenen-/Low-Res-Auflösung** (Farb-Grade: Kontrast 1,04, Sättigung 1,06,
-  additiver Bloom mit Stärke 0,40 und Schwellen 0,55–0,90, Vignette ~28 %,
-  roter Niedrig-HP-Rand ≤ 35 % HP mit klassischem Puls) und einen finalen
-  Vollbild-Upscale-Pass (Nearest-Sampling, optionales Pixelgrid ~10 %
-  Kantenabdunklung, bei aktiver Beleuchtung günstiges Filmkorn ~0,04 ohne
-  `sin()` pro Pixel). Bei ausgeschalteter Beleuchtung wird der Composite-Pass
-  komplett übersprungen und die Szene direkt per Nearest-Upscale (plus
-  optional Pixelgrid) präsentiert. HUD/Nachrichtenlog/Touch-Steuerung bleiben
-  native-res Canvas-Overlays über der GL-Surface; bei nicht unterstütztem
-  ES 3 oder Shader-/FBO-Fehlern (Log + automatischer Fallback) zeichnet
-  GameView wieder komplett opak auf Canvas. Das ist bewusst eine hybride
-  Architektur (Canvas rastersiert die Welt in den Low-Res-Puffer, GL
-  präsentiert und post-prozessiert; kein GL-Sprite-Batching).
+- **GPU-Welt-Pixel-Pipeline (API 29+, OpenGL ES 3.0)**: standardmäßig aktiv,
+  wo `Build.VERSION.SDK_INT >= 29` und `reqGlEsVersion >= 0x30000` gemeldet
+  werden; im Pausenmenü live umschaltbar (`Shader: An/Aus`, `Pixelgrid:
+  An/Aus`, persistiert). Auf API < 29 oder ohne ES 3 bleibt der klassische
+  Canvas-Pfad aktiv (`Shader: Nicht unterstützt`). Die Low-Res-Welt (1 Texel =
+  1 logischer Weltpixel, z. B. 964×400 bei 2400×996 bzw. 712×400 bei 1280×720)
+  wird **nicht mehr in ein Software-Bitmap gerastert**, sondern GameView
+  zeichnet die bestehenden `drawWorldLayers(...)` direkt per Canvas in einen
+  HWUI-`RenderNode`; `HardwareRenderer` (RenderThread/GPU, `setWaitForPresent
+  (false)`, `syncAndDraw()`) rastersiert ihn in eine `SurfaceTexture`
+  (external OES, detached-Subklasse als GC-Workaround). Der GL-Thread bindet
+  die Texture per `attachToGLContext` ein, liest `updateTexImage()` samt
+  Transformationsmatrix und blittet sie in die Low-Res-Szenentextur. GL
+  rendert dann Bright-Pass (halbe Auflösung), separablen 5-Tap-Gauß-Blur
+  (2 Iterationen), Composite in **Szenen-/Low-Res-Auflösung** (Farb-Grade:
+  Kontrast 1,04, Sättigung 1,06, additiver Bloom mit Stärke 0,40 und
+  Schwellen 0,55–0,90, Vignette ~28 %, roter Niedrig-HP-Rand ≤ 35 % HP mit
+  klassischem Puls) und einen finalen Vollbild-Upscale-Pass (Nearest-Sampling,
+  optionales Pixelgrid ~10 % Kantenabdunklung, bei aktiver Beleuchtung
+  günstiges Filmkorn ~0,04 ohne `sin()` pro Pixel). Bei ausgeschalteter
+  Beleuchtung wird der Composite-Pass komplett übersprungen und die Szene
+  direkt per Nearest-Upscale (plus optional Pixelgrid) präsentiert.
+  HUD/Nachrichtenlog/Touch-Steuerung bleiben native-res Canvas-Overlays über
+  der GL-Surface; bei fehlender API 29/ES 3/external-OES-Erweiterung oder
+  Shader-/FBO-/SurfaceTexture-Fehlern (Log + automatischer Fallback) zeichnet
+  GameView wieder komplett opak auf Canvas. Die Architektur ist damit
+  GPU-nativ für die Welt (HWUI-RenderNode → external Texture → GLES3-Post)
+  mit unverändertem Canvas-Weltlayer-Code und ohne GL-Sprite-Batching.
   Performance: `GLSurfaceView` läuft mit **`RENDERMODE_WHEN_DIRTY`** statt
-  kontinuierlich – GL zeichnet nur bei neuem Low-Res-Frame (`publish` →
+  kontinuierlich – GL zeichnet nur bei neuem GPU-Frame (`OnFrameAvailable` →
   `requestRender`), Shader-Toggle/Visibility/Resume, `onSurfaceChanged` und
-  Retry; pausiert/idle entstehen keine GL-Draws. Die teuren Post-FX-Operationen
-  (Grade, Bloom-Sampling, Vignette, Niedrig-HP) laufen nur auf 964×400 statt
-  2400×1080, der Vollbild-Pass ist ein einziger Nearest-Upscale mit optionalem
-  Grid/Korn (Farbmathe mediump; Koordinaten, Pixelgrid und Korn-Hash highp,
-  Korn-Bucket 0..22 auf der CPU berechnet, `fract`/Multiplikations-Hash
-  statt `sin()` pro Pixel). Welt-Puffer ~1,5 MB ARGB,
-  Bloom halb aufgelöst (482×200) und ohne Beleuchtung komplett übersprungen,
-  Post-FBO in Szenenauflösung (nur bei Größenwechsel neu angelegt), Scene-
-  Upload per `texSubImage2D` ohne Reallokation bei gleicher Größe, keine
-  eigenen Allokationen pro Frame auf dem GL-Thread; HUD bleibt voll aufgelöst.
+  Retry; pausiert/idle entstehen keine GL-Draws. Der HWUI-Submit läuft
+  asynchron mit `setWaitForPresent(false)`; der Scene-Blitt ersetzt den
+  früheren CPU-Bitmap-Upload (`Upload`-Timing misst jetzt `updateTexImage` +
+  Blit). Die teuren Post-FX-Operationen (Grade, Bloom-Sampling, Vignette,
+  Niedrig-HP) laufen nur auf 964×400 statt 2400×1080, der Vollbild-Pass ist
+  ein einziger Nearest-Upscale mit optionalem Grid/Korn (Farbmathe mediump;
+  Koordinaten, Pixelgrid und Korn-Hash highp, Korn-Bucket 0..22 auf der CPU
+  berechnet, `fract`/Multiplikations-Hash statt `sin()` pro Pixel). Bloom
+  halb aufgelöst (482×200) und ohne Beleuchtung komplett übersprungen,
+  Post-FBO in Szenenauflösung (nur bei Größenwechsel neu angelegt),
+  Scene-/Blit-Pfad ohne Reallokation bei gleicher Größe und ohne eigene
+  Allokationen pro Frame auf dem GL-Thread; HUD bleibt voll aufgelöst.
 - Ruhiges Licht ohne Flacker-/Pulsmodulation: Fackel- und Spielerlichtmasken
   haben konstante Helligkeit/Radius (Flammensprites animieren weiter);
   der Held wirft zusätzlich einen weichen Tropfen-Glow (Fokus 1,8 Tiles voraus,
@@ -411,32 +424,53 @@ Gegenstände herum.
 - `MainActivity`: Menü, Story, Inventar, Hilfe, Credits, Pause, Game Over,
   Immersive Fullscreen und Window-Insets (nur Display-Cutout + Pflicht-Gesten,
   Systemleisten sind ausgeblendet). Hält `ShaderRenderView` als unterste Ebene
-  im Game-Container (GameView darüber), verwaltet die Shader-/Pixelgrid-
-  Präferenzen, Pausen-Toggles, `onPause`/`onResume` des GL-Views und fällt bei
-  `ShaderRenderView.isSupported()==false` oder gemeldetem GL-Fehler
-  automatisch auf den klassischen Canvas-Pfad zurück.
+  im Game-Container (GameView darüber) sowie `HardwareWorldFrame` (nur ab
+  API 29), verwaltet die Shader-/Pixelgrid-Präferenzen, Pausen-Toggles,
+  `onPause`/`onResume` des GL-Views, verdrahtet `OnFrameAvailable` →
+  `requestRender` und gibt die GPU-Bridge in `onDestroy` frei (Renderer
+  stop/destroy → Surface → SurfaceTexture). Bei `ShaderRenderView.isSupported()
+  ==false` (API < 29 oder kein ES 3) oder gemeldetem HWUI-/GL-Fehler fällt sie
+  automatisch auf den klassischen Canvas-Pfad zurück; erneutes Einschalten
+  startet Renderer und Bridge per `retry()` neu.
+- `HardwareWorldFrame` / `WorldFrameState`: API-29-Bridge (RenderNode +
+  HardwareRenderer + detached `SurfaceTexture`-Subklasse + Surface, `start()`,
+  frischer `createRenderRequest().setWaitForPresent(false).syncAndDraw()` pro
+  Frame mit Bitmask-Auswertung (`SYNC_FRAME_DROPPED`/`SYNC_REDRAW_REQUESTED`
+  unkritisch, nur `SYNC_LOST_SURFACE`/`SYNC_CONTEXT_IS_STOPPED` fatal); beginnt pro
+  Frame die Aufnahme und veröffentlicht synchronisiert die Metadaten
+  (`lowHp`, `postFx`, `pixelGrid`, `timeMs`, `width`, `height`, monotone
+  Sequenz, Latest-Wins, ungültige Maße abgelehnt) in `WorldFrameState`;
+  `OnFrameAvailableListener` (Main-Handler) setzt die atomare
+  Frame-Verfügbarkeit und fordert einen GL-Draw an; `onHidden()` verwirft
+  wartende Frames, `retry()`/`release()` räumen in AndroidX-Reihenfolge auf;
+  Fehler werden geloggt und per Listener an den Main-Thread gemeldet.
 - `ShaderRenderView` / `PixelShaderRenderer`: GLSurfaceView (EGL 8/8/8/8,
   GLES-3-Kontext, `RENDERMODE_WHEN_DIRTY`, EGL-Kontext bei Pause erhalten)
-  und der Renderer mit vier GLSL-ES-3.0-Programmen (Bright, Blur, Composite
-  in Szenenauflösung, Upscale auf Vollbild; Farbmathe mediump, Koordinaten/
-  Pixelgrid/Korn highp),
-  Fullscreen-Quad-VAO/VBO, Scene-Textur (`GL_NEAREST`, `GL_CLAMP_TO_EDGE`,
-  Upload via `GLUtils.texSubImage2D`, Reallokation nur bei Größenwechsel),
-  zwei halb-aufgelösten Bloom-FBOs (linear) und einem Post-FBO samt Textur in
+  und der Renderer mit fünf GLSL-ES-3.0-Programmen: Blit (`#extension
+  GL_OES_EGL_image_external_essl3 : require`, `samplerExternalOES`,
+  `uTexMatrix` aus `SurfaceTexture.getTransformMatrix`), Bright, Blur,
+  Composite in Szenenauflösung, Upscale auf Vollbild (Farbmathe mediump,
+  Koordinaten/Pixelgrid/Korn highp),
+  Fullscreen-Quad-VAO/VBO, external-OES-Texture (`GL_LINEAR`/`CLAMP`,
+  `attachToGLContext`/`detachFromGLContext` inkl. sauberem Reattach nach
+  Kontextverlust/Retry), Scene-Textur (`GL_NEAREST`, `GL_CLAMP_TO_EDGE`) mit
+  Scene-FBO als Blit-Ziel (Reallokation nur bei Größenwechsel), zwei
+  halb-aufgelösten Bloom-FBOs (linear) und einem Post-FBO samt Textur in
   Szenenauflösung (Nearest, vollständigkeitsgeprüft), gecachten Uniform-
   Locations sowie Request-Render-Callback für `onSurfaceChanged`/Retry;
-  Shader-/Link-/FBO-Fehler werden geloggt und per Main-Thread-Callback
-  gemeldet. Die Low-Res-Szene wird top-origin hochgeladen; FBO-Texturen werden
-  in Blur/Composite mit gespiegeltem V gelesen, die gespiegelte Post-Textur im
+  Shader-/Link-/FBO-/Attach-Fehler werden geloggt und per Main-Thread-Callback
+  gemeldet. Die Szene bleibt top-origin (Texture-Zeile 0 = obere Bildzeile);
+  der OES-Blitt schreibt die Quelle mit Standard-Quad-UVs + SurfaceTexture-
+  Matrix in den Scene-FBO, sodass Sampling/Composite/Upscale exakt der
+  früheren Bitmap-Upload-Orientierung entsprechen; FBO-Texturen werden in
+  Blur/Composite mit gespiegeltem V gelesen, die gespiegelte Post-Textur im
   Upscale ebenfalls mit gespiegeltem V, damit das Bild aufrecht bleibt.
-- `ShaderFrameRing` / `ShaderFrameBuffers` / `ShaderPipelineMath`: reine
-  Java-Dreifach-Puffer-Zustandsmaschine (FREE → WRITING → PENDING → READING →
-  FREE, Latest-Wins beim Publish, `acquire()` liefert -1 wenn alle Slots
-  belegt sind), Android-Bitmap-Halter (Slot-Bitmaps werden nur im WRITING-
-  Zustand ersetzt; Frame-Listener wird nach `publish` außerhalb des Locks
-  benachrichtigt, damit der UI-Thread `requestRender` auslösen kann) sowie
+- `ShaderPipelineMath` + Legacy `ShaderFrameRing` / `ShaderFrameBuffers`:
   Low-Res-Maße, Bloom-Halbauflösung und Niedrig-HP-Alpha-Berechnung
-  (28..104/255) – ohne GL in Unit-Tests testbar.
+  (28..104/255) ohne GL testbar. `ShaderFrameRing`/`ShaderFrameBuffers`
+  bleiben als historische, nicht mehr verdrahtete Software-Bitmap-Übergabe
+  samt alten Tests im Baum, werden aber von `GameView`, `MainActivity` und
+  `PixelShaderRenderer` nicht mehr verwendet.
 - `RenderDebugStats` / `RenderDebugData` / `RenderDebugFormatter` /
   `FpsCounter` / `RollingAverage`: Android-freier Debug-Zustand mit
   synchronisierten 60-Frame-Ringfenstern, FPS-/ms-Berechnung mit Klemmen und
@@ -530,3 +564,6 @@ Gegenstände herum.
   Publish/Take/Release-Roundtrip samt Parametern, Latest-Wins (älterer
   PENDING wird verworfen), ungültiges Publish, Release ignoriert Nicht-
   READING-Slots, `discardPending`/`releaseAll` schützen WRITING.
+- `WorldFrameStateTest`: Metadaten-Übernahme (lowHp/Zeit geklemmt),
+  Latest-Wins, Ablehnung ungültiger/zu großer Dimensionen ohne Sequenz-
+  fortschritt, monotone Sequenz sowie `discard()`/`read()`-Verhalten.

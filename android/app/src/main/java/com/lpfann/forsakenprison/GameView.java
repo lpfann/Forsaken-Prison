@@ -311,11 +311,10 @@ public final class GameView extends View implements Observer {
     private float worldW = 640f;
     private float worldH = ViewportMath.WORLD_HEIGHT;
 
-    // Optionale GPU-Pixel-Pipeline: Low-Res-Welt + transparentes HUD-Overlay.
-    private ShaderFrameBuffers shaderBuffers;
+    // Optionale GPU-Pixel-Pipeline: HWUI-RenderNode-Welt + transparentes HUD.
+    private HardwareWorldFrame shaderFrame;
     private boolean shaderOverlayEnabled = false;
     private boolean pixelGridEnabled = true;
-    private Canvas lowResCanvas;
 
     // Paint & Layout
     private final Paint spritePaint = new Paint();
@@ -484,6 +483,9 @@ public final class GameView extends View implements Observer {
     protected void onDetachedFromWindow() {
         stopHoldRepeat();
         detachMaskWorker();
+        if (shaderFrame != null) {
+            shaderFrame.onHidden();
+        }
         super.onDetachedFromWindow();
     }
 
@@ -557,9 +559,9 @@ public final class GameView extends View implements Observer {
         return lightingEnabled;
     }
 
-    /** Teilt GameView die Low-Res-Puffer mit dem GL-Renderer. */
-    public void setShaderFrameBuffers(ShaderFrameBuffers buffers) {
-        shaderBuffers = buffers;
+    /** Teilt GameView die GPU-Welt-Bridge mit dem GL-Renderer. */
+    public void setShaderFrameSource(HardwareWorldFrame frame) {
+        shaderFrame = frame;
         invalidate();
     }
 
@@ -1421,7 +1423,7 @@ public final class GameView extends View implements Observer {
         if (w == 0 || h == 0) {
             return;
         }
-        boolean shaderMode = shaderOverlayEnabled && shaderBuffers != null;
+        boolean shaderMode = shaderOverlayEnabled && shaderFrame != null;
         if (!shaderMode) {
             canvas.drawColor(VOID_COLOR);
         }
@@ -1523,9 +1525,10 @@ public final class GameView extends View implements Observer {
     }
 
     /**
-     * Rendert die Welt in einen Low-Res-Puffer (1 Texel = 1 Weltpixel) und
-     * übergibt ihn an den GL-Renderer. Klassisches Post-FX entfällt hier;
-     * Bloom/Vignette/Korn/Niedrig-HP übernimmt der Composite-Shader.
+     * Zeichnet die Welt direkt in den HWUI-RenderNode (1 Texel = 1
+     * Weltpixel). HWUI rastersiert die DisplayList auf der GPU in die
+     * external OES SurfaceTexture; der GL-Renderer blendet sie in die Szene
+     * und übernimmt Bloom/Vignette/Korn/Niedrig-HP. Kein Software-Bitmap.
      */
     private void renderLowResWorld(char[][] mapRef, boolean[][] fogRef,
                                    int playerX, int playerY,
@@ -1533,36 +1536,26 @@ public final class GameView extends View implements Observer {
                                    PlayerSnap ps, long nowMillis) {
         int lowW = ShaderPipelineMath.frameWidth(worldW);
         int lowH = ShaderPipelineMath.frameHeight(worldH);
-        int slot = shaderBuffers.acquire(lowW, lowH);
-        if (slot < 0) {
+        float lowHp = ps != null
+                ? ShaderPipelineMath.lowHpAmount(ps.hp, ps.maxHp, nowMillis)
+                : 0f;
+        Canvas frameCanvas = shaderFrame.beginFrame(lowW, lowH, lowHp,
+                lightingEnabled, pixelGridEnabled, nowMillis);
+        if (frameCanvas == null) {
             return;
-        }
-        Bitmap bmp = shaderBuffers.bitmap(slot);
-        if (bmp == null) {
-            shaderBuffers.cancel(slot);
-            return;
-        }
-        if (lowResCanvas == null) {
-            lowResCanvas = new Canvas();
         }
         try {
-            lowResCanvas.setBitmap(bmp);
-            lowResCanvas.drawColor(VOID_COLOR);
-            lowResCanvas.save();
-            lowResCanvas.clipRect(0f, 0f, worldW, worldH);
-            drawWorldLayers(lowResCanvas, mapRef, fogRef, playerX, playerY, playerOrient, nowMillis);
-            lowResCanvas.restore();
-            lowResCanvas.setBitmap(null);
-            float lowHp = ps != null
-                    ? ShaderPipelineMath.lowHpAmount(ps.hp, ps.maxHp, nowMillis)
-                    : 0f;
-            shaderBuffers.publish(slot, lowHp, lightingEnabled, pixelGridEnabled,
-                    nowMillis, lowW, lowH);
+            frameCanvas.drawColor(VOID_COLOR);
+            frameCanvas.save();
+            frameCanvas.clipRect(0f, 0f, worldW, worldH);
+            drawWorldLayers(frameCanvas, mapRef, fogRef, playerX, playerY,
+                    playerOrient, nowMillis);
+            frameCanvas.restore();
         } catch (RuntimeException e) {
-            lowResCanvas.setBitmap(null);
-            shaderBuffers.cancel(slot);
+            shaderFrame.cancelFrame();
             throw e;
         }
+        shaderFrame.endFrame();
     }
 
     /**

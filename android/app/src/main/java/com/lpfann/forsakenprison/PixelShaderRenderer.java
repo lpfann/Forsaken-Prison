@@ -1,9 +1,9 @@
 package com.lpfann.forsakenprison;
 
-import android.graphics.Bitmap;
+import android.graphics.SurfaceTexture;
+import android.opengl.GLES11Ext;
 import android.opengl.GLES30;
 import android.opengl.GLSurfaceView;
-import android.opengl.GLUtils;
 import android.util.Log;
 
 import java.nio.ByteBuffer;
@@ -14,11 +14,13 @@ import javax.microedition.khronos.egl.EGLConfig;
 import javax.microedition.khronos.opengles.GL10;
 
 /**
- * OpenGL-ES-3.0-Renderer für die optionale Pixel-Pipeline:
- * Low-Res-Szene (1 Texel = 1 Weltpixel) -> Bright-Pass (halbe Auflösung) ->
- * separabler 5-Tap-Gauß-Blur (2 Iterationen) -> Composite auf den
- * Default-Framebuffer mit Nearest-Upscale, optionalem Post-FX (Farb-Grade,
- * Bloom, Vignette, Filmkorn, Niedrig-HP-Rand) und Pixelgrid.
+ * OpenGL-ES-3.0-Renderer für die GPU-Pixel-Pipeline:
+ * HWUI-RenderNode-Welt (GameView-Canvas, 1 Texel = 1 Weltpixel) -> external
+ * OES SurfaceTexture -> Blit in die Low-Res-Szenentextur -> Bright-Pass
+ * (halbe Auflösung) -> separabler 5-Tap-Gauß-Blur (2 Iterationen) ->
+ * Composite in Szenenauflösung -> Default-Framebuffer mit Nearest-Upscale,
+ * optionalem Post-FX (Farb-Grade, Bloom, Vignette, Filmkorn, Niedrig-HP-Rand)
+ * und Pixelgrid. Kein Software-Bitmap-Upload mehr.
  *
  * <p>Bei ausgeschalteter Beleuchtung (postFx=false) werden weder Grade noch
  * Bloom/Vignette/Korn/Niedrig-HP angewandt; nur Nearest-Upscale und optional
@@ -164,7 +166,30 @@ public final class PixelShaderRenderer implements GLSurfaceView.Renderer {
                     + "    fragColor = vec4(col, 1.0);\n"
                     + "}\n";
 
-    private final ShaderFrameBuffers buffers;
+
+    // Blit der HWUI-external-OES-Texture in die Szenen-FBO. Der Scene-
+    // Konvention folgt: Texture-Zeile 0 (FBO-Unterseite) enthält die obere
+    // Bildzeile, weshalb die Standard-Quad-UVs (v=0 an NDC oben) zusammen
+    // mit der SurfaceTexture-Transformationsmatrix das Bild genau so in den
+    // FBO schreiben, wie es zuvor der Bitmap-Upload tat.
+    private static final String BLIT_FRAG_SRC =
+            "#version 300 es\n"
+                    + "#extension GL_OES_EGL_image_external_essl3 : require\n"
+                    + "precision mediump float;\n"
+                    + "uniform samplerExternalOES uTex;\n"
+                    + "uniform mat4 uTexMatrix;\n"
+                    + "in highp vec2 vUv;\n"
+                    + "out vec4 fragColor;\n"
+                    + "void main() {\n"
+                    + "    highp vec2 uv = (uTexMatrix * vec4(vUv, 0.0, 1.0)).xy;\n"
+                    + "    fragColor = vec4(texture(uTex, uv).rgb, 1.0);\n"
+                    + "}\n";
+
+    private static final int EXTERNAL_OES = GLES11Ext.GL_TEXTURE_EXTERNAL_OES;
+
+    private final HardwareWorldFrame worldFrame;
+    private final WorldFrameState.Snapshot frameSnap = new WorldFrameState.Snapshot();
+    private final float[] texMatrix = new float[16];
     private final FailureListener failureListener;
     private final FloatBuffer quadBuffer;
 
@@ -185,12 +210,20 @@ public final class PixelShaderRenderer implements GLSurfaceView.Renderer {
     private int quadVbo;
 
     private int sceneTex;
+    private int sceneFbo;
+    private int externalTex;
     private int bloomTexA;
     private int bloomTexB;
     private int bloomFboA;
     private int bloomFboB;
     private int postTex;
     private int postFbo;
+
+    private int blitProg;
+    private int uBlitTex;
+    private int uBlitMatrix;
+    private SurfaceTexture attachedSurface;
+    private int attachedTex;
 
     private int brightProg;
     private int blurProg;
@@ -222,8 +255,8 @@ public final class PixelShaderRenderer implements GLSurfaceView.Renderer {
     private boolean lastPixelGrid;
     private long lastTimeMs;
 
-    public PixelShaderRenderer(ShaderFrameBuffers buffers, FailureListener failureListener) {
-        this.buffers = buffers;
+    public PixelShaderRenderer(HardwareWorldFrame worldFrame, FailureListener failureListener) {
+        this.worldFrame = worldFrame;
         this.failureListener = failureListener;
         ByteBuffer bb = ByteBuffer.allocateDirect(QUAD.length * 4);
         bb.order(ByteOrder.nativeOrder());
@@ -290,6 +323,13 @@ public final class PixelShaderRenderer implements GLSurfaceView.Renderer {
         surfaceW = 0;
         surfaceH = 0;
         sceneTex = 0;
+        sceneFbo = 0;
+        externalTex = 0;
+        attachedSurface = null;
+        attachedTex = 0;
+        blitProg = 0;
+        uBlitTex = -1;
+        uBlitMatrix = -1;
         bloomTexA = 0;
         bloomTexB = 0;
         bloomFboA = 0;
@@ -318,6 +358,11 @@ public final class PixelShaderRenderer implements GLSurfaceView.Renderer {
         if (vs == 0) {
             return false;
         }
+        blitProg = linkProgram(vs, BLIT_FRAG_SRC, "blit-oes");
+        if (blitProg == 0) {
+            GLES30.glDeleteShader(vs);
+            return false;
+        }
         brightProg = linkProgram(vs, BRIGHT_FRAG_SRC, "bright");
         blurProg = linkProgram(vs, BLUR_FRAG_SRC, "blur");
         compositeProg = linkProgram(vs, COMPOSITE_FRAG_SRC, "composite");
@@ -328,6 +373,23 @@ public final class PixelShaderRenderer implements GLSurfaceView.Renderer {
             return false;
         }
         setupQuad();
+
+        uBlitTex = GLES30.glGetUniformLocation(blitProg, "uTex");
+        uBlitMatrix = GLES30.glGetUniformLocation(blitProg, "uTexMatrix");
+        GLES30.glUseProgram(blitProg);
+        if (uBlitTex >= 0) {
+            GLES30.glUniform1i(uBlitTex, 0);
+        }
+        if (uBlitMatrix >= 0) {
+            float[] identity = {1f, 0f, 0f, 0f, 0f, 1f, 0f, 0f,
+                    0f, 0f, 1f, 0f, 0f, 0f, 0f, 1f};
+            GLES30.glUniformMatrix4fv(uBlitMatrix, 1, false, identity, 0);
+        }
+        externalTex = createExternalTexture();
+        if (externalTex == 0) {
+            fail("external OES texture creation failed");
+            return false;
+        }
 
         uBrightScene = GLES30.glGetUniformLocation(brightProg, "uScene");
         uBrightThreshold = GLES30.glGetUniformLocation(brightProg, "uThreshold");
@@ -511,35 +573,42 @@ public final class PixelShaderRenderer implements GLSurfaceView.Renderer {
         }
         try {
             boolean newFrame = false;
-            int slot = buffers.take();
-            if (slot >= 0) {
+            SurfaceTexture source = worldFrame != null ? worldFrame.getSurfaceTexture() : null;
+            if (source != null && externalTex != 0 && !ensureSurfaceAttached(source)) {
+                clearBlack();
+                return;
+            }
+            if (source != null && externalTex != 0 && worldFrame.consumeFrameAvailable()) {
+                long uploadStartNs = debug ? System.nanoTime() : 0L;
                 try {
-                    Bitmap bmp = buffers.bitmap(slot);
-                    int w = buffers.width(slot);
-                    int h = buffers.height(slot);
-                    if (bmp != null && w > 0 && h > 0) {
-                        if (w != sceneW || h != sceneH) {
-                            ensureSceneSize(w, h);
-                            if (failed) {
-                                clearBlack();
-                                return;
-                            }
+                    source.updateTexImage();
+                    source.getTransformMatrix(texMatrix);
+                } catch (Throwable t) {
+                    fail("updateTexImage exception: " + t);
+                    clearBlack();
+                    return;
+                }
+                if (worldFrame.getFrameState().read(frameSnap)) {
+                    if (frameSnap.width != sceneW || frameSnap.height != sceneH) {
+                        ensureSceneSize(frameSnap.width, frameSnap.height);
+                        if (failed) {
+                            clearBlack();
+                            return;
                         }
-                        long uploadStartNs = debug ? System.nanoTime() : 0L;
-                        GLES30.glActiveTexture(GLES30.GL_TEXTURE0);
-                        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, sceneTex);
-                        GLUtils.texSubImage2D(GLES30.GL_TEXTURE_2D, 0, 0, 0, bmp);
-                        if (debug) {
-                            uploadMs = (System.nanoTime() - uploadStartNs) / 1_000_000f;
-                        }
-                        lastLowHp = buffers.lowHp(slot);
-                        lastPostFx = buffers.postFx(slot);
-                        lastPixelGrid = buffers.pixelGrid(slot);
-                        lastTimeMs = buffers.timeMs(slot);
-                        newFrame = true;
                     }
-                } finally {
-                    buffers.release(slot);
+                    blitExternalToScene();
+                    if (failed) {
+                        clearBlack();
+                        return;
+                    }
+                    lastLowHp = frameSnap.lowHp;
+                    lastPostFx = frameSnap.postFx;
+                    lastPixelGrid = frameSnap.pixelGrid;
+                    lastTimeMs = frameSnap.timeMs;
+                    newFrame = true;
+                }
+                if (debug) {
+                    uploadMs = (System.nanoTime() - uploadStartNs) / 1_000_000f;
                 }
             }
             if (newFrame) {
@@ -583,6 +652,64 @@ public final class PixelShaderRenderer implements GLSurfaceView.Renderer {
     }
 
     /**
+     * Verbindet die SurfaceTexture des HardwareWorldFrame mit unserer
+     * external-OES-Texture. Bei neuem EGL-Kontext/Retry wird eine eventuell
+     * alte Bindung zuerst gelöst (try/catch, da der alte Kontext weg sein
+     * kann) und dann neu attacht. Fehler führen zum klassischen Fallback.
+     */
+    private boolean ensureSurfaceAttached(SurfaceTexture source) {
+        if (attachedSurface == source && attachedTex == externalTex) {
+            return true;
+        }
+        if (attachedSurface != null) {
+            try {
+                attachedSurface.detachFromGLContext();
+            } catch (Throwable ignored) {
+            }
+            attachedSurface = null;
+            attachedTex = 0;
+        }
+        try {
+            source.detachFromGLContext();
+        } catch (Throwable ignored) {
+        }
+        try {
+            source.attachToGLContext(externalTex);
+            attachedSurface = source;
+            attachedTex = externalTex;
+            return true;
+        } catch (Throwable t) {
+            fail("SurfaceTexture attach failed: " + t);
+            return false;
+        }
+    }
+
+    private void blitExternalToScene() {
+        if (failed || blitProg == 0 || sceneFbo == 0 || externalTex == 0) {
+            return;
+        }
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, sceneFbo);
+        GLES30.glViewport(0, 0, sceneW, sceneH);
+        GLES30.glDisable(GLES30.GL_BLEND);
+        GLES30.glDisable(GLES30.GL_DEPTH_TEST);
+        GLES30.glDisable(GLES30.GL_CULL_FACE);
+        GLES30.glDisable(GLES30.GL_SCISSOR_TEST);
+        GLES30.glColorMask(true, true, true, true);
+        GLES30.glUseProgram(blitProg);
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0);
+        GLES30.glBindTexture(EXTERNAL_OES, externalTex);
+        if (uBlitTex >= 0) {
+            GLES30.glUniform1i(uBlitTex, 0);
+        }
+        if (uBlitMatrix >= 0) {
+            GLES30.glUniformMatrix4fv(uBlitMatrix, 1, false, texMatrix, 0);
+        }
+        drawQuad();
+        GLES30.glBindTexture(EXTERNAL_OES, 0);
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0);
+    }
+
+    /**
      * Fordert auf dem GL-Thread einen vollständigen Neuaufbau der
      * GL-Ressourcen an. Nötig, weil ein mit erhaltenem EGL-Kontext erneut
      * sichtbar gemachtes GLSurfaceView kein onSurfaceCreated mehr erhält.
@@ -594,6 +721,24 @@ public final class PixelShaderRenderer implements GLSurfaceView.Renderer {
     }
 
     private void cleanupGl() {
+        if (attachedSurface != null) {
+            try {
+                attachedSurface.detachFromGLContext();
+            } catch (Throwable ignored) {
+            }
+            attachedSurface = null;
+            attachedTex = 0;
+        }
+        if (externalTex != 0) {
+            GLES30.glDeleteTextures(1, new int[]{externalTex}, 0);
+            externalTex = 0;
+        }
+        if (blitProg != 0) {
+            GLES30.glDeleteProgram(blitProg);
+            blitProg = 0;
+        }
+        uBlitTex = -1;
+        uBlitMatrix = -1;
         if (brightProg != 0) {
             GLES30.glDeleteProgram(brightProg);
             brightProg = 0;
@@ -643,6 +788,18 @@ public final class PixelShaderRenderer implements GLSurfaceView.Renderer {
         haveFrame = false;
 
         sceneTex = createTexture(w, h, true);
+        int[] sceneFboIds = new int[1];
+        GLES30.glGenFramebuffers(1, sceneFboIds, 0);
+        sceneFbo = sceneFboIds[0];
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, sceneFbo);
+        GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0,
+                GLES30.GL_TEXTURE_2D, sceneTex, 0);
+        if (GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER)
+                != GLES30.GL_FRAMEBUFFER_COMPLETE) {
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0);
+            fail("scene FBO incomplete");
+            return;
+        }
         bloomTexA = createTexture(bloomW, bloomH, false);
         bloomTexB = createTexture(bloomW, bloomH, false);
         postTex = createTexture(w, h, true);
@@ -689,6 +846,10 @@ public final class PixelShaderRenderer implements GLSurfaceView.Renderer {
             GLES30.glDeleteTextures(1, new int[]{sceneTex}, 0);
             sceneTex = 0;
         }
+        if (sceneFbo != 0) {
+            GLES30.glDeleteFramebuffers(1, new int[]{sceneFbo}, 0);
+            sceneFbo = 0;
+        }
         if (bloomTexA != 0) {
             GLES30.glDeleteTextures(1, new int[]{bloomTexA}, 0);
             bloomTexA = 0;
@@ -713,6 +874,21 @@ public final class PixelShaderRenderer implements GLSurfaceView.Renderer {
             GLES30.glDeleteFramebuffers(1, new int[]{postFbo}, 0);
             postFbo = 0;
         }
+    }
+
+    private int createExternalTexture() {
+        int[] tex = new int[1];
+        GLES30.glGenTextures(1, tex, 0);
+        if (tex[0] == 0) {
+            return 0;
+        }
+        GLES30.glBindTexture(EXTERNAL_OES, tex[0]);
+        GLES30.glTexParameteri(EXTERNAL_OES, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR);
+        GLES30.glTexParameteri(EXTERNAL_OES, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR);
+        GLES30.glTexParameteri(EXTERNAL_OES, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE);
+        GLES30.glTexParameteri(EXTERNAL_OES, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE);
+        GLES30.glBindTexture(EXTERNAL_OES, 0);
+        return tex[0];
     }
 
     private int createTexture(int w, int h, boolean nearest) {

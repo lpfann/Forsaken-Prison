@@ -4,16 +4,19 @@ import android.app.ActivityManager;
 import android.content.Context;
 import android.content.pm.ConfigurationInfo;
 import android.opengl.GLSurfaceView;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
 
 /**
- * GLSurfaceView-Wrapper für die optionale OpenGL-ES-3.0-Pixel-Pipeline.
- * Liegt als unterste Ebene im Game-Container; GameView zeichnet im
- * Shader-Modus nur noch HUD/Steuerung transparent darüber. Schlägt
- * Initialisierung oder Zeichnen fehl, wird der Fehler auf den Main-Thread
- * gemeldet, damit die Activity automatisch auf den Canvas-Pfad zurückfällt.
+ * GLSurfaceView-Wrapper für die GPU-Pixel-Pipeline (HWUI-RenderNode →
+ * SurfaceTexture → OpenGL ES 3.0 Post). Liegt als unterste Ebene im
+ * Game-Container; GameView zeichnet im Shader-Modus die Welt in den
+ * RenderNode und HUD/Steuerung transparent auf den Canvas. Schlägt
+ * Initialisierung/Zeichnen fehl, wird der Fehler auf den Main-Thread
+ * gemeldet, damit die Activity automatisch auf den klassischen Canvas-Pfad
+ * zurückfällt.
  */
 public final class ShaderRenderView extends GLSurfaceView {
 
@@ -30,12 +33,12 @@ public final class ShaderRenderView extends GLSurfaceView {
     private String failureReason;
     private boolean failureDelivered;
 
-    public ShaderRenderView(Context context, ShaderFrameBuffers buffers) {
+    public ShaderRenderView(Context context, HardwareWorldFrame frame) {
         super(context);
         setEGLContextClientVersion(3);
         setEGLConfigChooser(8, 8, 8, 8, 0, 0);
         setPreserveEGLContextOnPause(true);
-        renderer = new PixelShaderRenderer(buffers, new PixelShaderRenderer.FailureListener() {
+        renderer = new PixelShaderRenderer(frame, new PixelShaderRenderer.FailureListener() {
             @Override
             public void onFailure(final String reason) {
                 reportFailure(reason);
@@ -55,8 +58,15 @@ public final class ShaderRenderView extends GLSurfaceView {
         setClickable(false);
     }
 
-    /** Prüft, ob das Gerät OpenGL ES 3.0 meldet. */
+    /**
+     * Prüft API 29+ (HardwareRenderer/RenderNode) und OpenGL ES 3.0.
+     * Die external-OES-Erweiterung wird beim GL-Kontextaufbau geprüft;
+     * fehlt sie, greift derselbe Fallback wie bei Shader-/FBO-Fehlern.
+     */
     public static boolean isSupported(Context context) {
+        if (Build.VERSION.SDK_INT < 29) {
+            return false;
+        }
         try {
             ActivityManager am = (ActivityManager) context.getSystemService(
                     Context.ACTIVITY_SERVICE);
