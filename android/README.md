@@ -153,7 +153,16 @@ Gegenstände herum.
   `dungeonBitmap` gecacht (keine Allokationen pro Frame): 2.5D-Wände mit
   heller Oberkante, dunkler 12-px-Front, Varianten und Rissen/Moos, Boden
   mit dezenter Tönung, Haarrisse, Pfützen, Moos und Geröll an Wänden,
-  weicher Wurfschatten/Kontakt-AO an Wandkanten. Basiskacheln und
+  weicher Wurfschatten/Kontakt-AO an Wandkanten sowie deterministische
+  Dungeon-/Gefängnis-Props aus `src/resources/props.png` (20 Frames à
+  32x32: 12 Boden-Props wie Strohmatratze, Fass, Kiste, Tisch, Hocker,
+  Waffenständer, Sack, Knochen, Geröll, kaputter Stuhl, Kettenhaufen und
+  Eimer an wandnahen Boden-Tiles mit Chebyshev-Abstand ≥ 2, ~17–19 % der
+  Kandidaten bzw. ~90–105 Props pro 40x40-Level; 8 Wand-Props wie
+  vergittertes Fenster, Wandketten, Fesseln, Spinnweben, Hängekäfig,
+  Moos, Wasserschaden und Gitter an Fackel-freien, türfernen Wand-Tiles,
+  ~9–12 % bzw. ~31–48 pro Level; keine Props auf Entity-/Tür-/Treppen-
+  Tiles, unter Entities/Beleuchtung/Nebel gecacht). Basiskacheln und
   Entity-Sprites laufen durch eine einmalige Kontrast-/Sättigungs-ColorMatrix
   (Kontrast 1,14, Sättigung 1,08, +4 Helligkeit); Overlays (AO, Schatten,
   Effekte, HUD) bleiben ungefiltert. Zeichnet optional die dynamische
@@ -175,6 +184,25 @@ Gegenstände herum.
   deterministischem Atem-Bob. Deaktiviert wird Beleuchtung inkl.
   Fackel-Sprites, Schleier, Masken, Glow, Atmosphäre, Partikel-Effekten und
   Post-FX komplett übersprungen; Kontaktschatten/Bodendeko bleiben.
+  Ausgerüstete Rüstung ist am Spieler-Sprite sichtbar (alle vier
+  Blickrichtungen, Laufen/Idle/Angriff, beide Lichtmodi): Torso- und
+  Schulterplatten, Helm mit Visier/Kamm, Handschuhe, Stiefel und ein
+  getönter Schild-Sprite (`resources/shield.png`) an der Seite/am Rücken;
+  der Anzeige-Tier (0 keine, 1 Leder/Braun-Bronze, 2 Eisen/Blaustahl,
+  3 Stahl/Silber, 4 Gold) folgt der Gesamtverteidigung und färbt die
+  Overlays um. Alle Paints/ColorFilters sind gecacht, keine Allokationen
+  pro Frame.
+- `ArmorVisual`: reine Java-Helfer, die aus den fünf Rüstungsslots
+  (Körper, Helm, Schild, Handschuhe, Stiefel) Tier (Schwellen 0/1–4/5–10/
+  11–19/20+), Flags und Farbpalette deterministisch ableiten (Android-frei,
+  unit-testbar). Der Snapshot (`PlayerSnap`) trägt nur die abgeleiteten
+  Werte, das serialisierte Spielmodell bleibt unverändert.
+- `DungeonProps`: reine Java-Helfer für deterministische Props-Platzierung
+  (Boden-Props nur auf `' '` an Wänden, nicht neben Türen, Chebyshev-Abstand
+  ≥ 2, hash-sortierte Auswahl ~23 % vor Abstand; Wand-Props nur auf `'*'`
+  an Boden, nicht an Türen und nie auf Fackel-Tiles aus
+  `LightingLayout.torchTiles`; Frame-Auswahl deterministisch mit
+  Bereichs-Themen für Gefängnis/Lager/Verlies; unit-testbar).
 - `LightOcclusion`: reine Java-Helfer für schattenwerfende Lichtmasken
   (radialer Falloff `(1-(d/r)^2)^1.5` × weicher Sichtbarkeit
   `1 - strength + strength * visibility` mit DDA-Line-of-Sight, zweifach
@@ -268,6 +296,11 @@ Gegenstände herum.
 - `DungeonDecorTest`: Determinismus, Tönungs-/Varianten-Grenzen, sparsame
   Verteilung von Rissen/Pfützen/Moos/Geröll/Wandvarianten, Pfützen nie auf
   Wänden oder neben Türen.
+- `ArmorVisualTest`: Tier-Schwellen, Flags pro Rüstungsslot, geklemmte
+  negative/übergroße Werte, deterministische Paletten/Tints.
+- `DungeonPropsTest`: Determinismus, gültige Platzierung (Boden/Wand,
+  Wandnähe, Türferne, Entity-Tiles frei), Boden-Abstand ≥ 2, Dichte-
+  grenzen auf 40x40-Räumen, Fackel-Ausschluss, leere/null Karten.
 - `AnimationMathTest`: Übergangserkennung (Truhe/Tür/HP), Fortschritts- und
   Partikelkurven, deterministische Partikel-Hashes, Todes-Puff nur bei
   verschwundenen (nicht laufenden) Monstern, beschränkter deterministischer

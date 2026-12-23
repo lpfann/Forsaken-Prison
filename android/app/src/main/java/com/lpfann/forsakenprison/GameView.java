@@ -14,6 +14,7 @@ import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PorterDuff;
+import android.graphics.PorterDuffColorFilter;
 import android.graphics.PorterDuffXfermode;
 import android.graphics.RadialGradient;
 import android.graphics.Rect;
@@ -54,6 +55,8 @@ import Spiel.model.Entities.Door;
 import Spiel.model.Entities.Effect;
 import Spiel.model.Entities.NPC;
 import Spiel.model.Entities.Player;
+import Spiel.model.Entities.Items.Armor.Armor;
+import Spiel.model.Entities.Items.Armor.Armor.Armortype;
 
 /**
  * Native Android-Renderer (Port von Fieldpainter + Statspanel) samt
@@ -175,6 +178,7 @@ public final class GameView extends View implements Observer {
     private Bitmap[] knightimage;
     private Bitmap[] stairsimage;
     private Bitmap[] torchimage;
+    private Bitmap[][] propsimage;
 
     private Bitmap contactShadowBitmap;
     private Bitmap[] corpseBitmaps;
@@ -289,6 +293,10 @@ public final class GameView extends View implements Observer {
 
     // Paint & Layout
     private final Paint spritePaint = new Paint();
+    private final Paint armorFillPaint = new Paint();
+    private final Paint armorOutlinePaint = new Paint();
+    private Paint armorShieldShadowPaint;
+    private Paint[] armorShieldPaints;
     private final Paint tileContrastPaint = new Paint();
     private final Paint spriteContrastPaint = new Paint();
     private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -337,6 +345,28 @@ public final class GameView extends View implements Observer {
         spritePaint.setFilterBitmap(false);
         spritePaint.setAntiAlias(false);
         spritePaint.setDither(false);
+        armorFillPaint.setStyle(Paint.Style.FILL);
+        armorFillPaint.setAntiAlias(false);
+        armorFillPaint.setDither(false);
+        armorOutlinePaint.setStyle(Paint.Style.FILL);
+        armorOutlinePaint.setAntiAlias(false);
+        armorOutlinePaint.setDither(false);
+        armorOutlinePaint.setColor(0xCC140F0B);
+        armorShieldShadowPaint = new Paint();
+        armorShieldShadowPaint.setFilterBitmap(false);
+        armorShieldShadowPaint.setAntiAlias(false);
+        armorShieldShadowPaint.setColorFilter(new PorterDuffColorFilter(
+                0xCC140F0B, PorterDuff.Mode.SRC_IN));
+        armorShieldPaints = new Paint[ArmorVisual.MAX_TIER + 1];
+        for (int tier = 1; tier <= ArmorVisual.MAX_TIER; tier++) {
+            Paint p = new Paint();
+            p.setFilterBitmap(false);
+            p.setAntiAlias(false);
+            p.setDither(false);
+            p.setColorFilter(new PorterDuffColorFilter(
+                    ArmorVisual.shieldTint(tier), PorterDuff.Mode.MULTIPLY));
+            armorShieldPaints[tier] = p;
+        }
         ColorMatrixColorFilter contrastFilter = new ColorMatrixColorFilter(buildContrastMatrix());
         tileContrastPaint.setFilterBitmap(false);
         tileContrastPaint.setAntiAlias(false);
@@ -535,6 +565,7 @@ public final class GameView extends View implements Observer {
             knightimage = loadPic1D("resources/knight.png", 40);
             stairsimage = loadPic1D("resources/stairs.png", 40);
             torchimage = loadPic1D("resources/torch.png", 16);
+            propsimage = loadPic2D("resources/props.png", 32, 32);
         } catch (IOException e) {
             android.util.Log.e("ForsakenPrison", "Asset loading failed", e);
         }
@@ -941,6 +972,23 @@ public final class GameView extends View implements Observer {
         ps.defence = p.getDefence();
         ps.coins = p.getCoins();
         ps.orient = p.getOrientierung();
+        Armor body = p.getArmor(Armortype.BodyArmor);
+        Armor helmet = p.getArmor(Armortype.Helmet);
+        Armor shield = p.getArmor(Armortype.Shield);
+        Armor gloves = p.getArmor(Armortype.Gloves);
+        Armor shoes = p.getArmor(Armortype.Shoes);
+        ArmorVisual.Style armorStyle = ArmorVisual.classify(
+                armorDefence(body), armorDefence(helmet), armorDefence(shield),
+                armorDefence(gloves), armorDefence(shoes));
+        ps.armorTier = armorStyle.tier;
+        ps.armorBody = armorStyle.hasBody;
+        ps.armorHelmet = armorStyle.hasHelmet;
+        ps.armorShield = armorStyle.hasShield;
+        ps.armorGloves = armorStyle.hasGloves;
+        ps.armorShoes = armorStyle.hasShoes;
+        ps.armorHighlight = armorStyle.highlightColor;
+        ps.armorMid = armorStyle.midColor;
+        ps.armorDark = armorStyle.darkColor;
         synchronized (animLock) {
             if (AnimationMath.hpIncreased(prevPlayerHp, ps.hp)) {
                 addAnimEventLocked(ANIM_HEAL, ps.x, ps.y, SystemClock.uptimeMillis());
@@ -948,6 +996,13 @@ public final class GameView extends View implements Observer {
             prevPlayerHp = ps.hp;
         }
         playerSnap = ps;
+    }
+
+    private static int armorDefence(Armor a) {
+        if (a == null) {
+            return 0;
+        }
+        return a.getDefence() > 0 ? a.getDefence() : 0;
     }
 
     private void addAnimEventLocked(int type, int x, int y, long start) {
@@ -1198,11 +1253,11 @@ public final class GameView extends View implements Observer {
                 dungeonBitmap.eraseColor(Color.TRANSPARENT);
             }
             Canvas c = new Canvas(dungeonBitmap);
+            torchTiles = LightingLayout.torchTiles(mapRef);
             paintDungeon(c, mapRef, mw, mh);
             cachedMapW = mw;
             cachedMapH = mh;
             cachedDungeonGeneration = dGen;
-            torchTiles = LightingLayout.torchTiles(mapRef);
             lightContextChanged = true;
         }
         long signature = LightOcclusion.occluderSignature(mapRef);
@@ -1470,6 +1525,39 @@ public final class GameView extends View implements Observer {
                 }
             }
         }
+
+        // 5) Dungeon-/Gefängnis-Props (über Dekor/AO, unter Entities/Beleuchtung)
+        paintProps(c, mapRef);
+    }
+
+    private void paintProps(Canvas c, char[][] mapRef) {
+        if (propsimage == null || mapRef == null) {
+            return;
+        }
+        List<DungeonProps.Prop> floorProps = DungeonProps.floorProps(mapRef);
+        for (int i = 0; i < floorProps.size(); i++) {
+            drawProp(c, floorProps.get(i));
+        }
+        List<DungeonProps.Prop> wallProps = DungeonProps.wallProps(mapRef, torchTiles);
+        for (int i = 0; i < wallProps.size(); i++) {
+            drawProp(c, wallProps.get(i));
+        }
+    }
+
+    private void drawProp(Canvas c, DungeonProps.Prop p) {
+        int col = p.frame % DungeonProps.SHEET_COLS;
+        int row = p.frame / DungeonProps.SHEET_COLS;
+        if (col < 0 || col >= propsimage.length || row < 0
+                || propsimage[col] == null || row >= propsimage[col].length) {
+            return;
+        }
+        Bitmap bmp = propsimage[col][row];
+        if (bmp == null) {
+            return;
+        }
+        spriteDst.set(p.x * FIELDSIZE, p.y * FIELDSIZE,
+                (p.x + 1) * FIELDSIZE, (p.y + 1) * FIELDSIZE);
+        c.drawBitmap(bmp, null, spriteDst, spriteContrastPaint);
     }
 
     private void drawTorches(Canvas canvas, char[][] mapRef, boolean[][] fogRef, long now) {
@@ -2200,6 +2288,7 @@ public final class GameView extends View implements Observer {
 
     private void drawEntities(Canvas canvas, List<AnimEvent> anims, long now) {
         List<EntitySnap> snaps = entitySnaps;
+        PlayerSnap armorSnap = playerSnap;
         // Leichen liegen auf dem Boden unter Schatten und lebenden Sprites.
         for (EntitySnap e : snaps) {
             if (!"Corpse".equals(e.type)) {
@@ -2250,13 +2339,13 @@ public final class GameView extends View implements Observer {
             }
             switch (e.type) {
                 case "Player":
-                    drawHumanoid(canvas, e, dx, dy, playerimage, playerattackingimage, now);
+                    drawHumanoid(canvas, e, dx, dy, playerimage, playerattackingimage, now, armorSnap);
                     break;
                 case "EvilMonk":
-                    drawHumanoid(canvas, e, dx, dy, monkimage, monkattackingimage, now);
+                    drawHumanoid(canvas, e, dx, dy, monkimage, monkattackingimage, now, null);
                     break;
                 case "Skelett":
-                    drawHumanoid(canvas, e, dx, dy, skelettimage, skelettattackingimage, now);
+                    drawHumanoid(canvas, e, dx, dy, skelettimage, skelettattackingimage, now, null);
                     break;
                 case "Door":
                     drawFrame(canvas, frame1D(doorimage, e.flag ? 1 : 0), dx, dy);
@@ -2568,7 +2657,8 @@ public final class GameView extends View implements Observer {
     }
 
     private void drawHumanoid(Canvas canvas, EntitySnap e, float x1, float y1,
-                              Bitmap[][] walking, Bitmap[][] attacking, long now) {
+                              Bitmap[][] walking, Bitmap[][] attacking, long now,
+                              PlayerSnap armorSnap) {
         int dir = dirIndex(e.orient);
         Bitmap bmp;
         if (e.walking) {
@@ -2585,6 +2675,171 @@ public final class GameView extends View implements Observer {
             y += AnimationMath.idleBob(e.x / FIELDSIZE, e.y / FIELDSIZE, now);
         }
         drawFrame(canvas, bmp, x1, y);
+        if (armorSnap != null) {
+            drawPlayerArmor(canvas, e, x1, y, armorSnap);
+        }
+    }
+
+    /**
+     * Zeichnet die ausgerüstete Rüstung sichtbar über den Spieler-Sprite:
+     * Torso/Schulterplatten, Helm mit Visier/Kamm, Handschuhe, Stiefel und
+     * einen getönten Schild an der Seite. Koordinaten relativ zur 40x40-Tile,
+     * keine Allokationen pro Frame.
+     */
+    private void drawPlayerArmor(Canvas canvas, EntitySnap e, float x, float y,
+                                 PlayerSnap ps) {
+        if (ps.armorTier <= 0) {
+            return;
+        }
+        int tier = ps.armorTier > ArmorVisual.MAX_TIER
+                ? ArmorVisual.MAX_TIER : ps.armorTier;
+        int dir = dirIndex(e.orient);
+        boolean up = dir == 0;
+        boolean left = dir == 1;
+        boolean down = dir == 2;
+        boolean right = dir == 3;
+        int hi = ps.armorHighlight;
+        int mid = ps.armorMid;
+        int dark = ps.armorDark;
+
+        canvas.save();
+        canvas.translate(x, y);
+
+        if (ps.armorBody) {
+            float tx0 = left ? 9f : (right ? 15f : 11f);
+            float tx1 = left ? 25f : (right ? 31f : 29f);
+            float ty0 = 13f;
+            float ty1 = 26.5f;
+            armorOutlinePaint.setColor(0xCC140F0B);
+            canvas.drawRect(tx0 - 1f, ty0 - 1f, tx1 + 1f, ty1 + 1f, armorOutlinePaint);
+            armorFillPaint.setColor(mid);
+            canvas.drawRect(tx0, ty0, tx1, ty1, armorFillPaint);
+            armorFillPaint.setColor(hi);
+            canvas.drawRect(tx0 + 1f, ty0, tx1 - 1f, ty0 + 2f, armorFillPaint);
+            armorFillPaint.setColor(dark);
+            canvas.drawRect(tx0 + 1f, ty1 - 2f, tx1 - 1f, ty1, armorFillPaint);
+            float cx = (tx0 + tx1) * 0.5f;
+            armorFillPaint.setColor(dark);
+            canvas.drawRect(cx - 1f, ty0 + 3f, cx + 1f, ty1 - 2f, armorFillPaint);
+            if (left) {
+                drawArmorPad(canvas, 7f, 12f, 6f, 5f, hi, mid, dark);
+                drawArmorPad(canvas, 22f, 12f, 6f, 5f, hi, mid, dark);
+            } else if (right) {
+                drawArmorPad(canvas, 12f, 12f, 6f, 5f, hi, mid, dark);
+                drawArmorPad(canvas, 27f, 12f, 6f, 5f, hi, mid, dark);
+            } else {
+                drawArmorPad(canvas, 7f, 12f, 6f, 5f, hi, mid, dark);
+                drawArmorPad(canvas, 27f, 12f, 6f, 5f, hi, mid, dark);
+            }
+            if (tier >= ArmorVisual.TIER_STEEL) {
+                armorFillPaint.setColor(hi);
+                canvas.drawRect(cx - 2f, ty0 + 5f, cx + 2f, ty0 + 8f, armorFillPaint);
+            }
+        }
+
+        if (ps.armorHelmet) {
+            armorOutlinePaint.setColor(0xCC140F0B);
+            canvas.drawOval(10.5f, 0.5f, 29.5f, 12.5f, armorOutlinePaint);
+            armorFillPaint.setColor(mid);
+            canvas.drawOval(11.5f, 1.5f, 28.5f, 11.5f, armorFillPaint);
+            armorFillPaint.setColor(hi);
+            canvas.drawOval(13f, 2f, 27f, 6f, armorFillPaint);
+            armorFillPaint.setColor(dark);
+            if (down) {
+                canvas.drawRect(14f, 6.5f, 26f, 8.5f, armorFillPaint);
+                canvas.drawRect(19f, 8f, 21f, 11f, armorFillPaint);
+            } else if (up) {
+                canvas.drawRect(13f, 9f, 27f, 11.5f, armorFillPaint);
+            } else if (left) {
+                canvas.drawRect(12f, 6.5f, 20f, 8.5f, armorFillPaint);
+            } else {
+                canvas.drawRect(20f, 6.5f, 28f, 8.5f, armorFillPaint);
+            }
+            if (tier >= ArmorVisual.TIER_IRON) {
+                armorFillPaint.setColor(hi);
+                canvas.drawRect(17f, 0f, 23f, 2.5f, armorFillPaint);
+            }
+            if (tier >= ArmorVisual.TIER_STEEL) {
+                armorFillPaint.setColor(dark);
+                canvas.drawRect(18f, -1f, 22f, 1f, armorFillPaint);
+            }
+        }
+
+        if (ps.armorGloves) {
+            if (left) {
+                drawArmorPad(canvas, 5f, 21f, 5f, 5f, hi, mid, dark);
+                drawArmorPad(canvas, 22f, 21f, 5f, 5f, hi, mid, dark);
+            } else if (right) {
+                drawArmorPad(canvas, 13f, 21f, 5f, 5f, hi, mid, dark);
+                drawArmorPad(canvas, 29f, 21f, 5f, 5f, hi, mid, dark);
+            } else {
+                drawArmorPad(canvas, 4f, 21f, 5f, 5f, hi, mid, dark);
+                drawArmorPad(canvas, 31f, 21f, 5f, 5f, hi, mid, dark);
+            }
+        }
+
+        if (ps.armorShoes) {
+            armorOutlinePaint.setColor(0xCC140F0B);
+            canvas.drawRect(9f, 33f, 18f, 38.5f, armorOutlinePaint);
+            canvas.drawRect(22f, 33f, 31f, 38.5f, armorOutlinePaint);
+            armorFillPaint.setColor(dark);
+            canvas.drawRect(10f, 34f, 17f, 37.5f, armorFillPaint);
+            canvas.drawRect(23f, 34f, 30f, 37.5f, armorFillPaint);
+            armorFillPaint.setColor(mid);
+            canvas.drawRect(10f, 34f, 17f, 35.5f, armorFillPaint);
+            canvas.drawRect(23f, 34f, 30f, 35.5f, armorFillPaint);
+        }
+
+        if (ps.armorShield) {
+            float sx;
+            float sy;
+            if (down) {
+                sx = 25f;
+                sy = 16f;
+            } else if (up) {
+                sx = 1f;
+                sy = 15f;
+            } else if (left) {
+                sx = 0f;
+                sy = 14f;
+            } else {
+                sx = 26f;
+                sy = 14f;
+            }
+            float sw = 14f;
+            float sh = 18f;
+            if (shieldIcon != null) {
+                spriteDst.set(sx + 1.5f, sy + 1.5f, sx + 1.5f + sw, sy + 1.5f + sh);
+                canvas.drawBitmap(shieldIcon, null, spriteDst, armorShieldShadowPaint);
+                spriteDst.set(sx, sy, sx + sw, sy + sh);
+                Paint sp = tier >= 1 && tier < armorShieldPaints.length
+                        ? armorShieldPaints[tier] : armorShieldPaints[1];
+                canvas.drawBitmap(shieldIcon, null, spriteDst, sp);
+            } else {
+                armorOutlinePaint.setColor(0xCC140F0B);
+                canvas.drawRect(sx - 1f, sy - 1f, sx + sw + 1f, sy + sh + 1f,
+                        armorOutlinePaint);
+                armorFillPaint.setColor(mid);
+                canvas.drawRect(sx, sy, sx + sw, sy + sh, armorFillPaint);
+                armorFillPaint.setColor(dark);
+                canvas.drawRect(sx + sw * 0.5f, sy, sx + sw * 0.5f + 1.5f,
+                        sy + sh, armorFillPaint);
+            }
+        }
+
+        canvas.restore();
+    }
+
+    private void drawArmorPad(Canvas canvas, float x, float y, float w, float h,
+                              int hi, int mid, int dark) {
+        armorOutlinePaint.setColor(0xCC140F0B);
+        canvas.drawRect(x - 1f, y - 1f, x + w + 1f, y + h + 1f, armorOutlinePaint);
+        armorFillPaint.setColor(mid);
+        canvas.drawRect(x, y, x + w, y + h, armorFillPaint);
+        armorFillPaint.setColor(hi);
+        canvas.drawRect(x + 1f, y, x + w - 1f, y + 1.8f, armorFillPaint);
+        armorFillPaint.setColor(dark);
+        canvas.drawRect(x, y + h - 1.8f, x + w, y + h, armorFillPaint);
     }
 
     private static int dirIndex(MainModel.Richtung r) {
@@ -3250,6 +3505,15 @@ public final class GameView extends View implements Observer {
         int defence;
         int coins;
         MainModel.Richtung orient;
+        int armorTier;
+        boolean armorBody;
+        boolean armorHelmet;
+        boolean armorShield;
+        boolean armorGloves;
+        boolean armorShoes;
+        int armorHighlight;
+        int armorMid;
+        int armorDark;
     }
 
     private static final class AnimEvent {
