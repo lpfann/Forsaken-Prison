@@ -8,23 +8,23 @@ package com.lpfann.forsakenprison;
  */
 public final class Atmosphere {
 
-    public static final int DUST_COUNT = 26;
+    public static final int DUST_COUNT = 30;
     public static final float DUST_RADIUS_MIN = 0.6f;
     public static final float DUST_RADIUS_MAX = 1.5f;
-    public static final int DUST_ALPHA_MIN = 14;
-    public static final int DUST_ALPHA_MAX = 46;
+    public static final int DUST_ALPHA_MIN = 17;
+    public static final int DUST_ALPHA_MAX = 55;
 
-    public static final int EMBERS_PER_TORCH = 3;
+    public static final int EMBERS_PER_TORCH = 4;
     public static final long EMBER_CYCLE_MIN_MS = 900L;
     public static final long EMBER_CYCLE_MAX_MS = 1600L;
     public static final float EMBER_RISE_MIN = 20f;
     public static final float EMBER_RISE_MAX = 40f;
-    public static final float EMBER_RADIUS_MIN = 0.8f;
-    public static final float EMBER_RADIUS_MAX = 1.6f;
+    public static final float EMBER_RADIUS_MIN = 1.05f;
+    public static final float EMBER_RADIUS_MAX = 2.05f;
 
     public static final long SMOKE_CYCLE_MS = 2400L;
     public static final float SMOKE_RISE_MAX = 34f;
-    public static final int SMOKE_ALPHA_MAX = 20;
+    public static final int SMOKE_ALPHA_MAX = 24;
 
     public static final int MIST_COUNT = 4;
     public static final int MIST_ALPHA_MIN = 8;
@@ -34,10 +34,10 @@ public final class Atmosphere {
     public static final long FOOTSTEP_LIFETIME_MS = 400L;
     public static final float FOOTSTEP_MIN_DISTANCE = 4f;
 
-    public static final int LOOT_ALPHA_MIN = 20;
-    public static final int LOOT_ALPHA_MAX = 70;
+    public static final int LOOT_ALPHA_MIN = 24;
+    public static final int LOOT_ALPHA_MAX = 84;
 
-    public static final int SPARK_ALPHA_MAX = 230;
+    public static final int SPARK_ALPHA_MAX = 245;
     public static final float SPARK_DIST_MIN = 8f;
     public static final float SPARK_DIST_MAX = 30f;
 
@@ -100,7 +100,7 @@ public final class Atmosphere {
 
     public static int dustAlpha(int index, long nowMs) {
         double t = nowMs / 1000.0;
-        float base = 20f + 26f * hash(index, 41); // 20..46
+        float base = 24f + 31f * hash(index, 41); // 24..55
         float freq = 0.2f + 0.35f * hash(index, 42);
         float phase = hash(index, 43) * (float) TAU;
         float pulse = 0.70f + 0.30f * (0.5f + 0.5f * (float) Math.sin(t * TAU * freq + phase));
@@ -187,7 +187,7 @@ public final class Atmosphere {
                 + (hash(seed, 804) - 0.5f) * 6f * p;
     }
 
-    /** Sehr dezentes Rauch-Alpha 0..20 (sinusförmige Hüllkurve). */
+    /** Sehr dezentes Rauch-Alpha 0..24 (sinusförmige Hüllkurve). */
     public static int smokeAlpha(int tileX, int tileY, long nowMs) {
         float p = smokePhase(tileX, tileY, nowMs);
         float env = (float) Math.sin(Math.PI * p);

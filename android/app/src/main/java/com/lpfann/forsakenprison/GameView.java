@@ -74,13 +74,13 @@ public final class GameView extends View implements Observer {
     private static final long HOLD_REPEAT_INTERVAL_MS = 80L;
     private static final int LIGHTMAP_W = 320;
     private static final int LIGHTMAP_H = 200;
-    // Tiefes, kühles Ambient statt flachem Blauschleier (Alpha ~81%).
-    private static final int DARK_OVERLAY_COLOR = 0xCF070B15;
+    // Tiefes, kühles Ambient statt flachem Blauschleier (Alpha ~78%).
+    private static final int DARK_OVERLAY_COLOR = 0xC6070A14;
     private static final int LIGHT_MASK_SIZE = 192;
     private static final int MAX_TORCH_MASKS = 28;
     private static final float PLAYER_LIGHT_RADIUS_TILES = 5.1f;
     private static final float TORCH_LIGHT_RADIUS_TILES = 3.9f;
-    private static final int PLAYER_LIGHT_COLOR = 0xFFD2E0FF;
+    private static final int PLAYER_LIGHT_COLOR = 0xFFDCE4FF;
     private static final int TORCH_LIGHT_COLOR = 0xFFFFC07A;
     // Weiche Schatten: Spieler-Halo umschließt Ecken sanft, Fackeln etwas fester.
     private static final double PLAYER_OCCLUSION_STRENGTH = 0.42;
@@ -89,12 +89,13 @@ public final class GameView extends View implements Observer {
     private static final float TORCH_OVERLAY_INTENSITY_GAIN = 0.28f;
     // Additive Lichtschicht (Skalierung der Maskenfarbe pro Draw).
     private static final float TORCH_ADD_ALPHA = 47f;
-    private static final float PLAYER_ADD_ALPHA = 60f;
+    private static final float PLAYER_ADD_ALPHA = 20f;
     // Additiver Kern-Glow (Bloom) direkt an Flamme/Spieler.
     private static final float TORCH_CORE_GLOW_RADIUS_TILES = 1.1f;
-    private static final float PLAYER_CORE_GLOW_RADIUS_TILES = 1.7f;
+    private static final float PLAYER_CORE_GLOW_RADIUS_TILES = 1.2f;
     private static final float TORCH_CORE_GLOW_ALPHA = 55f;
-    private static final float PLAYER_CORE_GLOW_ALPHA = 50f;
+    // Kein sichtbarer Glow-Disk am Spieler (nur weiche Aufhellung über die Lichtmaske).
+    private static final float PLAYER_CORE_GLOW_ALPHA = 0f;
     // Weich gefeatherter Fog (1 Pixel pro Tile, bilinear skaliert).
     private static final int FOG_COLOR = 0xFA02040A;
     // Post-FX (nur bei aktiver Beleuchtung).
@@ -467,8 +468,9 @@ public final class GameView extends View implements Observer {
     }
 
     /**
-     * Weicher Kontaktschatten (64x32 ARGB): dunkle Mitte (Alpha ~122) fällt
-     * radial auf 0 ab; wird unter Einheiten auf den Boden skaliert.
+     * Weicher Kontaktschatten (64x32 ARGB): dunkle Mitte (Alpha ~158) fällt
+     * radial auf 0 ab, plus enger dunklerer Kern direkt unter den Füßen;
+     * wird unter Einheiten auf den Boden skaliert.
      */
     private static Bitmap createContactShadowBitmap() {
         int w = 64;
@@ -477,11 +479,16 @@ public final class GameView extends View implements Observer {
         Canvas c = new Canvas(bmp);
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         p.setShader(new RadialGradient(w / 2f, w / 2f, w / 2f,
-                new int[]{0x7A000000, 0x4D000000, 0x00000000},
+                new int[]{0x9E000000, 0x64000000, 0x00000000},
                 new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
+        Paint core = new Paint(Paint.ANTI_ALIAS_FLAG);
+        core.setShader(new RadialGradient(w / 2f, w / 2f, w / 4f,
+                new int[]{0x3A000000, 0x00000000}, new float[]{0f, 1f},
+                Shader.TileMode.CLAMP));
         c.save();
         c.scale(1f, h / (float) w);
         c.drawCircle(w / 2f, w / 2f, w / 2f, p);
+        c.drawCircle(w / 2f, w / 2f, w / 4f, core);
         c.restore();
         return bmp;
     }
@@ -1235,16 +1242,16 @@ public final class GameView extends View implements Observer {
         // 4) Wurfschatten (Wand oben) + Kontakt-AO an Wandkanten auf Boden
         Paint topShadow = new Paint(Paint.ANTI_ALIAS_FLAG);
         topShadow.setShader(new LinearGradient(0f, 0f, 0f, 14f,
-                0x5E000000, 0x00000000, Shader.TileMode.CLAMP));
+                0x68000000, 0x00000000, Shader.TileMode.CLAMP));
         Paint leftAo = new Paint(Paint.ANTI_ALIAS_FLAG);
         leftAo.setShader(new LinearGradient(0f, 0f, 4.5f, 0f,
-                0x2E000000, 0x00000000, Shader.TileMode.CLAMP));
+                0x33000000, 0x00000000, Shader.TileMode.CLAMP));
         Paint rightAo = new Paint(Paint.ANTI_ALIAS_FLAG);
         rightAo.setShader(new LinearGradient(0f, 0f, 4.5f, 0f,
-                0x00000000, 0x2E000000, Shader.TileMode.CLAMP));
+                0x00000000, 0x33000000, Shader.TileMode.CLAMP));
         Paint bottomAo = new Paint(Paint.ANTI_ALIAS_FLAG);
         bottomAo.setShader(new LinearGradient(0f, 0f, 0f, 3.5f,
-                0x00000000, 0x25000000, Shader.TileMode.CLAMP));
+                0x00000000, 0x29000000, Shader.TileMode.CLAMP));
         for (int y = 0; y < mh; y++) {
             for (int x = 0; x < mw; x++) {
                 if (mapRef[y][x] == '*') {
@@ -1529,11 +1536,13 @@ public final class GameView extends View implements Observer {
         lightDstRect.set(pcx - playerR, pcy - playerR, pcx + playerR, pcy + playerR);
         canvas.drawBitmap(pMask, null, lightDstRect, addPaint);
 
-        float playerCoreR = PLAYER_CORE_GLOW_RADIUS_TILES * FIELDSIZE * pulse;
-        addPaint.setAlpha(clampAlpha(PLAYER_CORE_GLOW_ALPHA * pulse));
-        lightDstRect.set(pcx - playerCoreR, pcy - playerCoreR,
-                pcx + playerCoreR, pcy + playerCoreR);
-        canvas.drawBitmap(playerGlowBitmap, null, lightDstRect, addPaint);
+        if (PLAYER_CORE_GLOW_ALPHA > 8f) {
+            float playerCoreR = PLAYER_CORE_GLOW_RADIUS_TILES * FIELDSIZE * pulse;
+            addPaint.setAlpha(clampAlpha(PLAYER_CORE_GLOW_ALPHA * pulse));
+            lightDstRect.set(pcx - playerCoreR, pcy - playerCoreR,
+                    pcx + playerCoreR, pcy + playerCoreR);
+            canvas.drawBitmap(playerGlowBitmap, null, lightDstRect, addPaint);
+        }
         addPaint.setAlpha(255);
     }
 
@@ -1644,7 +1653,7 @@ public final class GameView extends View implements Observer {
                     float er = Atmosphere.emberRadius(t[0], t[1], slot);
                     addFxPaint.setStyle(Paint.Style.FILL);
                     addFxPaint.setColor((slot & 1) == 0 ? 0xFFFFD27A : 0xFFFF9A3C);
-                    addFxPaint.setAlpha(clampAlpha(220f * ea));
+                    addFxPaint.setAlpha(clampAlpha(280f * ea));
                     canvas.drawCircle(ex, ey, er, addFxPaint);
                 }
             }
@@ -1785,20 +1794,20 @@ public final class GameView extends View implements Observer {
         }
         float cx = e.x - viewportx + FIELDSIZE / 2f;
         float cy = e.y - viewporty + 33f;
-        float w = 31f;
-        float h = 10.5f;
+        float w = 32f;
+        float h = 11f;
         if (isMonsterType(e.type)) {
             if ("Troll".equals(e.type)) {
-                w = 35f;
-                h = 12f;
+                w = 36f;
+                h = 12.5f;
                 cy += 1f;
             } else if ("Ork".equals(e.type) || "Knight".equals(e.type)) {
-                w = 33f;
-                h = 11f;
+                w = 34f;
+                h = 11.5f;
             }
         } else if ("Chest".equals(e.type)) {
-            w = 29f;
-            h = 9.5f;
+            w = 30f;
+            h = 10f;
         } else if ("Key".equals(e.type) || "Heart".equals(e.type) || "Coin".equals(e.type)) {
             w = 16f;
             h = 5.2f;
@@ -1914,7 +1923,7 @@ public final class GameView extends View implements Observer {
         int alpha = Atmosphere.lootGlowAlpha(seed, now);
         float cx = dx + FIELDSIZE / 2f;
         float cy = dy + FIELDSIZE / 2f + 2f;
-        float r = 18f + 4f * pulse;
+        float r = 20f + 4.5f * pulse;
         addFxPaint.setStyle(Paint.Style.FILL);
         addFxPaint.setAlpha(alpha);
         lightDstRect.set(cx - r, cy - r, cx + r, cy + r);
@@ -1923,8 +1932,8 @@ public final class GameView extends View implements Observer {
         float dotX = cx + 5f + (pulse - 0.5f) * 2f;
         float dotY = cy - 6f;
         addFxPaint.setColor(0xFFFFFFFF);
-        addFxPaint.setAlpha(Math.round(60f + 120f * pulse));
-        canvas.drawCircle(dotX, dotY, 1.4f, addFxPaint);
+        addFxPaint.setAlpha(Math.round(75f + 145f * pulse));
+        canvas.drawCircle(dotX, dotY, 1.6f, addFxPaint);
         addFxPaint.setAlpha(255);
     }
 
@@ -1932,7 +1941,7 @@ public final class GameView extends View implements Observer {
     private void drawHitSparks(Canvas canvas, float cx, float cy, int seed, long now) {
         int count = Atmosphere.sparkCount(seed);
         addFxPaint.setStyle(Paint.Style.STROKE);
-        addFxPaint.setStrokeWidth(2.2f);
+        addFxPaint.setStrokeWidth(2.4f);
         addFxPaint.setStrokeCap(Paint.Cap.ROUND);
         for (int i = 0; i < count; i++) {
             int alpha = Atmosphere.sparkAlpha(seed, i, now);
@@ -1943,7 +1952,7 @@ public final class GameView extends View implements Observer {
             float dist = Atmosphere.sparkDistance(seed, i, now);
             float dirX = (float) Math.cos(angle);
             float dirY = (float) Math.sin(angle);
-            float len = 4f + 3f * AnimationMath.hash01(seed, 950 + i);
+            float len = 4.5f + 3.5f * AnimationMath.hash01(seed, 950 + i);
             float x1 = cx + dirX * dist;
             float y1 = cy + dirY * dist * 0.8f;
             addFxPaint.setColor((i & 1) == 0 ? 0xFFFFF2B0 : 0xFFFFC85A);
