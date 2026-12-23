@@ -1662,13 +1662,16 @@ public final class GameView extends View implements Observer {
                             chestPopScale(e, anims, now));
                     break;
                 case "Ork":
-                    drawFrame(canvas, frame1D(orkimage, orkIndex(e.orient)), dx, dy);
+                    drawFrame(canvas, frame1D(orkimage, orkIndex(e.orient)),
+                            dx, idleBobY(e, dy, now));
                     break;
                 case "Knight":
-                    drawFrame(canvas, frame1D(knightimage, orkIndex(e.orient)), dx, dy);
+                    drawFrame(canvas, frame1D(knightimage, orkIndex(e.orient)),
+                            dx, idleBobY(e, dy, now));
                     break;
                 case "Troll":
-                    drawFrame(canvas, frame1D(trollimage, e.hit ? 1 : 0), dx, dy);
+                    drawFrame(canvas, frame1D(trollimage, e.hit ? 1 : 0),
+                            dx, idleBobY(e, dy, now));
                     break;
                 case "Stairs":
                     drawFrame(canvas, frame1D(stairsimage, 0), dx, dy);
@@ -1695,6 +1698,13 @@ public final class GameView extends View implements Observer {
                 canvas.drawRect(dx, dy, dx + FIELDSIZE, dy + FIELDSIZE, fxPaint);
             }
         }
+    }
+
+    private static float idleBobY(EntitySnap e, float y, long now) {
+        if (e.hit) {
+            return y;
+        }
+        return y + AnimationMath.idleBob(e.x / FIELDSIZE, e.y / FIELDSIZE, now);
     }
 
     private static float chestPopScale(EntitySnap e, List<AnimEvent> anims, long now) {

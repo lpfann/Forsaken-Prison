@@ -132,7 +132,7 @@ Gegenstände herum.
   rechts). Der Dungeon wird beim Generieren einmal in `dungeonBitmap`
   gecacht (keine Allokationen pro Frame): 2.5D-Wände mit heller Oberkante,
   dunkler 12-px-Front, Varianten und Rissen/Moos, Boden mit dezenter
-  Tönung, Haarriesen, Pfützen, Moos und Geröll an Wänden, weicher
+  Tönung, Haarrisse, Pfützen, Moos und Geröll an Wänden, weicher
   Wurfschatten/Kontakt-AO an Wandkanten. Zeichnet optional die dynamische
   Beleuchtung: Low-Res-Lightmap (320x200, skaliert) mit tiefem blauschwarzem
   Schleier (Alpha ~88 %), per `DST_OUT` ausgestanzten, schattenwerfenden
