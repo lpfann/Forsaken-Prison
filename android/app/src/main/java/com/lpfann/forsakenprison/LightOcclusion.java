@@ -13,27 +13,47 @@ package com.lpfann.forsakenprison;
  */
 public final class LightOcclusion {
 
-    /** Weichzeichnung der Maske (Box-Pass-Radius in Maskenpixeln, 2 Durchgänge). */
-    private static final int PENUMBRA_RADIUS = 2;
+    /** Standard-Occlusion (volle Schattenwirkung) für die 5-Argument-Variante. */
+    public static final double DEFAULT_OCCLUSION_STRENGTH = 1.0;
 
     private LightOcclusion() {
     }
 
     /**
      * Berechnet eine Maske der Größe {@code size x size} (row-major,
+     * Index {@code y * size + x}) mit voller Schattenwirkung
+     * ({@code occlusionStrength = 1}). Pixel außerhalb von {@code radiusTiles}
+     * sind 0.
+     */
+    public static byte[] computeMask(char[][] map, float originTileX, float originTileY,
+                                     float radiusTiles, int size) {
+        return computeMask(map, originTileX, originTileY, radiusTiles, size,
+                DEFAULT_OCCLUSION_STRENGTH);
+    }
+
+    /**
+     * Berechnet eine Maske der Größe {@code size x size} (row-major,
      * Index {@code y * size + x}). Pixel außerhalb von {@code radiusTiles}
      * sind 0; enthalten ist der radiale Falloff
-     * {@code (1 - (d/r)^2)^1.5} mal Sichtbarkeit (0 oder 1), anschließend
-     * zweifach separiert weichgezeichnet (Penumbra an Schattengrenzen).
+     * {@code (1 - (d/r)^2)^1.5} multipliziert mit
+     * {@code 1 - occlusionStrength + occlusionStrength * visibility}
+     * (visibility 0 oder 1 vor dem Blur), anschließend zweifach separiert
+     * weichgezeichnet (breitere Penumbra an Schattengrenzen).
+     *
+     * <p>{@code occlusionStrength = 0} liefert reines Radiallicht (Wände
+     * wirkungslos), {@code 1} die klassische volle Blockade; dazwischen
+     * bleibt hinter Wänden ein schwacher Rest (~1 - strength), damit
+     * Schatten weicher und weniger schwarz wirken.
      *
      * @param map          Tile-Karte; {@code null} oder leer = keine Occlusion
      * @param originTileX  Lichtursprung in Tile-Einheiten (z. B. Tile + 0.5)
      * @param originTileY  Lichtursprung in Tile-Einheiten
      * @param radiusTiles  Lichtradius in Tiles
      * @param size         Kantenlänge der quadratischen Maske in Pixeln
+     * @param occlusionStrength Schattenstärke 0..1 (geklemmt)
      */
     public static byte[] computeMask(char[][] map, float originTileX, float originTileY,
-                                     float radiusTiles, int size) {
+                                     float radiusTiles, int size, double occlusionStrength) {
         if (size <= 0) {
             return new byte[0];
         }
@@ -42,6 +62,13 @@ public final class LightOcclusion {
                 || Float.isNaN(originTileX) || Float.isNaN(originTileY)) {
             return mask;
         }
+        double strength = occlusionStrength;
+        if (Double.isNaN(strength) || strength < 0.0) {
+            strength = 0.0;
+        } else if (strength > 1.0) {
+            strength = 1.0;
+        }
+        double shadowFloor = 1.0 - strength;
         boolean occluded = hasCells(map);
         double half = size / 2.0;
         int[] buf = new int[size * size];
@@ -59,11 +86,13 @@ public final class LightOcclusion {
                 if (falloff <= 0.0) {
                     continue;
                 }
+                double visibility = 1.0;
                 if (occluded && !visible(map, originTileX, originTileY,
                         originTileX + dx, originTileY + dy)) {
-                    continue;
+                    visibility = 0.0;
                 }
-                int alpha = (int) Math.round(255.0 * falloff);
+                double factor = shadowFloor + strength * visibility;
+                int alpha = (int) Math.round(255.0 * falloff * factor);
                 if (alpha > 255) {
                     alpha = 255;
                 }
@@ -72,11 +101,13 @@ public final class LightOcclusion {
                 }
             }
         }
-        // Zwei separierbare Box-Pässe (horizontal + vertikal) als weiche Penumbra.
+        // Zwei separierbare Box-Pässe (horizontal + vertikal) als weiche
+        // Penumbra; Radius skaliert mit der Maskengröße (192 -> 6 px).
+        int blurRadius = Math.max(2, Math.round(size / 32f));
         int[] tmp = new int[size * size];
         for (int pass = 0; pass < 2; pass++) {
-            blurHorizontal(buf, tmp, size, PENUMBRA_RADIUS);
-            blurVertical(tmp, buf, size, PENUMBRA_RADIUS);
+            blurHorizontal(buf, tmp, size, blurRadius);
+            blurVertical(tmp, buf, size, blurRadius);
         }
         // Außerhalb des Radius bleibt die Maske exakt 0 (kein Leck am Rand).
         for (int y = 0; y < size; y++) {

@@ -63,10 +63,17 @@ Touch (Landscape):
   ausgeschalteter Beleuchtung ist der Button abgedunkelt und das Spiel zeigt
   wieder den klassischen hellen Look (Fog-of-War bleibt, inklusive weich
   gefeathertem Nebel). Bei aktiver Beleuchtung: tiefes kühles Ambient,
-  schattenwerfende Lichtmasken für Fackeln (warm) und Spieler (kühl) via
-  DDA-Sichtbarkeit, additive Lichtschicht/Bloom, weicher bilinear skalierter
+  schattenwerfende Lichtmasken für Fackeln (warm) und Spieler (kühl, klarer
+  Halo) via DDA-Sichtbarkeit mit weicher, abgeschwächter Occlusion (hinter
+  Wänden bleibt ein schwacher Rest statt Schwarz, breitere Penumbra),
+  additive Lichtschicht/Bloom, weicher bilinear skalierter
   Fog-of-War (1 Pixel pro Tile), dezente Vignette, animiertes Filmkorn und
-  ein pulsierender roter Rand bei ≤ 35 % HP.
+  ein pulsierender roter Rand bei ≤ 35 % HP. Zusätzlich Atmosphäre und
+  Effekte nur bei aktiver Beleuchtung: langsam driftende Staubmotten,
+  Fackel-Glutfunken und dezente Rauchfahnen, weiche Bodennebel-Schleier,
+  Laufstaub an den Füßen bei Bewegung, pulsierender Loot-Glanz (Schlüssel/
+  Münze/Herz), radiale Trefferfunken, additiver Pfeilschweif samt
+  Spitzenglühen sowie weichere Treffer-Flashs.
 - **Inventar** (oben rechts, links neben Menü): öffnet den Inventar-Bildschirm
   als zentriertes, deckendes Panel (dunkler Scrim dahinter) und pausiert das Spiel. Links stehen
   Waffen (Waffe und Bogen mit Schaden/Reichweite), Rüstungsslots, Werte und Trankvorräte fest sichtbar, rechts die
@@ -135,22 +142,34 @@ Gegenstände herum.
   Tönung, Haarrisse, Pfützen, Moos und Geröll an Wänden, weicher
   Wurfschatten/Kontakt-AO an Wandkanten. Zeichnet optional die dynamische
   Beleuchtung: Low-Res-Lightmap (320x200, skaliert) mit tiefem blauschwarzem
-  Schleier (Alpha ~88 %), per `DST_OUT` ausgestanzten, schattenwerfenden
-  Lichtmasken (Spieler ~4,8 Tiles kühl, Fackeln ~3,8 Tiles warm mit
-  deterministischem Flackern; glatte 192er-Masken mit weicher Penumbra pro
-  Tile gecacht, Torch-Cache ≤ 28 Einträge), additiver farbiger Lichtschicht
+  Schleier (Alpha ~81 %), per `DST_OUT` ausgestanzten, schattenwerfenden
+  Lichtmasken (Spieler ~5,1 Tiles kühl mit sanfter Occlusion ~0,42,
+  Fackeln ~3,9 Tiles warm mit ~0,66 und deterministischem Flackern; glatte
+  192er-Masken mit weicher Penumbra und Restlicht hinter Wänden pro Tile
+  gecacht, Torch-Cache ≤ 28 Einträge), additiver farbiger Lichtschicht
   + Kern-Bloom, 4-Frame-Fackel-Sprites (`src/resources/torch.png`, 8 fps),
   weichem Fog-of-War (1 Pixel/Tile, bilinear auf Map-Größe skaliert) danach
   sowie Screen-Post-FX (Vignette, subtiles Filmkorn, roter Niedrig-HP-Puls)
-  vor dem HUD. Einheiten werfen weiche Kontaktschatten (vorgefertigte
-  64x32-Ellipse, unter allen Sprites) und stehen mit leichtem, deterministischem
-  Atem-Bob. Deaktiviert wird Fackel-Sprite, Schleier, Masken, Glow und Post-FX
-  komplett übersprungen; Kontaktschatten/Bodendeko bleiben.
+  vor dem HUD. Dazwischen liegt die gecachte Atmosphäre (26 Staubmotten,
+  3 Glutfunken + Rauchfahne pro sichtbarer Fackel, 4 Bodennebel-Schleier,
+  Ringpuffer für 6 Laufstaub-Wolken, Loot-Glanz, Trefferfunken und
+  Pfeilschweif; feste Anzahlen, keine Allokationen pro Frame). Einheiten
+  werfen weiche Kontaktschatten (vorgefertigte 64x32-Ellipse, unter allen
+  Sprites) und stehen mit leichtem, deterministischem Atem-Bob. Deaktiviert
+  wird Beleuchtung inkl. Fackel-Sprites, Schleier, Masken, Glow, Atmosphäre,
+  Partikel-Effekten und Post-FX komplett übersprungen; Kontaktschatten/
+  Bodendeko bleiben.
 - `LightOcclusion`: reine Java-Helfer für schattenwerfende Lichtmasken
-  (radialer Falloff `(1-(d/r)^2)^1.5` × DDA-Line-of-Sight, zweifach
-  separierter Box-Blur als Penumbra; Zellen `!= ' '` blockieren, der Ursprung
-  darf seine eigene Zelle verlassen, konservative Eckprüfung gegen
-  Diagonal-Leaks, außerhalb des Radius exakt 0, unit-testbar).
+  (radialer Falloff `(1-(d/r)^2)^1.5` × weicher Sichtbarkeit
+  `1 - strength + strength * visibility` mit DDA-Line-of-Sight, zweifach
+  separierter Box-Blur als breitere Penumbra (Radius skaliert mit Maskengröße);
+  Zellen `!= ' '` blockieren, der Ursprung darf seine eigene Zelle verlassen,
+  konservative Eckprüfung gegen Diagonal-Leaks, `strength` 0..1 geklemmt,
+  außerhalb des Radius exakt 0, unit-testbar).
+- `Atmosphere`: reine Java-Helfer für deterministische Atmosphäre/Effekte
+  (Staub-Drift/Wrap/Größe/Alpha, Glut-Zyklus/Aufstieg/Drift/Blenden,
+  Rauchfahne, Nebel-Wrap, Laufstaub-Schwelle/Fade, Loot-Puls, Funkenzahl/
+  -winkel/-abstand; Android-frei, unit-testbar).
 - `DungeonDecor`: reine Java-Helfer für deterministische, Android-freie
   Dungeon-Deko aus Tile-Koordinaten (Boden-/Wandtönung, Risse, Pfützen nur
   auf Boden und nicht an Türen, Moos/Geröll an Wänden, Wandvarianten,
@@ -200,10 +219,14 @@ Gegenstände herum.
 - `LightingLayoutTest`: deterministische Fackelplatzierung/Abstände,
   Wand-/Tür-Regeln, Fog-Sichtbarkeit, Flacker-/Puls-Grenzen, Niedrig-HP-Puls,
   Flammen-Frames.
-- `LightOcclusionTest`: offene Korridore, Wandblockade, Diagonal-Leaks,
-  wandmontierte Fackel-Ursprünge, Radius-/Falloff-Monotonie, Penumbra-
-  Zwischenwerte an Schattenkanten, dicke Wände ohne Leck hinter der
-  Penumbra, Determinismus, null/leere Karten.
+- `LightOcclusionTest`: offene Korridore, weiche Restlicht-Werte hinter
+  Wänden (deutlich unter offenem Licht), Diagonal-Leaks, wandmontierte
+  Fackel-Ursprünge, Radius-/Falloff-Monotonie, Penumbra-Zwischenwerte,
+  `occlusionStrength` (0 = reines Radiallicht, monoton steigender Schatten,
+  Klemmen), Determinismus, null/leere Karten.
+- `AtmosphereTest`: Staub-Grenzen/Determinismus, Glut-Zyklus/Aufstieg/Blenden,
+  Rauch-Alpha ≤ 20, Nebel-Wrap/Breiten, Laufstaub-Schwelle und Fade,
+  Loot-Glanz-Pulsbereich, begrenzte Funkenzahl/-abstände/-alpha.
 - `DungeonDecorTest`: Determinismus, Tönungs-/Varianten-Grenzen, sparsame
   Verteilung von Rissen/Pfützen/Moos/Geröll/Wandvarianten, Pfützen nie auf
   Wänden oder neben Türen.

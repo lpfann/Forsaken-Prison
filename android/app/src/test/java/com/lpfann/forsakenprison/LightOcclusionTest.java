@@ -12,6 +12,8 @@ public class LightOcclusionTest {
 
     private static final int SIZE = 128;
     private static final float RADIUS = 4f;
+    /** Weiche Schattenstärke wie Fackel/Spieler in GameView. */
+    private static final double SOFT = 0.65;
 
     private static char[][] openMap(int w, int h) {
         char[][] map = new char[h][w];
@@ -41,7 +43,7 @@ public class LightOcclusionTest {
             map[13][i] = '*';
             map[i][1] = '*';
         }
-        byte[] mask = LightOcclusion.computeMask(map, 7.5f, 7.5f, RADIUS, SIZE);
+        byte[] mask = LightOcclusion.computeMask(map, 7.5f, 7.5f, RADIUS, SIZE, SOFT);
         assertTrue(alphaAt(mask, SIZE, RADIUS, 1.0f, 0f) > 150);
         assertTrue(alphaAt(mask, SIZE, RADIUS, 2.0f, 0f) > 90);
         assertTrue(alphaAt(mask, SIZE, RADIUS, 3.0f, 0f) > 20);
@@ -49,24 +51,32 @@ public class LightOcclusionTest {
     }
 
     @Test
-    public void solidWallBlocksSampleBehindIt() {
+    public void solidWallSoftensBehindIntoFaintResidualNotBlack() {
         char[][] map = openMap(15, 15);
-        // Einzelne 1-Tile-Wand östlich des Ursprungs
         map[7][9] = '*';
-        byte[] mask = LightOcclusion.computeMask(map, 7.5f, 7.5f, RADIUS, SIZE);
-        // Vor der Wand (Tile x=8) noch sichtbar
-        assertTrue(alphaAt(mask, SIZE, RADIUS, 1.0f, 0f) > 180);
-        // Hinter der Wand (Tile x=10) vollständig blockiert
-        assertEquals(0, alphaAt(mask, SIZE, RADIUS, 3.0f, 0f));
+        byte[] open = LightOcclusion.computeMask(null, 7.5f, 7.5f, RADIUS, SIZE, SOFT);
+        byte[] mask = LightOcclusion.computeMask(map, 7.5f, 7.5f, RADIUS, SIZE, SOFT);
+        // Vor der Wand (Tile x=8) noch hell
+        assertTrue(alphaAt(mask, SIZE, RADIUS, 1.0f, 0f) > 170);
+        int openAt3 = alphaAt(open, SIZE, RADIUS, 3.0f, 0f);
+        int behind = alphaAt(mask, SIZE, RADIUS, 3.0f, 0f);
+        assertTrue("Hinter der Wand bleibt ein schwacher Rest, war " + behind, behind > 0);
+        assertTrue("Rest muss deutlich unter offenem Licht liegen: behind=" + behind
+                + " open=" + openAt3, behind < openAt3 * 0.55);
     }
 
     @Test
     public void wallBlocksAlsoDiagonallyBehind() {
         char[][] map = openMap(15, 15);
         map[7][9] = '*';
-        byte[] mask = LightOcclusion.computeMask(map, 7.5f, 7.5f, RADIUS, SIZE);
+        byte[] open = LightOcclusion.computeMask(null, 7.5f, 7.5f, RADIUS, SIZE, SOFT);
+        byte[] mask = LightOcclusion.computeMask(map, 7.5f, 7.5f, RADIUS, SIZE, SOFT);
         // (3.2, 0.8) liegt deutlich hinter der Wand (Strahl kreuzt Tile x=9)
-        assertEquals(0, alphaAt(mask, SIZE, RADIUS, 3.2f, 0.8f));
+        int behind = alphaAt(mask, SIZE, RADIUS, 3.2f, 0.8f);
+        int openAt = alphaAt(open, SIZE, RADIUS, 3.2f, 0.8f);
+        assertTrue("Diagonaler Rest muss vorhanden sein, war " + behind, behind > 0);
+        assertTrue("Diagonal deutlich dunkler als offen: behind=" + behind
+                + " open=" + openAt, behind < openAt * 0.55);
     }
 
     @Test
@@ -76,8 +86,12 @@ public class LightOcclusionTest {
         // exakt durch die gemeinsame Ecke (Weltpunkt (9, 8) bei Ursprung 7.5,7.5).
         map[7][9] = '*';
         map[8][8] = '*';
-        byte[] mask = LightOcclusion.computeMask(map, 7.5f, 7.5f, RADIUS, SIZE);
-        assertEquals(0, alphaAt(mask, SIZE, RADIUS, 3.0f, 1.0f));
+        byte[] open = LightOcclusion.computeMask(null, 7.5f, 7.5f, RADIUS, SIZE, SOFT);
+        byte[] mask = LightOcclusion.computeMask(map, 7.5f, 7.5f, RADIUS, SIZE, SOFT);
+        int corner = alphaAt(mask, SIZE, RADIUS, 3.0f, 1.0f);
+        int openAt = alphaAt(open, SIZE, RADIUS, 3.0f, 1.0f);
+        assertTrue("Kein Leck durch die Ecke: corner=" + corner + " open=" + openAt,
+                corner < openAt * 0.55);
     }
 
     @Test
@@ -94,14 +108,17 @@ public class LightOcclusionTest {
             }
         }
         map[5][8] = '*';
-        byte[] mask = LightOcclusion.computeMask(map, 8.5f, 7.5f, RADIUS, SIZE);
+        byte[] open = LightOcclusion.computeMask(null, 8.5f, 7.5f, RADIUS, SIZE, SOFT);
+        byte[] mask = LightOcclusion.computeMask(map, 8.5f, 7.5f, RADIUS, SIZE, SOFT);
         // Angrenzender Boden direkt rechts wird hell
         assertTrue(alphaAt(mask, SIZE, RADIUS, 1.0f, 0f) > 170);
         assertTrue(alphaAt(mask, SIZE, RADIUS, 1.3f, 0f) > 100);
         // In der Ursprungszelle selbst sichtbar
         assertTrue(alphaAt(mask, SIZE, RADIUS, 0f, 0f) > 200);
-        // Nicht durch die Wand auf die andere Seite (11,7)
-        assertEquals(0, alphaAt(mask, SIZE, RADIUS, 3.0f, 0f));
+        // Auf der anderen Seite der Wand nur schwacher Rest, kein volles Licht.
+        int behind = alphaAt(mask, SIZE, RADIUS, 3.0f, 0f);
+        int openAt = alphaAt(open, SIZE, RADIUS, 3.0f, 0f);
+        assertTrue("Hinter der Wand nur Rest, war " + behind, behind > 0 && behind < openAt * 0.55);
     }
 
     @Test
@@ -111,14 +128,18 @@ public class LightOcclusionTest {
         map[7][9] = '*';   // angrenzende Wand
         map[7][10] = '*';  // dahinter
         map[7][11] = ' ';  // dahinter Boden
-        byte[] mask = LightOcclusion.computeMask(map, 8.5f, 7.5f, RADIUS, SIZE);
-        assertEquals(0, alphaAt(mask, SIZE, RADIUS, 3.0f, 0f));
+        byte[] open = LightOcclusion.computeMask(null, 8.5f, 7.5f, RADIUS, SIZE, SOFT);
+        byte[] mask = LightOcclusion.computeMask(map, 8.5f, 7.5f, RADIUS, SIZE, SOFT);
+        int behind = alphaAt(mask, SIZE, RADIUS, 3.0f, 0f);
+        int openAt = alphaAt(open, SIZE, RADIUS, 3.0f, 0f);
+        assertTrue("Hinter zwei Wänden nur Rest: behind=" + behind + " open=" + openAt,
+                behind > 0 && behind < openAt * 0.55);
     }
 
     @Test
     public void outsideRadiusIsZeroAndCenterIsBright() {
         char[][] map = openMap(15, 15);
-        byte[] mask = LightOcclusion.computeMask(map, 7.5f, 7.5f, RADIUS, SIZE);
+        byte[] mask = LightOcclusion.computeMask(map, 7.5f, 7.5f, RADIUS, SIZE, SOFT);
         assertEquals(0, mask[0] & 0xFF);
         assertEquals(0, mask[SIZE - 1] & 0xFF);
         assertEquals(0, mask[(SIZE - 1) * SIZE] & 0xFF);
@@ -131,7 +152,7 @@ public class LightOcclusionTest {
     @Test
     public void radialFalloffIsMonotonic() {
         char[][] map = openMap(15, 15);
-        byte[] mask = LightOcclusion.computeMask(map, 7.5f, 7.5f, RADIUS, SIZE);
+        byte[] mask = LightOcclusion.computeMask(map, 7.5f, 7.5f, RADIUS, SIZE, SOFT);
         int prev = Integer.MAX_VALUE;
         for (float d = 0.25f; d < RADIUS; d += 0.5f) {
             int a = alphaAt(mask, SIZE, RADIUS, d, 0f);
@@ -149,7 +170,7 @@ public class LightOcclusionTest {
     public void shadowEdgeHasIntermediatePenumbraAlpha() {
         char[][] map = openMap(15, 15);
         map[7][9] = '*';
-        byte[] mask = LightOcclusion.computeMask(map, 7.5f, 7.5f, RADIUS, SIZE);
+        byte[] mask = LightOcclusion.computeMask(map, 7.5f, 7.5f, RADIUS, SIZE, SOFT);
         int litBefore = alphaAt(mask, SIZE, RADIUS, 1.5f, 0f);
         int intermediate = 0;
         // Horizontal über die Schattenkante hinter der Wand scannen.
@@ -164,21 +185,71 @@ public class LightOcclusionTest {
         }
         assertTrue("Schattenkante braucht Zwischenwerte (Penumbra)", intermediate >= 3);
         assertTrue("Vor der Wand muss hell sein", litBefore > 150);
-        // Deutlich hinter der Penumbra wieder 0.
-        assertEquals(0, alphaAt(mask, SIZE, RADIUS, 3.0f, 0f));
-        assertEquals(0, alphaAt(mask, SIZE, RADIUS, 3.4f, 0f));
+        // Hinter der Wand weicher Rest, deutlich dunkler als davor.
+        int behind = alphaAt(mask, SIZE, RADIUS, 3.0f, 0f);
+        assertTrue("Rest hinter Wand erwartet, war " + behind, behind > 0);
+        assertTrue("Hinter Wand muss dunkler als davor sein", behind < litBefore * 0.55);
     }
 
     @Test
-    public void thickWallBlocksCompletelyBeyondPenumbra() {
+    public void thickWallBlocksMuchStrongerThanSoftSingleWall() {
         char[][] map = openMap(15, 15);
         map[7][9] = '*';
         map[7][10] = '*';
-        byte[] mask = LightOcclusion.computeMask(map, 7.5f, 7.5f, RADIUS, SIZE);
-        assertEquals(0, alphaAt(mask, SIZE, RADIUS, 3.0f, 0f));
-        assertEquals(0, alphaAt(mask, SIZE, RADIUS, 3.5f, 0f));
+        byte[] open = LightOcclusion.computeMask(null, 7.5f, 7.5f, RADIUS, SIZE, SOFT);
+        byte[] mask = LightOcclusion.computeMask(map, 7.5f, 7.5f, RADIUS, SIZE, SOFT);
+        int behind = alphaAt(mask, SIZE, RADIUS, 3.5f, 0f);
+        int openAt = alphaAt(open, SIZE, RADIUS, 3.5f, 0f);
+        assertTrue("Rest hinter dicker Wand, war " + behind, behind > 0);
+        assertTrue("Dicke Wand deutlich dunkler: behind=" + behind + " open=" + openAt,
+                behind < openAt * 0.55);
         // Die angestrahlte Wandfläche selbst darf noch Licht zeigen.
         assertTrue(alphaAt(mask, SIZE, RADIUS, 2.0f, 0f) > 0);
+    }
+
+    @Test
+    public void occlusionStrengthZeroIsPureRadial() {
+        char[][] map = openMap(15, 15);
+        map[7][9] = '*';
+        byte[] open = LightOcclusion.computeMask(null, 7.5f, 7.5f, RADIUS, SIZE, 0.0);
+        byte[] noShadow = LightOcclusion.computeMask(map, 7.5f, 7.5f, RADIUS, SIZE, 0.0);
+        assertArrayEquals("Stärke 0 entspricht reinem Radiallicht", open, noShadow);
+        assertTrue(alphaAt(noShadow, SIZE, RADIUS, 3.0f, 0f) > 0);
+    }
+
+    @Test
+    public void occlusionStrengthIsMonotonicBehindWall() {
+        char[][] map = openMap(15, 15);
+        map[7][9] = '*';
+        int previous = Integer.MAX_VALUE;
+        double[] strengths = {0.0, 0.25, 0.5, 0.75, 1.0};
+        for (double strength : strengths) {
+            byte[] mask = LightOcclusion.computeMask(map, 7.5f, 7.5f, RADIUS, SIZE, strength);
+            int behind = alphaAt(mask, SIZE, RADIUS, 3.0f, 0f);
+            assertTrue("Schatten darf mit Stärke nicht heller werden: strength=" + strength
+                    + " a=" + behind + " prev=" + previous, behind <= previous);
+            previous = behind;
+        }
+        byte[] none = LightOcclusion.computeMask(map, 7.5f, 7.5f, RADIUS, SIZE, 0.0);
+        byte[] soft = LightOcclusion.computeMask(map, 7.5f, 7.5f, RADIUS, SIZE, SOFT);
+        byte[] full = LightOcclusion.computeMask(map, 7.5f, 7.5f, RADIUS, SIZE, 1.0);
+        int aNone = alphaAt(none, SIZE, RADIUS, 3.0f, 0f);
+        int aSoft = alphaAt(soft, SIZE, RADIUS, 3.0f, 0f);
+        int aFull = alphaAt(full, SIZE, RADIUS, 3.0f, 0f);
+        assertTrue("Stärke 0 heller als weich: " + aNone + " > " + aSoft, aNone > aSoft);
+        assertTrue("Volle Stärke dunkler als weich: " + aSoft + " > " + aFull, aSoft > aFull);
+    }
+
+    @Test
+    public void occlusionStrengthIsClamped() {
+        char[][] map = openMap(15, 15);
+        map[7][9] = '*';
+        byte[] full = LightOcclusion.computeMask(map, 7.5f, 7.5f, RADIUS, SIZE, 1.0);
+        byte[] over = LightOcclusion.computeMask(map, 7.5f, 7.5f, RADIUS, SIZE, 5.0);
+        assertArrayEquals(full, over);
+        byte[] none = LightOcclusion.computeMask(map, 7.5f, 7.5f, RADIUS, SIZE, 0.0);
+        byte[] under = LightOcclusion.computeMask(map, 7.5f, 7.5f, RADIUS, SIZE, -2.0);
+        assertArrayEquals(none, under);
     }
 
     @Test
@@ -186,8 +257,8 @@ public class LightOcclusionTest {
         char[][] map = openMap(15, 15);
         map[7][9] = '*';
         map[8][9] = '*';
-        byte[] a = LightOcclusion.computeMask(map, 7.5f, 7.5f, RADIUS, SIZE);
-        byte[] b = LightOcclusion.computeMask(map, 7.5f, 7.5f, RADIUS, SIZE);
+        byte[] a = LightOcclusion.computeMask(map, 7.5f, 7.5f, RADIUS, SIZE, SOFT);
+        byte[] b = LightOcclusion.computeMask(map, 7.5f, 7.5f, RADIUS, SIZE, SOFT);
         assertArrayEquals(a, b);
     }
 

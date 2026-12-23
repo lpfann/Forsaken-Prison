@@ -74,29 +74,32 @@ public final class GameView extends View implements Observer {
     private static final long HOLD_REPEAT_INTERVAL_MS = 80L;
     private static final int LIGHTMAP_W = 320;
     private static final int LIGHTMAP_H = 200;
-    // Tiefes, kühles Ambient statt flachem Blauschleier (Alpha ~88%).
-    private static final int DARK_OVERLAY_COLOR = 0xE0070A12;
+    // Tiefes, kühles Ambient statt flachem Blauschleier (Alpha ~81%).
+    private static final int DARK_OVERLAY_COLOR = 0xCF070B15;
     private static final int LIGHT_MASK_SIZE = 192;
     private static final int MAX_TORCH_MASKS = 28;
-    private static final float PLAYER_LIGHT_RADIUS_TILES = 4.8f;
-    private static final float TORCH_LIGHT_RADIUS_TILES = 3.8f;
-    private static final int PLAYER_LIGHT_COLOR = 0xFFD8E4FF;
-    private static final int TORCH_LIGHT_COLOR = 0xFFFFBE78;
+    private static final float PLAYER_LIGHT_RADIUS_TILES = 5.1f;
+    private static final float TORCH_LIGHT_RADIUS_TILES = 3.9f;
+    private static final int PLAYER_LIGHT_COLOR = 0xFFD2E0FF;
+    private static final int TORCH_LIGHT_COLOR = 0xFFFFC07A;
+    // Weiche Schatten: Spieler-Halo umschließt Ecken sanft, Fackeln etwas fester.
+    private static final double PLAYER_OCCLUSION_STRENGTH = 0.42;
+    private static final double TORCH_OCCLUSION_STRENGTH = 0.66;
     private static final float TORCH_OVERLAY_MIN_INTENSITY = 0.72f;
     private static final float TORCH_OVERLAY_INTENSITY_GAIN = 0.28f;
     // Additive Lichtschicht (Skalierung der Maskenfarbe pro Draw).
-    private static final float TORCH_ADD_ALPHA = 50f;
-    private static final float PLAYER_ADD_ALPHA = 30f;
+    private static final float TORCH_ADD_ALPHA = 47f;
+    private static final float PLAYER_ADD_ALPHA = 60f;
     // Additiver Kern-Glow (Bloom) direkt an Flamme/Spieler.
     private static final float TORCH_CORE_GLOW_RADIUS_TILES = 1.1f;
-    private static final float PLAYER_CORE_GLOW_RADIUS_TILES = 1.6f;
+    private static final float PLAYER_CORE_GLOW_RADIUS_TILES = 1.7f;
     private static final float TORCH_CORE_GLOW_ALPHA = 55f;
-    private static final float PLAYER_CORE_GLOW_ALPHA = 24f;
+    private static final float PLAYER_CORE_GLOW_ALPHA = 50f;
     // Weich gefeatherter Fog (1 Pixel pro Tile, bilinear skaliert).
     private static final int FOG_COLOR = 0xFA02040A;
     // Post-FX (nur bei aktiver Beleuchtung).
     private static final int VIGNETTE_CENTER_COLOR = 0x00000000;
-    private static final int VIGNETTE_EDGE_COLOR = 0x88000008;
+    private static final int VIGNETTE_EDGE_COLOR = 0x70000008;
     private static final float VIGNETTE_INNER_STOP = 0.55f;
     private static final int LOW_HP_EDGE_COLOR = 0xFFFF2018;
     private static final float LOW_HP_THRESHOLD = 0.35f;
@@ -169,15 +172,31 @@ public final class GameView extends View implements Observer {
     private Canvas lightCanvas;
     private Bitmap torchGlowBitmap;
     private Bitmap playerGlowBitmap;
+    private Bitmap goldGlowBitmap;
+    private Bitmap heartGlowBitmap;
+    private Bitmap smokeBitmap;
+    private Bitmap mistBitmap;
+    private Bitmap dustPuffBitmap;
     private final Paint lightPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final Paint maskPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final Paint glowPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final Paint addPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+    private final Paint addFxPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+    private final Paint softPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final Paint fogPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
     private final PorterDuffXfermode dstOut = new PorterDuffXfermode(PorterDuff.Mode.DST_OUT);
     private final PorterDuffXfermode addMode = new PorterDuffXfermode(PorterDuff.Mode.ADD);
     private final RectF lightDstRect = new RectF();
     private final RectF fogDstRect = new RectF();
+
+    // Laufstaub (Ringpuffer, feste Größe, keine Allokation pro Frame).
+    private final float[] footstepDustX = new float[Atmosphere.MAX_FOOTSTEP_PUFFS];
+    private final float[] footstepDustY = new float[Atmosphere.MAX_FOOTSTEP_PUFFS];
+    private final long[] footstepDustStart = new long[Atmosphere.MAX_FOOTSTEP_PUFFS];
+    private int footstepDustHead = 0;
+    private int footstepDustCount = 0;
+    private float lastFootX = -1f;
+    private float lastFootY = -1f;
 
     // Gecachte schattenwerfende Lichtmasken (nur UI-Thread).
     private final Map<Long, Bitmap> torchMaskCache = new HashMap<>();
@@ -282,6 +301,7 @@ public final class GameView extends View implements Observer {
         logBgPaint.setColor(0xDD000000);
         controlStrokePaint.setStyle(Paint.Style.STROKE);
         addPaint.setXfermode(addMode);
+        addFxPaint.setXfermode(addMode);
 
         loadAssets();
         initGrain();
@@ -372,6 +392,10 @@ public final class GameView extends View implements Observer {
             return;
         }
         lightingEnabled = enabled;
+        lastFootX = -1f;
+        lastFootY = -1f;
+        footstepDustHead = 0;
+        footstepDustCount = 0;
         invalidate();
     }
 
@@ -443,7 +467,7 @@ public final class GameView extends View implements Observer {
     }
 
     /**
-     * Weicher Kontaktschatten (64x32 ARGB): dunkle Mitte (Alpha ~102) fällt
+     * Weicher Kontaktschatten (64x32 ARGB): dunkle Mitte (Alpha ~122) fällt
      * radial auf 0 ab; wird unter Einheiten auf den Boden skaliert.
      */
     private static Bitmap createContactShadowBitmap() {
@@ -453,7 +477,7 @@ public final class GameView extends View implements Observer {
         Canvas c = new Canvas(bmp);
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         p.setShader(new RadialGradient(w / 2f, w / 2f, w / 2f,
-                new int[]{0x66000000, 0x40000000, 0x00000000},
+                new int[]{0x7A000000, 0x4D000000, 0x00000000},
                 new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
         c.save();
         c.scale(1f, h / (float) w);
@@ -568,6 +592,10 @@ public final class GameView extends View implements Observer {
             prevLevelUpEffects = new IdentityHashMap<>();
             prevPlayerHp = -1;
         }
+        footstepDustHead = 0;
+        footstepDustCount = 0;
+        lastFootX = -1f;
+        lastFootY = -1f;
     }
 
     @Override
@@ -915,11 +943,14 @@ public final class GameView extends View implements Observer {
                 canvas.drawBitmap(dungeonBitmap, -viewportx, -viewporty, spritePaint);
             }
             if (lightingEnabled) {
+                ensureLightBitmaps();
+                updateFootstepDust(ps, nowMillis);
                 drawTorches(canvas, mapRef, fogRef, nowMillis);
             }
             drawEntities(canvas, anims, nowMillis);
             if (lightingEnabled) {
                 drawLighting(canvas, mapRef, fogRef, ps, nowMillis);
+                drawAtmosphere(canvas, mapRef, fogRef, nowMillis);
             }
             if (fogBitmap != null) {
                 fogDstRect.set(-viewportx, -viewporty,
@@ -1083,15 +1114,15 @@ public final class GameView extends View implements Observer {
                     float ph = 10f + DungeonDecor.hash01(x, y, 304) * 4f;
                     oval.set(pcx - pw / 2f, pcy - ph / 2f, pcx + pw / 2f, pcy + ph / 2f);
                     fill.setColor(0xFF1E2B36);
-                    fill.setAlpha(92);
+                    fill.setAlpha(100);
                     c.drawOval(oval, fill);
                     oval.inset(1.5f, 1.2f);
                     fill.setColor(0xFF3A5262);
-                    fill.setAlpha(108);
+                    fill.setAlpha(118);
                     c.drawOval(oval, fill);
                     oval.set(oval.left + 2f, oval.top + 1f, oval.left + 6f, oval.top + 2.5f);
                     fill.setColor(0xFFA8BECB);
-                    fill.setAlpha(95);
+                    fill.setAlpha(104);
                     c.drawOval(oval, fill);
                 }
 
@@ -1103,7 +1134,7 @@ public final class GameView extends View implements Observer {
                         int by = py + 4 + (int) (hy * 26f);
                         int bw = 5 + k * 2;
                         fill.setColor(k == 0 ? 0xFF46543A : 0xFF3A4733);
-                        fill.setAlpha(58);
+                        fill.setAlpha(64);
                         c.drawRect(bx, by, bx + bw, by + 3, fill);
                     }
                 }
@@ -1117,7 +1148,7 @@ public final class GameView extends View implements Observer {
                         int by = py + 4 + (int) (hy * 30f);
                         int s = 1 + (k & 1);
                         fill.setColor(k == 0 ? 0xFF5E5E58 : 0xFF383834);
-                        fill.setAlpha(130);
+                        fill.setAlpha(142);
                         c.drawRect(bx, by, bx + s, by + s, fill);
                     }
                 }
@@ -1203,17 +1234,17 @@ public final class GameView extends View implements Observer {
 
         // 4) Wurfschatten (Wand oben) + Kontakt-AO an Wandkanten auf Boden
         Paint topShadow = new Paint(Paint.ANTI_ALIAS_FLAG);
-        topShadow.setShader(new LinearGradient(0f, 0f, 0f, 13f,
-                0x52000000, 0x00000000, Shader.TileMode.CLAMP));
+        topShadow.setShader(new LinearGradient(0f, 0f, 0f, 14f,
+                0x5E000000, 0x00000000, Shader.TileMode.CLAMP));
         Paint leftAo = new Paint(Paint.ANTI_ALIAS_FLAG);
-        leftAo.setShader(new LinearGradient(0f, 0f, 4f, 0f,
-                0x28000000, 0x00000000, Shader.TileMode.CLAMP));
+        leftAo.setShader(new LinearGradient(0f, 0f, 4.5f, 0f,
+                0x2E000000, 0x00000000, Shader.TileMode.CLAMP));
         Paint rightAo = new Paint(Paint.ANTI_ALIAS_FLAG);
-        rightAo.setShader(new LinearGradient(0f, 0f, 4f, 0f,
-                0x00000000, 0x28000000, Shader.TileMode.CLAMP));
+        rightAo.setShader(new LinearGradient(0f, 0f, 4.5f, 0f,
+                0x00000000, 0x2E000000, Shader.TileMode.CLAMP));
         Paint bottomAo = new Paint(Paint.ANTI_ALIAS_FLAG);
-        bottomAo.setShader(new LinearGradient(0f, 0f, 0f, 3f,
-                0x00000000, 0x20000000, Shader.TileMode.CLAMP));
+        bottomAo.setShader(new LinearGradient(0f, 0f, 0f, 3.5f,
+                0x00000000, 0x25000000, Shader.TileMode.CLAMP));
         for (int y = 0; y < mh; y++) {
             for (int x = 0; x < mw; x++) {
                 if (mapRef[y][x] == '*') {
@@ -1224,25 +1255,25 @@ public final class GameView extends View implements Observer {
                 if (DungeonDecor.isWall(mapRef, x, y - 1)) {
                     c.save();
                     c.translate(px, py);
-                    c.drawRect(0, 0, FIELDSIZE, 13, topShadow);
+                    c.drawRect(0, 0, FIELDSIZE, 14, topShadow);
                     c.restore();
                 }
                 if (DungeonDecor.isWall(mapRef, x, y + 1)) {
                     c.save();
-                    c.translate(px, py + FIELDSIZE - 3);
-                    c.drawRect(0, 0, FIELDSIZE, 3, bottomAo);
+                    c.translate(px, py + FIELDSIZE - 3.5f);
+                    c.drawRect(0, 0, FIELDSIZE, 3.5f, bottomAo);
                     c.restore();
                 }
                 if (DungeonDecor.isWall(mapRef, x - 1, y)) {
                     c.save();
                     c.translate(px, py);
-                    c.drawRect(0, 0, 4, FIELDSIZE, leftAo);
+                    c.drawRect(0, 0, 4.5f, FIELDSIZE, leftAo);
                     c.restore();
                 }
                 if (DungeonDecor.isWall(mapRef, x + 1, y)) {
                     c.save();
-                    c.translate(px + FIELDSIZE - 4, py);
-                    c.drawRect(0, 0, 4, FIELDSIZE, rightAo);
+                    c.translate(px + FIELDSIZE - 4.5f, py);
+                    c.drawRect(0, 0, 4.5f, FIELDSIZE, rightAo);
                     c.restore();
                 }
             }
@@ -1287,7 +1318,37 @@ public final class GameView extends View implements Observer {
         playerGlowBitmap = createRadialBitmap(96,
                 new int[]{0xCCFFE2AA, 0x44FFC878, 0x00FFC878},
                 new float[]{0f, 0.45f, 1f});
+        goldGlowBitmap = createRadialBitmap(64,
+                new int[]{0xCCFFD24A, 0x44FFB030, 0x00FFB030},
+                new float[]{0f, 0.45f, 1f});
+        heartGlowBitmap = createRadialBitmap(64,
+                new int[]{0xCCFF6E7E, 0x44FF3A50, 0x00FF3A50},
+                new float[]{0f, 0.45f, 1f});
+        smokeBitmap = createRadialBitmap(48,
+                new int[]{0xCCB8C6D8, 0x55A0B0C8, 0x00A0B0C8},
+                new float[]{0f, 0.45f, 1f});
+        dustPuffBitmap = createRadialBitmap(32,
+                new int[]{0xCCB8AC98, 0x44B0A490, 0x00B0A490},
+                new float[]{0f, 0.5f, 1f});
+        mistBitmap = createMistBitmap();
         maskPaint.setXfermode(dstOut);
+    }
+
+    /** Breite, sehr weiche Nebelschliere (128x64, radial + vertikal gestaucht). */
+    private static Bitmap createMistBitmap() {
+        int w = 128;
+        int h = 64;
+        Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(bmp);
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        p.setShader(new RadialGradient(w / 2f, w / 2f, w / 2f,
+                new int[]{0xCC9FB4CC, 0x559FB4CC, 0x009FB4CC},
+                new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
+        c.save();
+        c.scale(1f, h / (float) w);
+        c.drawCircle(w / 2f, w / 2f, w / 2f, p);
+        c.restore();
+        return bmp;
     }
 
     private static Bitmap createRadialBitmap(int size, int[] colors, float[] stops) {
@@ -1337,7 +1398,8 @@ public final class GameView extends View implements Observer {
         }
         // Fackel sitzt auf dem Wand-Tile; Flammenursprung leicht unter Tile-Mitte.
         byte[] mask = LightOcclusion.computeMask(mapRef,
-                tileX + 0.5f, tileY + 0.3f, TORCH_LIGHT_RADIUS_TILES, LIGHT_MASK_SIZE);
+                tileX + 0.5f, tileY + 0.3f, TORCH_LIGHT_RADIUS_TILES, LIGHT_MASK_SIZE,
+                TORCH_OCCLUSION_STRENGTH);
         Bitmap bmp = createMaskBitmap(mask, TORCH_LIGHT_COLOR);
         torchMaskCache.put(key, bmp);
         return bmp;
@@ -1354,7 +1416,8 @@ public final class GameView extends View implements Observer {
             playerMaskBitmap.recycle();
         }
         byte[] mask = LightOcclusion.computeMask(mapRef,
-                tileX + 0.5f, tileY + 0.5f, PLAYER_LIGHT_RADIUS_TILES, LIGHT_MASK_SIZE);
+                tileX + 0.5f, tileY + 0.5f, PLAYER_LIGHT_RADIUS_TILES, LIGHT_MASK_SIZE,
+                PLAYER_OCCLUSION_STRENGTH);
         playerMaskBitmap = createMaskBitmap(mask, PLAYER_LIGHT_COLOR);
         playerMaskTileX = tileX;
         playerMaskTileY = tileY;
@@ -1474,6 +1537,138 @@ public final class GameView extends View implements Observer {
         addPaint.setAlpha(255);
     }
 
+    // ------------------------------------------------------------ atmosphere
+
+    /** Spawnt bei Tile-Wechsel des Spielers (nicht beim ersten Snapshot) Laufstaub. */
+    private void updateFootstepDust(PlayerSnap ps, long now) {
+        float px = ps.x;
+        float py = ps.y;
+        if (Atmosphere.footstepDue(lastFootX, lastFootY, px, py)) {
+            int slot;
+            if (footstepDustCount < Atmosphere.MAX_FOOTSTEP_PUFFS) {
+                slot = (footstepDustHead + footstepDustCount) % Atmosphere.MAX_FOOTSTEP_PUFFS;
+                footstepDustCount++;
+            } else {
+                slot = footstepDustHead;
+                footstepDustHead = (footstepDustHead + 1) % Atmosphere.MAX_FOOTSTEP_PUFFS;
+            }
+            footstepDustX[slot] = px + FIELDSIZE / 2f;
+            footstepDustY[slot] = py + 34f;
+            footstepDustStart[slot] = now;
+        }
+        lastFootX = px;
+        lastFootY = py;
+    }
+
+    /**
+     * Atmosphäre nach Lichtschicht und additivem Licht, vor dem Fog:
+     * Bodennebel, Laufstaub, Fackel-Rauch/Glut und Staubmotten im Viewport.
+     * Rein deterministisch, feste Anzahlen, keine Allokationen pro Frame.
+     */
+    private void drawAtmosphere(Canvas canvas, char[][] mapRef, boolean[][] fogRef, long now) {
+        float worldW = VIEWPORTWIDTH * FIELDSIZE;
+        float worldH = VIEWPORTHEIGHT * FIELDSIZE;
+
+        // 1) Bodennebel (sehr weiche, langsam driftende Schleier, SRC_OVER)
+        if (mistBitmap != null) {
+            for (int i = 0; i < Atmosphere.MIST_COUNT; i++) {
+                float mx = Atmosphere.mistX(i, now, worldW);
+                float my = Atmosphere.mistY(i, worldH);
+                float mw = Atmosphere.mistWidth(i);
+                float mh = Atmosphere.mistHeight(i);
+                softPaint.setAlpha(Atmosphere.mistAlpha(i, now));
+                drawMistBlob(canvas, mx, my, mw, mh);
+                if (mx < mw / 2f) {
+                    drawMistBlob(canvas, mx + worldW, my, mw, mh);
+                } else if (mx > worldW - mw / 2f) {
+                    drawMistBlob(canvas, mx - worldW, my, mw, mh);
+                }
+            }
+            softPaint.setAlpha(255);
+        }
+
+        // 2) Laufstaub (warm-graue, ausblendende Wolken an den Füßen)
+        if (dustPuffBitmap != null) {
+            for (int k = 0; k < footstepDustCount; k++) {
+                int slot = (footstepDustHead + k) % Atmosphere.MAX_FOOTSTEP_PUFFS;
+                long elapsed = now - footstepDustStart[slot];
+                if (elapsed < 0L || elapsed >= Atmosphere.FOOTSTEP_LIFETIME_MS) {
+                    continue;
+                }
+                float p = elapsed / (float) Atmosphere.FOOTSTEP_LIFETIME_MS;
+                int alpha = Atmosphere.footstepAlphaInt(p, 64);
+                if (alpha <= 0) {
+                    continue;
+                }
+                float r = Atmosphere.footstepRadius(p);
+                float fx = footstepDustX[slot] - viewportx;
+                float fy = footstepDustY[slot] - viewporty;
+                softPaint.setAlpha(alpha);
+                lightDstRect.set(fx - r, fy - r * 0.55f, fx + r, fy + r * 0.55f);
+                canvas.drawBitmap(dustPuffBitmap, null, lightDstRect, softPaint);
+            }
+            softPaint.setAlpha(255);
+        }
+
+        // 3) Rauchfahne + Glutfunken pro sichtbarer, beleuchteter Fackel
+        if (fogRef != null && !torchTiles.isEmpty()) {
+            float maxMargin = TORCH_LIGHT_RADIUS_TILES * FIELDSIZE * 1.15f;
+            for (int i = 0; i < torchTiles.size(); i++) {
+                int[] t = torchTiles.get(i);
+                float tcx = t[0] * FIELDSIZE - viewportx + FIELDSIZE / 2f;
+                float tcy = t[1] * FIELDSIZE - viewporty + 12f;
+                if (tcx < -maxMargin || tcx > worldW + maxMargin
+                        || tcy < -maxMargin || tcy > worldH + maxMargin) {
+                    continue;
+                }
+                if (!LightingLayout.isTorchLit(t[0], t[1], mapRef, fogRef)) {
+                    continue;
+                }
+                int smokeAlpha = Atmosphere.smokeAlpha(t[0], t[1], now);
+                if (smokeAlpha > 0 && smokeBitmap != null) {
+                    float sp = Atmosphere.smokePhase(t[0], t[1], now);
+                    float sr = 12f + 10f * sp;
+                    float sx = tcx + Atmosphere.smokeDrift(t[0], t[1], now);
+                    float sy = tcy - 6f - Atmosphere.smokeRise(t[0], t[1], now);
+                    softPaint.setAlpha(smokeAlpha);
+                    lightDstRect.set(sx - sr, sy - sr, sx + sr, sy + sr);
+                    canvas.drawBitmap(smokeBitmap, null, lightDstRect, softPaint);
+                }
+                for (int slot = 0; slot < Atmosphere.EMBERS_PER_TORCH; slot++) {
+                    float ea = Atmosphere.emberAlpha(t[0], t[1], slot, now);
+                    if (ea <= 0f) {
+                        continue;
+                    }
+                    float ex = tcx + Atmosphere.emberDrift(t[0], t[1], slot, now);
+                    float ey = tcy - 4f - Atmosphere.emberRise(t[0], t[1], slot, now);
+                    float er = Atmosphere.emberRadius(t[0], t[1], slot);
+                    addFxPaint.setStyle(Paint.Style.FILL);
+                    addFxPaint.setColor((slot & 1) == 0 ? 0xFFFFD27A : 0xFFFF9A3C);
+                    addFxPaint.setAlpha(clampAlpha(220f * ea));
+                    canvas.drawCircle(ex, ey, er, addFxPaint);
+                }
+            }
+            softPaint.setAlpha(255);
+        }
+
+        // 4) Staubmotten (additiv, warm-neutral; schimmern im Licht)
+        addFxPaint.setStyle(Paint.Style.FILL);
+        for (int i = 0; i < Atmosphere.DUST_COUNT; i++) {
+            float dx = Atmosphere.dustX(i, now, worldW);
+            float dy = Atmosphere.dustY(i, now, worldH);
+            float dr = Atmosphere.dustRadius(i);
+            addFxPaint.setColor(0xFFFFE6C4);
+            addFxPaint.setAlpha(Atmosphere.dustAlpha(i, now));
+            canvas.drawCircle(dx, dy, dr, addFxPaint);
+        }
+        addFxPaint.setAlpha(255);
+    }
+
+    private void drawMistBlob(Canvas canvas, float cx, float cy, float w, float h) {
+        lightDstRect.set(cx - w / 2f, cy - h / 2f, cx + w / 2f, cy + h / 2f);
+        canvas.drawBitmap(mistBitmap, null, lightDstRect, softPaint);
+    }
+
     // ------------------------------------------------------------- post-FX
 
     private void initGrain() {
@@ -1590,23 +1785,23 @@ public final class GameView extends View implements Observer {
         }
         float cx = e.x - viewportx + FIELDSIZE / 2f;
         float cy = e.y - viewporty + 33f;
-        float w = 28f;
-        float h = 9.5f;
+        float w = 31f;
+        float h = 10.5f;
         if (isMonsterType(e.type)) {
             if ("Troll".equals(e.type)) {
-                w = 32f;
-                h = 11f;
+                w = 35f;
+                h = 12f;
                 cy += 1f;
             } else if ("Ork".equals(e.type) || "Knight".equals(e.type)) {
-                w = 30f;
-                h = 10f;
+                w = 33f;
+                h = 11f;
             }
         } else if ("Chest".equals(e.type)) {
-            w = 26f;
-            h = 8.5f;
+            w = 29f;
+            h = 9.5f;
         } else if ("Key".equals(e.type) || "Heart".equals(e.type) || "Coin".equals(e.type)) {
-            w = 14f;
-            h = 4.5f;
+            w = 16f;
+            h = 5.2f;
             cy = e.y - viewporty + 32f;
         }
         spriteDst.set(cx - w / 2f, cy - h / 2f, cx + w / 2f, cy + h / 2f);
@@ -1644,6 +1839,10 @@ public final class GameView extends View implements Observer {
             }
             float dx = x1 + ox;
             float dy = y1 + oy;
+            if (lightingEnabled && ("Key".equals(e.type) || "Heart".equals(e.type)
+                    || "Coin".equals(e.type))) {
+                drawLootGlint(canvas, e, dx, dy, now);
+            }
             switch (e.type) {
                 case "Player":
                     drawHumanoid(canvas, e, dx, dy, playerimage, playerattackingimage, now);
@@ -1694,10 +1893,66 @@ public final class GameView extends View implements Observer {
             if (monster && e.hit) {
                 boolean whiteFlash = ((now / 70L) & 1L) == 0L;
                 fxPaint.setStyle(Paint.Style.FILL);
-                fxPaint.setColor(whiteFlash ? 0x4DFFFFFF : 0x4DFF4444);
+                fxPaint.setColor(whiteFlash ? 0x33FFFFFF : 0x33FF4444);
                 canvas.drawRect(dx, dy, dx + FIELDSIZE, dy + FIELDSIZE, fxPaint);
+                if (lightingEnabled) {
+                    drawHitSparks(canvas, dx + FIELDSIZE / 2f, dy + FIELDSIZE / 2f,
+                            hashSeed(e.x, e.y), now);
+                }
             }
         }
+    }
+
+    /** Pulsierender additiver Glanz + kleiner Glanzpunkt hinter Loot-Sprites. */
+    private void drawLootGlint(Canvas canvas, EntitySnap e, float dx, float dy, long now) {
+        Bitmap glow = "Heart".equals(e.type) ? heartGlowBitmap : goldGlowBitmap;
+        if (glow == null) {
+            return;
+        }
+        int seed = hashSeed(e.x, e.y);
+        float pulse = Atmosphere.lootPulse(seed, now);
+        int alpha = Atmosphere.lootGlowAlpha(seed, now);
+        float cx = dx + FIELDSIZE / 2f;
+        float cy = dy + FIELDSIZE / 2f + 2f;
+        float r = 18f + 4f * pulse;
+        addFxPaint.setStyle(Paint.Style.FILL);
+        addFxPaint.setAlpha(alpha);
+        lightDstRect.set(cx - r, cy - r, cx + r, cy + r);
+        canvas.drawBitmap(glow, null, lightDstRect, addFxPaint);
+
+        float dotX = cx + 5f + (pulse - 0.5f) * 2f;
+        float dotY = cy - 6f;
+        addFxPaint.setColor(0xFFFFFFFF);
+        addFxPaint.setAlpha(Math.round(60f + 120f * pulse));
+        canvas.drawCircle(dotX, dotY, 1.4f, addFxPaint);
+        addFxPaint.setAlpha(255);
+    }
+
+    /** Kurze radiale Funkenstriche um ein getroffenes Monster (additiv). */
+    private void drawHitSparks(Canvas canvas, float cx, float cy, int seed, long now) {
+        int count = Atmosphere.sparkCount(seed);
+        addFxPaint.setStyle(Paint.Style.STROKE);
+        addFxPaint.setStrokeWidth(2.2f);
+        addFxPaint.setStrokeCap(Paint.Cap.ROUND);
+        for (int i = 0; i < count; i++) {
+            int alpha = Atmosphere.sparkAlpha(seed, i, now);
+            if (alpha <= 0) {
+                continue;
+            }
+            float angle = Atmosphere.sparkAngle(seed, i);
+            float dist = Atmosphere.sparkDistance(seed, i, now);
+            float dirX = (float) Math.cos(angle);
+            float dirY = (float) Math.sin(angle);
+            float len = 4f + 3f * AnimationMath.hash01(seed, 950 + i);
+            float x1 = cx + dirX * dist;
+            float y1 = cy + dirY * dist * 0.8f;
+            addFxPaint.setColor((i & 1) == 0 ? 0xFFFFF2B0 : 0xFFFFC85A);
+            addFxPaint.setAlpha(alpha);
+            canvas.drawLine(x1, y1, x1 + dirX * len, y1 + dirY * len, addFxPaint);
+        }
+        addFxPaint.setStyle(Paint.Style.FILL);
+        addFxPaint.setStrokeCap(Paint.Cap.BUTT);
+        addFxPaint.setAlpha(255);
     }
 
     private static float idleBobY(EntitySnap e, float y, long now) {
@@ -2031,6 +2286,26 @@ public final class GameView extends View implements Observer {
         float tipY = y + uy * 10f;
         float tailX = x - ux * 10f;
         float tailY = y - uy * 10f;
+
+        if (lightingEnabled && torchGlowBitmap != null) {
+            addFxPaint.setStyle(Paint.Style.FILL);
+            for (int i = 0; i < 6; i++) {
+                float back = 10f + i * 5f;
+                float tx = x - ux * back;
+                float ty = y - uy * back;
+                float r = 2.6f - i * 0.35f;
+                int alpha = Math.round(120f * (1f - i / 6f));
+                addFxPaint.setColor(0xFFFFD070);
+                addFxPaint.setAlpha(alpha);
+                canvas.drawCircle(tx, ty, r, addFxPaint);
+            }
+            float glowR = 14f;
+            lightDstRect.set(tipX - glowR, tipY - glowR,
+                    tipX + glowR, tipY + glowR);
+            addFxPaint.setAlpha(110);
+            canvas.drawBitmap(torchGlowBitmap, null, lightDstRect, addFxPaint);
+            addFxPaint.setAlpha(255);
+        }
 
         arrowPaint.setStyle(Paint.Style.STROKE);
         arrowPaint.setStrokeWidth(2.5f);
