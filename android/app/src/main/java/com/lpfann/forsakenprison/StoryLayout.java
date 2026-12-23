@@ -9,10 +9,11 @@ package com.lpfann.forsakenprison;
  */
 public final class StoryLayout {
 
-    private static final float WIDE_MIN_WIDTH_DP = 700f;
-    private static final float WIDE_MIN_HEIGHT_DP = 340f;
+    private static final float WIDE_MIN_WIDTH_DP = 660f;
+    private static final float WIDE_MIN_HEIGHT_DP = 330f;
 
     public final boolean twoColumn;
+    public final boolean dense;
     public final float titleTextSp;
     public final float quoteTextSp;
     public final float bodyTextSp;
@@ -32,9 +33,31 @@ public final class StoryLayout {
     public final int startButtonTopMargin;
     public final int hintHeight;
 
-    private StoryLayout(boolean twoColumn) {
+    private StoryLayout(boolean twoColumn, boolean dense) {
         this.twoColumn = twoColumn;
-        if (twoColumn) {
+        this.dense = dense;
+        if (twoColumn && dense) {
+            // Kompaktes Zweispalten-Layout für schmale Landscape-Inhaltsflächen
+            // (z. B. 1920x1080@420 inkl. Cutout/Gesten-Insets ~682x355dp).
+            titleTextSp = 19f;
+            quoteTextSp = 11.5f;
+            bodyTextSp = 13f;
+            closingTextSp = 13f;
+            lineSpacingMultiplier = 1.12f;
+            panelMarginH = 4;
+            panelMarginV = 3;
+            panelPaddingH = 12;
+            panelPaddingV = 5;
+            panelMaxWidth = 860;
+            columnGap = 12;
+            paragraphGap = 4;
+            quoteBottomMargin = 4;
+            closingTopMargin = 2;
+            closingBottomMargin = 2;
+            startButtonHeight = 36;
+            startButtonTopMargin = 4;
+            hintHeight = 0;
+        } else if (twoColumn) {
             titleTextSp = 22f;
             quoteTextSp = 12.5f;
             bodyTextSp = 14f;
@@ -77,7 +100,11 @@ public final class StoryLayout {
 
     public static StoryLayout forContent(float widthDp, float heightDp) {
         boolean wide = widthDp >= WIDE_MIN_WIDTH_DP && heightDp >= WIDE_MIN_HEIGHT_DP;
-        return new StoryLayout(wide);
+        if (!wide) {
+            return new StoryLayout(false, false);
+        }
+        boolean dense = !(heightDp >= 380f || widthDp >= 850f);
+        return new StoryLayout(true, dense);
     }
 
     public float panelWidthDp(float contentWidthDp) {

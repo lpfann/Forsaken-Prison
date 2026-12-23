@@ -20,6 +20,9 @@ public class StoryLayoutTest {
         assertTrue(StoryLayout.forContent(914f, 355f).twoColumn); // 2400x1080@420
         assertTrue(StoryLayout.forContent(865f, 355f).twoColumn); // 2400x1080@420 inkl. Insets
         assertTrue(StoryLayout.forContent(731f, 411f).twoColumn); // 1920x1080@420
+        StoryLayout insetReduced = StoryLayout.forContent(682f, 355f); // 1920x1080@420 inkl. Insets
+        assertTrue(insetReduced.twoColumn);
+        assertTrue(insetReduced.dense);
     }
 
     @Test
@@ -36,6 +39,7 @@ public class StoryLayoutTest {
                 {914f, 355f},
                 {865f, 355f},
                 {731f, 411f},
+                {682f, 355f}, // 1920x1080@420 inkl. Cutout-/Gesten-Insets
                 {800f, 360f}
         };
         String[] left = {PARAGRAPHS[0]};
@@ -52,6 +56,7 @@ public class StoryLayoutTest {
             assertTrue("Rechte Spalte zu hoch: " + m.estimatedColumnHeightDp(w, right) + " > " + budget,
                     m.estimatedColumnHeightDp(w, right) <= budget);
             assertEquals(0, m.hintHeight);
+            assertTrue(m.panelWidthDp(w) <= w - 2f * m.panelMarginH);
         }
     }
 

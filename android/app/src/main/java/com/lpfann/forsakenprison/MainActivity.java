@@ -233,6 +233,10 @@ public class MainActivity extends Activity implements GameView.Listener {
                     }
                 }
                 v.setPadding(l, t, r, b);
+                DisplayMetrics dm = getResources().getDisplayMetrics();
+                int cw = v.getWidth() > 0 ? v.getWidth() - l - r : dm.widthPixels - l - r;
+                int ch = v.getHeight() > 0 ? v.getHeight() - t - b : dm.heightPixels - t - b;
+                updateStoryScreenForContent(cw, ch);
                 return insets;
             }
         });
@@ -387,12 +391,55 @@ public class MainActivity extends Activity implements GameView.Listener {
         return scroll;
     }
 
+    private int prevStoryContentW = -1;
+    private int prevStoryContentH = -1;
+
     private View buildStoryScreen() {
         DisplayMetrics dm = getResources().getDisplayMetrics();
         float widthDp = dm.widthPixels / density;
         float heightDp = dm.heightPixels / density;
-        StoryLayout m = StoryLayout.forContent(widthDp, heightDp);
+        prevStoryContentW = dm.widthPixels;
+        prevStoryContentH = dm.heightPixels;
+        return buildStoryScreen(StoryLayout.forContent(widthDp, heightDp), widthDp);
+    }
 
+    /**
+     * Baut den Story-Bildschirm für die tatsächlich verfügbare Inhaltsgröße neu
+     * (nach Anwenden der Window-Insets), damit das Panel nicht breiter als sein
+     * Elternbereich wird und die Zweispalten-Umschaltung zur realen Fläche passt.
+     */
+    private void updateStoryScreenForContent(int contentW, int contentH) {
+        if (contentW <= 0 || contentH <= 0 || density <= 0f) {
+            return;
+        }
+        if (Math.abs(contentW - prevStoryContentW) < 2
+                && Math.abs(contentH - prevStoryContentH) < 2) {
+            return;
+        }
+        prevStoryContentW = contentW;
+        prevStoryContentH = contentH;
+        float widthDp = contentW / density;
+        float heightDp = contentH / density;
+        StoryLayout m = StoryLayout.forContent(widthDp, heightDp);
+        View fresh = buildStoryScreen(m, widthDp);
+        View old = storyScreen;
+        if (old != null && old.getParent() == root) {
+            int index = root.indexOfChild(old);
+            boolean visible = old.getVisibility() == View.VISIBLE;
+            root.removeView(old);
+            fresh.setVisibility(visible ? View.VISIBLE : View.GONE);
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+            if (index >= 0) {
+                root.addView(fresh, index, lp);
+            } else {
+                root.addView(fresh, lp);
+            }
+        }
+        storyScreen = fresh;
+    }
+
+    private View buildStoryScreen(StoryLayout m, float contentWidthDp) {
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(COLOR_BG);
 
@@ -491,7 +538,7 @@ public class MainActivity extends Activity implements GameView.Listener {
         startLp.setMargins(0, dp(m.startButtonTopMargin), 0, 0);
         panel.addView(start, startLp);
 
-        int panelW = dp(m.panelWidthDp(widthDp));
+        int panelW = dp(m.panelWidthDp(contentWidthDp));
         FrameLayout.LayoutParams panelLp = new FrameLayout.LayoutParams(
                 panelW, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER);
         panelLp.setMargins(0, dp(m.panelMarginV), 0, dp(m.panelMarginV));

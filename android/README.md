@@ -148,11 +148,12 @@ Gegenstände herum.
 - `MessageLog`: thread-sicherer Ringpuffer für `System.out` (unit-testbar),
   leitet Zeilen zusätzlich an `android.util.Log`.
 - `StoryLayout`: reine dp-Metriken für den Story-Bildschirm (Zweispalten-Layout
-  auf breiten Landscape-Screens wie 2400x1080@420 und 1920x1080@420, damit
-  Titel, Zitat, alle Absätze, Schlusszeile und Start-Button ohne Scrollen
-  sichtbar sind; einspaltig scrollbar mit sichtbarer Scrollleiste und
-  „weiterlesen …“-Hinweis auf schmalen Screens wie 1280x720@320, Titel und
-  Start bleiben fix; unit-testbar).
+  auf breiten Landscape-Screens ab 660x330dp Inhalt, inkl. kompakter
+  „dense“-Variante für ~682x355dp nach Cutout-/Gesten-Insets; einspaltig
+  scrollbar mit sichtbarer Scrollleiste und „weiterlesen …“-Hinweis auf
+  schmalen Screens wie 1280x720@320, Titel und Start bleiben fix). Die
+  tatsächliche Inhaltsfläche wird nach Anwenden der Window-Insets neu
+  ausgewertet und der Story-Bildschirm bei Bedarf neu aufgebaut; unit-testbar).
 - `MainActivity`: Menü, Story, Inventar, Hilfe, Credits, Pause, Game Over,
   Immersive Fullscreen und Window-Insets (nur Display-Cutout + Pflicht-Gesten,
   Systemleisten sind ausgeblendet).
