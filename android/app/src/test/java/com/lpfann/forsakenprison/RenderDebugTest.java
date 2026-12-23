@@ -143,8 +143,8 @@ public class RenderDebugTest {
         String joined = String.join("\n", lines);
         assertTrue(joined.contains("Gerät: TestCorp Pixel 9 | Android 15 (API 35)"));
         assertTrue(joined.contains("ABIs: arm64-v8a | HW: hw/board"));
-        assertTrue(joined.contains("Display: 2400x1080 @ 60.0Hz / 420dpi"));
-        assertTrue(joined.contains("Render: Shader An | GLES 3.0 | Pixelgrid An | Licht Aus | Ziel 120 Hz"));
+        assertTrue(joined.contains("Display: 2400x1080 @ 60.0Hz / 420dpi | Ziel 120 Hz"));
+        assertTrue(joined.contains("Render: Shader An | GLES 3.0 | Grid An | Licht Aus"));
         assertTrue(joined.contains("Welt: 964x400 -> 2400x1080 (2.49x Nearest)"));
         assertTrue(joined.contains("GPU: SwiftShader | Google SwiftShader"));
         assertTrue(joined.contains("GL: OpenGL ES 3.0 | GLSL OpenGL ES GLSL ES 3.00 | MaxTex 4096 | Kontext 3.0"));
@@ -184,6 +184,37 @@ public class RenderDebugTest {
         d.sceneH = 0;
         joined = String.join("\n", RenderDebugFormatter.format(d, 200));
         assertTrue(joined.contains("Welt: n/a"));
+    }
+
+    @Test
+    public void formatterKeepsTargetAndLightingIndicatorVisible() {
+        // Emulator overlay width: 57 monospace chars before the ellipsis kicks in.
+        int overlayLimit = 57;
+        RenderDebugData d = sampleData();
+        d.displayW = 2400;
+        d.displayH = 1080;
+        d.refreshHz = 60f;
+        d.densityDpi = 420;
+        d.targetFps = 60;
+        d.lighting = true;
+        d.glActive = true;
+
+        List<String> lines = RenderDebugFormatter.format(d, overlayLimit);
+        assertEquals("Display: 2400x1080 @ 60.0Hz / 420dpi | Ziel 60 Hz", lines.get(2));
+        assertEquals("Render: Shader An | GLES 3.0 | Grid An | Licht An (GPU)", lines.get(3));
+        assertFalse(lines.get(2).contains("..."));
+        assertFalse(lines.get(3).contains("..."));
+
+        // Shader off: lighting preference stays on, but no GPU indicator.
+        d.glActive = false;
+        lines = RenderDebugFormatter.format(d, overlayLimit);
+        assertEquals("Render: Shader An | GLES 3.0 | Grid An | Licht An", lines.get(3));
+        d.glActive = true;
+
+        // Lighting off: no GPU indicator even with active GPU path.
+        d.lighting = false;
+        lines = RenderDebugFormatter.format(d, overlayLimit);
+        assertEquals("Render: Shader An | GLES 3.0 | Grid An | Licht Aus", lines.get(3));
     }
 
     @Test

@@ -16,15 +16,16 @@ die Ressourcen unter `../src/resources` werden als Assets unter
   (Zielrate auf 30–120 Hz geklemmt, Live-Wechsel per `volatile`). Die
   Simulation bleibt delta-zeitbasiert (`MainModel.getDelta()` in ms); Pause/
   Resume setzt Deadline und `setLast` weiterhin zurück, 60-Hz-Geräte laufen
-  unverändert. Das Render-Debug-Overlay zeigt die Zielrate als `Ziel N Hz`
-  neben den Live-UI-/GL-FPS.
+  unverändert. Das Render-Debug-Overlay zeigt die Zielrate auf der Display-Zeile
+  als `Ziel N Hz` neben den Live-UI-/GL-FPS.
 - **Render-Debug-Overlay**: im Pausenmenü per `Render-Debug: An/Aus`
   (`render_debug_enabled`, Standard aus, persistiert) zuschaltbar. Zeigt als
   halbtransparentes Monospace-Panel über dem Spiel (alle ~4 Hz aktualisiert,
   Touch bleibt unberührt, Größe/Schrift an kleine Screens angepasst):
-  Gerät/Android/ABIs, Display-Auflösung/Refresh/dpi, Renderpfad (Shader-Status
-  inkl. Fehlergrund, GLES-Anforderung, Pixelgrid, Licht, Ziel-FPS `Ziel N Hz`, im GPU-Pfad
-  `GPU-Beleuchtung` / `HWUI RenderNode + GLES3 lighting`), interne Weltgröße →
+  Gerät/Android/ABIs, Display-Auflösung/Refresh/dpi inkl. Zielrate `Ziel N Hz`,
+  Renderpfad (Shader-Status inkl. Fehlergrund, GLES-Anforderung, `Grid`,
+  `Licht` mit `(GPU)`-Indikator nur bei aktivem GPU-Pfad und eingeschalteter
+  Beleuchtung; `HWUI RenderNode + GLES3 lighting`), interne Weltgröße →
   Viewgröße samt Nearest-Faktor, GPU/GL-Strings (Vendor, Renderer, Version,
   GLSL, MaxTex, Kontextversion), UI-/GL-FPS sowie rollierende CPU-Timings
   (UI, Welt, HUD, GL-CPU, Upload, Post, Upscale; 60-Frame-Fenster). GPU-Daten
@@ -606,8 +607,9 @@ Gegenstände herum.
 - `MessageLogTest`: Ringpuffer und PrintStream-Zeilenaufteilung.
 - `RenderDebugTest`: FPS-Fenster (Rolling, Out-of-Order, Cap, Stale),
   Rolling-Average-Klemmen/Eviction, Stats-Timing-/GPU-Publish-Regeln,
-  Ziel-FPS-Klemmen und Formatter (alle Zeilen inkl. `Ziel N Hz`,
-  Fehler/Unbekannt/Inaktiv, Klemmen/Wrap).
+  Ziel-FPS-Klemmen und Formatter (alle Zeilen inkl. `Ziel N Hz` auf der
+  Display-Zeile, `Licht`/`(GPU)`-Indikator, Fehler/Unbekannt/Inaktiv,
+  Klemmen/Wrap).
 - `ShaderPipelineMathTest`: Low-Res-Framebuffer-Maße für 2400×996 (964×400),
   1280×720 (712×400) und weitere Seitenverhältnisse, Ungültig-/Kleinstwerte,
   Bloom-Halbauflösung sowie Niedrig-HP-Alpha-Bereich/Schwelle/Puls.

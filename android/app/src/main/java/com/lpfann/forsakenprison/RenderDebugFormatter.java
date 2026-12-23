@@ -32,16 +32,15 @@ public final class RenderDebugFormatter {
         }
         out.add(clamp(abisLine.toString(), limit));
 
-        String display = String.format(Locale.US, "Display: %dx%d @ %.1fHz / %ddpi",
-                d.displayW, d.displayH, d.refreshHz, d.densityDpi);
+        String display = String.format(Locale.US, "Display: %dx%d @ %.1fHz / %ddpi | Ziel %d Hz",
+                d.displayW, d.displayH, d.refreshHz, d.densityDpi, d.targetFps);
         out.add(clamp(display, limit));
 
         String render = "Render: Shader " + (d.shaderStatus.isEmpty() ? "?" : d.shaderStatus)
                 + " | GLES " + d.glesVersion
-                + " | Pixelgrid " + onOff(d.pixelGrid)
+                + " | Grid " + onOff(d.pixelGrid)
                 + " | Licht " + onOff(d.lighting)
-                + (d.glActive && d.lighting ? " (GPU-Beleuchtung)" : "")
-                + " | Ziel " + d.targetFps + " Hz";
+                + (d.glActive && d.lighting ? " (GPU)" : "");
         out.add(clamp(render, limit));
 
         if (!d.shaderFailReason.isEmpty()) {
