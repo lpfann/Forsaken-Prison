@@ -11,6 +11,15 @@ public final class ShaderFrameBuffers {
 
     private final ShaderFrameRing ring = new ShaderFrameRing();
     private final Bitmap[] bitmaps = new Bitmap[ShaderFrameRing.CAPACITY];
+    private Runnable frameListener;
+
+    /**
+     * Wird nach jedem {@link #publish} außerhalb des Locks aufgerufen, damit
+     * der GL-Thread einen Render anfordern kann.
+     */
+    public synchronized void setFrameListener(Runnable listener) {
+        frameListener = listener;
+    }
 
     public synchronized int acquire(int w, int h) {
         int slot = ring.acquire();
@@ -50,9 +59,16 @@ public final class ShaderFrameBuffers {
         return b == null || b.isRecycled() ? null : b;
     }
 
-    public synchronized void publish(int slot, float lowHp, boolean postFx,
-                                     boolean pixelGrid, long timeMs, int w, int h) {
-        ring.publish(slot, lowHp, postFx, pixelGrid, timeMs, w, h);
+    public void publish(int slot, float lowHp, boolean postFx,
+                        boolean pixelGrid, long timeMs, int w, int h) {
+        Runnable listener;
+        synchronized (this) {
+            ring.publish(slot, lowHp, postFx, pixelGrid, timeMs, w, h);
+            listener = frameListener;
+        }
+        if (listener != null) {
+            listener.run();
+        }
     }
 
     public synchronized int take() {

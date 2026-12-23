@@ -49,7 +49,7 @@ public final class PixelShaderRenderer implements GLSurfaceView.Renderer {
             "#version 300 es\n"
                     + "layout(location = 0) in vec2 aPos;\n"
                     + "layout(location = 1) in vec2 aUv;\n"
-                    + "out vec2 vUv;\n"
+                    + "out highp vec2 vUv;\n"
                     + "void main() {\n"
                     + "    vUv = aUv;\n"
                     + "    gl_Position = vec4(aPos, 0.0, 1.0);\n"
@@ -57,11 +57,11 @@ public final class PixelShaderRenderer implements GLSurfaceView.Renderer {
 
     private static final String BRIGHT_FRAG_SRC =
             "#version 300 es\n"
-                    + "precision highp float;\n"
+                    + "precision mediump float;\n"
                     + "uniform sampler2D uScene;\n"
                     + "uniform float uThreshold;\n"
                     + "uniform float uKnee;\n"
-                    + "in vec2 vUv;\n"
+                    + "in highp vec2 vUv;\n"
                     + "out vec4 fragColor;\n"
                     + "void main() {\n"
                     + "    vec3 c = texture(uScene, vUv).rgb;\n"
@@ -74,13 +74,13 @@ public final class PixelShaderRenderer implements GLSurfaceView.Renderer {
     // damit die Quelle top-origin bleibt.
     private static final String BLUR_FRAG_SRC =
             "#version 300 es\n"
-                    + "precision highp float;\n"
+                    + "precision mediump float;\n"
                     + "uniform sampler2D uTex;\n"
-                    + "uniform vec2 uDir;\n"
-                    + "in vec2 vUv;\n"
+                    + "uniform highp vec2 uDir;\n"
+                    + "in highp vec2 vUv;\n"
                     + "out vec4 fragColor;\n"
                     + "void main() {\n"
-                    + "    vec2 uv = vec2(vUv.x, 1.0 - vUv.y);\n"
+                    + "    highp vec2 uv = vec2(vUv.x, 1.0 - vUv.y);\n"
                     + "    vec4 c = texture(uTex, uv) * 0.227027;\n"
                     + "    c += (texture(uTex, uv + uDir * 1.3846154)\n"
                     + "        + texture(uTex, uv - uDir * 1.3846154)) * 0.3162162;\n"
@@ -89,53 +89,75 @@ public final class PixelShaderRenderer implements GLSurfaceView.Renderer {
                     + "    fragColor = c;\n"
                     + "}\n";
 
+    // Composite läuft auf Szene-/Low-Res-Auflösung (nicht Vollbild): Grade,
+    // Bloom, Vignette und Niedrig-HP-Rand. Pixelgrid/Korn kommen im Upscale.
     private static final String COMPOSITE_FRAG_SRC =
             "#version 300 es\n"
-                    + "precision highp float;\n"
+                    + "precision mediump float;\n"
                     + "uniform sampler2D uScene;\n"
                     + "uniform sampler2D uBloom;\n"
                     + "uniform vec2 uSceneSize;\n"
-                    + "uniform vec2 uResolution;\n"
-                    + "uniform float uPostFx;\n"
-                    + "uniform float uPixelGrid;\n"
                     + "uniform float uLowHp;\n"
-                    + "uniform float uTime;\n"
                     + "uniform float uBloomStrength;\n"
-                    + "in vec2 vUv;\n"
+                    + "in highp vec2 vUv;\n"
                     + "out vec4 fragColor;\n"
-                    + "float hash(vec2 p) {\n"
-                    + "    return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);\n"
+                    + "void main() {\n"
+                    + "    highp vec2 uv = vUv;\n"
+                    + "    vec3 col = texture(uScene, uv).rgb;\n"
+                    + "    vec3 bloom = texture(uBloom, vec2(uv.x, 1.0 - uv.y)).rgb;\n"
+                    + "    col = (col - 0.5) * 1.04 + 0.5;\n"
+                    + "    float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));\n"
+                    + "    col = mix(vec3(luma), col, 1.06);\n"
+                    + "    col += bloom * uBloomStrength * vec3(1.0, 0.94, 0.86);\n"
+                    + "    col = clamp(col, 0.0, 1.0);\n"
+                    + "    float aspect = uSceneSize.x / max(1.0, uSceneSize.y);\n"
+                    + "    vec2 q = uv - 0.5;\n"
+                    + "    q.x *= aspect;\n"
+                    + "    float r = length(q) / length(vec2(0.5 * aspect, 0.5));\n"
+                    + "    float vig = smoothstep(0.55, 1.0, r) * 0.28;\n"
+                    + "    col *= 1.0 - vig;\n"
+                    + "    float edge = smoothstep(0.62, 1.0, r);\n"
+                    + "    col = mix(col, vec3(1.0, 0.125, 0.094), edge * uLowHp);\n"
+                    + "    fragColor = vec4(clamp(col, 0.0, 1.0), 1.0);\n"
+                    + "}\n";
+
+    // Finaler Vollbild-Upscale: Nearest-Sampling der Szene bzw. Post-Textur,
+    // optional Pixelgrid und (nur bei Post-FX) günstiges Filmkorn ohne sin().
+    // Die Post-Textur ist im FBO vertikal gespiegelt abgelegt und wird daher
+    // mit gespiegeltem V gelesen; die Szene direkt.
+    private static final String UPSCALE_FRAG_SRC =
+            "#version 300 es\n"
+                    + "precision mediump float;\n"
+                    + "uniform sampler2D uTex;\n"
+                    + "uniform highp vec2 uSceneSize;\n"
+                    + "uniform highp vec2 uResolution;\n"
+                    + "uniform float uPixelGrid;\n"
+                    + "uniform float uPostFx;\n"
+                    + "uniform float uGrainBucket;\n"
+                    + "in highp vec2 vUv;\n"
+                    + "out vec4 fragColor;\n"
+                    + "highp float hash(highp vec2 p) {\n"
+                    + "    highp vec3 p3 = fract(vec3(p.xyx) * 0.1031);\n"
+                    + "    p3 += dot(p3, p3.yzx + 33.33);\n"
+                    + "    return fract((p3.x + p3.y) * p3.z);\n"
                     + "}\n"
                     + "void main() {\n"
-                    + "    vec2 uv = vUv;\n"
-                    + "    vec3 col = texture(uScene, uv).rgb;\n"
+                    + "    highp vec2 uv = vUv;\n"
+                    + "    highp vec2 srcUv = uPostFx > 0.5 ? vec2(uv.x, 1.0 - uv.y) : uv;\n"
+                    + "    vec3 col = texture(uTex, srcUv).rgb;\n"
                     + "    if (uPostFx > 0.5) {\n"
-                    + "        vec3 bloom = texture(uBloom, vec2(uv.x, 1.0 - uv.y)).rgb;\n"
-                    + "        col = (col - 0.5) * 1.04 + 0.5;\n"
-                    + "        float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));\n"
-                    + "        col = mix(vec3(luma), col, 1.06);\n"
-                    + "        col += bloom * uBloomStrength * vec3(1.0, 0.94, 0.86);\n"
-                    + "        col = clamp(col, 0.0, 1.0);\n"
-                    + "        float aspect = uResolution.x / max(1.0, uResolution.y);\n"
-                    + "        vec2 q = uv - 0.5;\n"
-                    + "        q.x *= aspect;\n"
-                    + "        float r = length(q) / length(vec2(0.5 * aspect, 0.5));\n"
-                    + "        float vig = smoothstep(0.55, 1.0, r) * 0.28;\n"
-                    + "        col *= 1.0 - vig;\n"
-                    + "        float edge = smoothstep(0.62, 1.0, r);\n"
-                    + "        col = mix(col, vec3(1.0, 0.125, 0.094), edge * uLowHp);\n"
-                    + "        vec2 px = floor(uv * uResolution);\n"
-                    + "        float bucket = floor(uTime * 11.0);\n"
-                    + "        float grain = hash(px + vec2(bucket * 17.0, bucket * 31.0));\n"
+                    + "        highp vec2 px = floor(uv * uResolution);\n"
+                    + "        float bucket = uGrainBucket;\n"
+                    + "        highp float grain = hash(px + vec2(bucket * 17.0, bucket * 31.0));\n"
                     + "        col += (grain - 0.5) * 0.04;\n"
                     + "        col = clamp(col, 0.0, 1.0);\n"
                     + "    }\n"
                     + "    if (uPixelGrid > 0.5) {\n"
-                    + "        vec2 p = uv * uSceneSize;\n"
-                    + "        vec2 f = fract(p);\n"
-                    + "        vec2 d = min(f, 1.0 - f);\n"
-                    + "        vec2 px = uSceneSize / max(uResolution, vec2(1.0));\n"
-                    + "        vec2 grid = 1.0 - smoothstep(px * 0.5, px * 1.5, d);\n"
+                    + "        highp vec2 p = uv * uSceneSize;\n"
+                    + "        highp vec2 f = fract(p);\n"
+                    + "        highp vec2 d = min(f, 1.0 - f);\n"
+                    + "        highp vec2 px = uSceneSize / max(uResolution, vec2(1.0));\n"
+                    + "        highp vec2 grid = 1.0 - smoothstep(px * 0.5, px * 1.5, d);\n"
                     + "        float gridAmt = max(grid.x, grid.y) * 0.10;\n"
                     + "        col *= 1.0 - gridAmt;\n"
                     + "    }\n"
@@ -167,10 +189,13 @@ public final class PixelShaderRenderer implements GLSurfaceView.Renderer {
     private int bloomTexB;
     private int bloomFboA;
     private int bloomFboB;
+    private int postTex;
+    private int postFbo;
 
     private int brightProg;
     private int blurProg;
     private int compositeProg;
+    private int upscaleProg;
 
     private int uBrightScene;
     private int uBrightThreshold;
@@ -180,12 +205,16 @@ public final class PixelShaderRenderer implements GLSurfaceView.Renderer {
     private int uCompScene;
     private int uCompBloom;
     private int uCompSceneSize;
-    private int uCompResolution;
-    private int uCompPostFx;
-    private int uCompPixelGrid;
     private int uCompLowHp;
-    private int uCompTime;
     private int uCompBloomStrength;
+    private int uUpTex;
+    private int uUpSceneSize;
+    private int uUpResolution;
+    private int uUpPixelGrid;
+    private int uUpPostFx;
+    private int uUpGrainBucket;
+
+    private volatile Runnable requestRenderCallback;
 
     private float lastLowHp;
     private boolean lastPostFx;
@@ -200,6 +229,11 @@ public final class PixelShaderRenderer implements GLSurfaceView.Renderer {
         quadBuffer = bb.asFloatBuffer();
         quadBuffer.put(QUAD);
         quadBuffer.position(0);
+    }
+
+    /** Callback für einen erneuten Draw, z. B. nach Größenänderung. */
+    public void setRequestRenderCallback(Runnable callback) {
+        requestRenderCallback = callback;
     }
 
     @Override
@@ -217,9 +251,12 @@ public final class PixelShaderRenderer implements GLSurfaceView.Renderer {
         bloomTexB = 0;
         bloomFboA = 0;
         bloomFboB = 0;
+        postTex = 0;
+        postFbo = 0;
         brightProg = 0;
         blurProg = 0;
         compositeProg = 0;
+        upscaleProg = 0;
         quadVao = 0;
         quadVbo = 0;
         try {
@@ -241,8 +278,9 @@ public final class PixelShaderRenderer implements GLSurfaceView.Renderer {
         brightProg = linkProgram(vs, BRIGHT_FRAG_SRC, "bright");
         blurProg = linkProgram(vs, BLUR_FRAG_SRC, "blur");
         compositeProg = linkProgram(vs, COMPOSITE_FRAG_SRC, "composite");
+        upscaleProg = linkProgram(vs, UPSCALE_FRAG_SRC, "upscale");
         GLES30.glDeleteShader(vs);
-        if (brightProg == 0 || blurProg == 0 || compositeProg == 0) {
+        if (brightProg == 0 || blurProg == 0 || compositeProg == 0 || upscaleProg == 0) {
             fail("shader program link failed");
             return false;
         }
@@ -272,11 +310,7 @@ public final class PixelShaderRenderer implements GLSurfaceView.Renderer {
         uCompScene = GLES30.glGetUniformLocation(compositeProg, "uScene");
         uCompBloom = GLES30.glGetUniformLocation(compositeProg, "uBloom");
         uCompSceneSize = GLES30.glGetUniformLocation(compositeProg, "uSceneSize");
-        uCompResolution = GLES30.glGetUniformLocation(compositeProg, "uResolution");
-        uCompPostFx = GLES30.glGetUniformLocation(compositeProg, "uPostFx");
-        uCompPixelGrid = GLES30.glGetUniformLocation(compositeProg, "uPixelGrid");
         uCompLowHp = GLES30.glGetUniformLocation(compositeProg, "uLowHp");
-        uCompTime = GLES30.glGetUniformLocation(compositeProg, "uTime");
         uCompBloomStrength = GLES30.glGetUniformLocation(compositeProg, "uBloomStrength");
         GLES30.glUseProgram(compositeProg);
         if (uCompScene >= 0) {
@@ -288,6 +322,18 @@ public final class PixelShaderRenderer implements GLSurfaceView.Renderer {
         if (uCompBloomStrength >= 0) {
             GLES30.glUniform1f(uCompBloomStrength, BLOOM_STRENGTH);
         }
+
+        uUpTex = GLES30.glGetUniformLocation(upscaleProg, "uTex");
+        uUpSceneSize = GLES30.glGetUniformLocation(upscaleProg, "uSceneSize");
+        uUpResolution = GLES30.glGetUniformLocation(upscaleProg, "uResolution");
+        uUpPixelGrid = GLES30.glGetUniformLocation(upscaleProg, "uPixelGrid");
+        uUpPostFx = GLES30.glGetUniformLocation(upscaleProg, "uPostFx");
+        uUpGrainBucket = GLES30.glGetUniformLocation(upscaleProg, "uGrainBucket");
+        GLES30.glUseProgram(upscaleProg);
+        if (uUpTex >= 0) {
+            GLES30.glUniform1i(uUpTex, 0);
+        }
+
         GLES30.glUseProgram(0);
         if (GLES30.glGetError() != GLES30.GL_NO_ERROR) {
             fail("GL error during init");
@@ -385,6 +431,9 @@ public final class PixelShaderRenderer implements GLSurfaceView.Renderer {
         try {
             if (!failed) {
                 GLES30.glViewport(0, 0, Math.max(1, surfaceW), Math.max(1, surfaceH));
+                if (requestRenderCallback != null) {
+                    requestRenderCallback.run();
+                }
             }
         } catch (Throwable t) {
             fail("surface change exception: " + t);
@@ -422,6 +471,10 @@ public final class PixelShaderRenderer implements GLSurfaceView.Renderer {
                     if (bmp != null && w > 0 && h > 0) {
                         if (w != sceneW || h != sceneH) {
                             ensureSceneSize(w, h);
+                            if (failed) {
+                                clearBlack();
+                                return;
+                            }
                         }
                         GLES30.glActiveTexture(GLES30.GL_TEXTURE0);
                         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, sceneTex);
@@ -435,18 +488,27 @@ public final class PixelShaderRenderer implements GLSurfaceView.Renderer {
                 } finally {
                     buffers.release(slot);
                 }
-                if (newFrame) {
-                    if (lastPostFx) {
-                        renderBloom();
+            }
+            if (newFrame) {
+                if (lastPostFx) {
+                    renderBloom();
+                    if (failed) {
+                        clearBlack();
+                        return;
                     }
-                    haveFrame = true;
+                    renderPost();
+                    if (failed) {
+                        clearBlack();
+                        return;
+                    }
                 }
+                haveFrame = true;
             }
             if (!haveFrame || surfaceW <= 0 || surfaceH <= 0) {
                 clearBlack();
                 return;
             }
-            drawComposite();
+            drawUpscale();
         } catch (Throwable t) {
             fail("draw exception: " + t);
             clearBlack();
@@ -476,6 +538,10 @@ public final class PixelShaderRenderer implements GLSurfaceView.Renderer {
         if (compositeProg != 0) {
             GLES30.glDeleteProgram(compositeProg);
             compositeProg = 0;
+        }
+        if (upscaleProg != 0) {
+            GLES30.glDeleteProgram(upscaleProg);
+            upscaleProg = 0;
         }
         if (quadVbo != 0) {
             GLES30.glDeleteBuffers(1, new int[]{quadVbo}, 0);
@@ -512,6 +578,7 @@ public final class PixelShaderRenderer implements GLSurfaceView.Renderer {
         sceneTex = createTexture(w, h, true);
         bloomTexA = createTexture(bloomW, bloomH, false);
         bloomTexB = createTexture(bloomW, bloomH, false);
+        postTex = createTexture(w, h, true);
 
         int[] fbo = new int[1];
         GLES30.glGenFramebuffers(1, fbo, 0);
@@ -536,6 +603,17 @@ public final class PixelShaderRenderer implements GLSurfaceView.Renderer {
             fail("bloom FBO B incomplete");
             return;
         }
+        GLES30.glGenFramebuffers(1, fbo, 0);
+        postFbo = fbo[0];
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, postFbo);
+        GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0,
+                GLES30.GL_TEXTURE_2D, postTex, 0);
+        if (GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER)
+                != GLES30.GL_FRAMEBUFFER_COMPLETE) {
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0);
+            fail("post FBO incomplete");
+            return;
+        }
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0);
     }
 
@@ -552,6 +630,10 @@ public final class PixelShaderRenderer implements GLSurfaceView.Renderer {
             GLES30.glDeleteTextures(1, new int[]{bloomTexB}, 0);
             bloomTexB = 0;
         }
+        if (postTex != 0) {
+            GLES30.glDeleteTextures(1, new int[]{postTex}, 0);
+            postTex = 0;
+        }
         if (bloomFboA != 0) {
             GLES30.glDeleteFramebuffers(1, new int[]{bloomFboA}, 0);
             bloomFboA = 0;
@@ -559,6 +641,10 @@ public final class PixelShaderRenderer implements GLSurfaceView.Renderer {
         if (bloomFboB != 0) {
             GLES30.glDeleteFramebuffers(1, new int[]{bloomFboB}, 0);
             bloomFboB = 0;
+        }
+        if (postFbo != 0) {
+            GLES30.glDeleteFramebuffers(1, new int[]{postFbo}, 0);
+            postFbo = 0;
         }
     }
 
@@ -619,9 +705,13 @@ public final class PixelShaderRenderer implements GLSurfaceView.Renderer {
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0);
     }
 
-    private void drawComposite() {
-        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0);
-        GLES30.glViewport(0, 0, surfaceW, surfaceH);
+    private void renderPost() {
+        if (failed || compositeProg == 0 || sceneTex == 0 || bloomTexA == 0
+                || postFbo == 0 || postTex == 0) {
+            return;
+        }
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, postFbo);
+        GLES30.glViewport(0, 0, sceneW, sceneH);
         GLES30.glDisable(GLES30.GL_BLEND);
         GLES30.glDisable(GLES30.GL_DEPTH_TEST);
         GLES30.glDisable(GLES30.GL_CULL_FACE);
@@ -636,24 +726,50 @@ public final class PixelShaderRenderer implements GLSurfaceView.Renderer {
         if (uCompSceneSize >= 0) {
             GLES30.glUniform2f(uCompSceneSize, sceneW, sceneH);
         }
-        if (uCompResolution >= 0) {
-            GLES30.glUniform2f(uCompResolution, surfaceW, surfaceH);
-        }
-        if (uCompPostFx >= 0) {
-            GLES30.glUniform1f(uCompPostFx, lastPostFx ? 1f : 0f);
-        }
-        if (uCompPixelGrid >= 0) {
-            GLES30.glUniform1f(uCompPixelGrid, lastPixelGrid ? 1f : 0f);
-        }
         if (uCompLowHp >= 0) {
-            GLES30.glUniform1f(uCompLowHp, lastPostFx ? lastLowHp : 0f);
-        }
-        if (uCompTime >= 0) {
-            GLES30.glUniform1f(uCompTime, lastTimeMs / 1000f);
+            GLES30.glUniform1f(uCompLowHp, lastLowHp);
         }
         drawQuad();
         GLES30.glActiveTexture(GLES30.GL_TEXTURE1);
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0);
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0);
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0);
+    }
+
+    private void drawUpscale() {
+        if (failed || upscaleProg == 0 || sceneTex == 0) {
+            return;
+        }
+        boolean usePost = lastPostFx && postTex != 0;
+        int source = usePost ? postTex : sceneTex;
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0);
+        GLES30.glViewport(0, 0, Math.max(1, surfaceW), Math.max(1, surfaceH));
+        GLES30.glDisable(GLES30.GL_BLEND);
+        GLES30.glDisable(GLES30.GL_DEPTH_TEST);
+        GLES30.glDisable(GLES30.GL_CULL_FACE);
+        GLES30.glDisable(GLES30.GL_SCISSOR_TEST);
+        GLES30.glColorMask(true, true, true, true);
+
+        GLES30.glUseProgram(upscaleProg);
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0);
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, source);
+        if (uUpSceneSize >= 0) {
+            GLES30.glUniform2f(uUpSceneSize, sceneW, sceneH);
+        }
+        if (uUpResolution >= 0) {
+            GLES30.glUniform2f(uUpResolution, surfaceW, surfaceH);
+        }
+        if (uUpPixelGrid >= 0) {
+            GLES30.glUniform1f(uUpPixelGrid, lastPixelGrid ? 1f : 0f);
+        }
+        if (uUpPostFx >= 0) {
+            GLES30.glUniform1f(uUpPostFx, usePost ? 1f : 0f);
+        }
+        if (uUpGrainBucket >= 0) {
+            float bucket = (float) (((lastTimeMs * 11L) / 1000L) % 23L);
+            GLES30.glUniform1f(uUpGrainBucket, bucket);
+        }
+        drawQuad();
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0);
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0);
     }

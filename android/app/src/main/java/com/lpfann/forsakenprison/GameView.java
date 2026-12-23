@@ -1340,18 +1340,24 @@ public final class GameView extends View implements Observer {
         if (lowResCanvas == null) {
             lowResCanvas = new Canvas();
         }
-        lowResCanvas.setBitmap(bmp);
-        lowResCanvas.drawColor(VOID_COLOR);
-        lowResCanvas.save();
-        lowResCanvas.clipRect(0f, 0f, worldW, worldH);
-        drawWorldLayers(lowResCanvas, mapRef, fogRef, playerX, playerY, playerOrient, nowMillis);
-        lowResCanvas.restore();
-        lowResCanvas.setBitmap(null);
-        float lowHp = ps != null
-                ? ShaderPipelineMath.lowHpAmount(ps.hp, ps.maxHp, nowMillis)
-                : 0f;
-        shaderBuffers.publish(slot, lowHp, lightingEnabled, pixelGridEnabled,
-                nowMillis, lowW, lowH);
+        try {
+            lowResCanvas.setBitmap(bmp);
+            lowResCanvas.drawColor(VOID_COLOR);
+            lowResCanvas.save();
+            lowResCanvas.clipRect(0f, 0f, worldW, worldH);
+            drawWorldLayers(lowResCanvas, mapRef, fogRef, playerX, playerY, playerOrient, nowMillis);
+            lowResCanvas.restore();
+            lowResCanvas.setBitmap(null);
+            float lowHp = ps != null
+                    ? ShaderPipelineMath.lowHpAmount(ps.hp, ps.maxHp, nowMillis)
+                    : 0f;
+            shaderBuffers.publish(slot, lowHp, lightingEnabled, pixelGridEnabled,
+                    nowMillis, lowW, lowH);
+        } catch (RuntimeException e) {
+            lowResCanvas.setBitmap(null);
+            shaderBuffers.cancel(slot);
+            throw e;
+        }
     }
 
     /**

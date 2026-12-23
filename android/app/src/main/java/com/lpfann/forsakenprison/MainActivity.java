@@ -203,6 +203,14 @@ public class MainActivity extends Activity implements GameView.Listener {
         if (shaderSupported) {
             shaderView = new ShaderRenderView(this, shaderBuffers);
             shaderView.setVisibility(View.GONE);
+            shaderBuffers.setFrameListener(new Runnable() {
+                @Override
+                public void run() {
+                    if (shaderView != null && isShaderActive()) {
+                        shaderView.requestRender();
+                    }
+                }
+            });
             shaderView.setStateListener(new ShaderRenderView.StateListener() {
                 @Override
                 public void onShaderFailed(String reason) {
@@ -1763,6 +1771,7 @@ public class MainActivity extends Activity implements GameView.Listener {
         if (shaderView != null) {
             if (active) {
                 shaderView.setVisibility(View.VISIBLE);
+                shaderView.requestRender();
             } else {
                 shaderView.setVisibility(View.GONE);
                 if (shaderBuffers != null) {

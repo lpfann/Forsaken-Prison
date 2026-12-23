@@ -42,7 +42,15 @@ public final class ShaderRenderView extends GLSurfaceView {
             }
         });
         setRenderer(renderer);
-        setRenderMode(RENDERMODE_CONTINUOUSLY);
+        renderer.setRequestRenderCallback(new Runnable() {
+            @Override
+            public void run() {
+                requestRender();
+            }
+        });
+        // Nur bei neuen Frames oder Größen-/Lifecycle-Ereignissen zeichnen;
+        // die Spielschleife läuft fest mit 60 Hz.
+        setRenderMode(RENDERMODE_WHEN_DIRTY);
         setFocusable(false);
         setClickable(false);
     }
@@ -85,6 +93,7 @@ public final class ShaderRenderView extends GLSurfaceView {
                 renderer.requestRetry();
             }
         });
+        requestRender();
     }
 
     private void reportFailure(final String reason) {
@@ -118,6 +127,7 @@ public final class ShaderRenderView extends GLSurfaceView {
     public void onResume() {
         try {
             super.onResume();
+            requestRender();
         } catch (RuntimeException e) {
             Log.w(TAG, "GLSurfaceView.onResume failed", e);
         }

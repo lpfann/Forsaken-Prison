@@ -7,7 +7,7 @@ die Ressourcen unter `../src/resources` werden als Assets unter
 `resources/...` verpackt. Es gibt keine AndroidX- oder Drittanbieter-Abhängigkeiten
 (nur JUnit für Unit-Tests).
 
-## Version 1.6.0 – Funktionen im Überblick
+## Version 1.6.1 – Funktionen im Überblick
 
 - **Experimentelle GPU-Pixel-Pipeline (OpenGL ES 3.0)**: standardmäßig aktiv,
   wo das Gerät `reqGlEsVersion >= 0x30000` meldet; im Pausenmenü live
@@ -15,21 +15,31 @@ die Ressourcen unter `../src/resources` werden als Assets unter
   Low-Res-Welt (1 Texel = 1 logischer Weltpixel, z. B. 964×400 bei 2400×996
   bzw. 712×400 bei 1280×720) wird weiterhin mit dem Canvas-Pfad gerastert und
   über eine Dreifach-Puffer-Übergabe an GL gereicht; GL rendert Bright-Pass
-  (halbe Auflösung), separablen 5-Tap-Gauß-Blur (2 Iterationen), Composite
-  mit Nearest-Upscale auf Vollbild, optionalem Pixelgrid (~10 % Kanten-
-  abdunklung) und – nur bei aktiver Beleuchtung – Farb-Grade (Kontrast 1,04,
-  Sättigung 1,06), additivem Bloom (Stärke 0,40, Schwellen 0,55–0,90),
-  Vignette (~28 %), Filmkorn (~0,04) und rotem Niedrig-HP-Rand (≤ 35 % HP,
-  gleicher Puls wie klassisch). Bei ausgeschalteter Beleuchtung bleibt der
-  Look flach/klassisch (kein Grade/Bloom/Vignette/Korn/Niedrig-HP), nur
-  Nearest-Upscale und optional Pixelgrid. HUD/Nachrichtenlog/Touch-Steuerung
-  bleiben native-res Canvas-Overlays über der GL-Surface; bei nicht
-  unterstütztem ES 3 oder Shader-/FBO-Fehlern (Log + automatischer Fallback)
-  zeichnet GameView wieder komplett opak auf Canvas. Das ist bewusst eine
-  hybride erste Version (Canvas rastersiert die Welt in den Low-Res-Puffer,
-  GL präsentiert und post-prozessiert; kein GL-Sprite-Batching).
-  Performance: Welt-Puffer 964×400 (~1,5 MB ARGB), Bloom nur halb aufgelöst
-  (482×200) und bei ausgeschalteter Beleuchtung komplett übersprungen, Scene-
+  (halbe Auflösung), separablen 5-Tap-Gauß-Blur (2 Iterationen), Composite in
+  **Szenen-/Low-Res-Auflösung** (Farb-Grade: Kontrast 1,04, Sättigung 1,06,
+  additiver Bloom mit Stärke 0,40 und Schwellen 0,55–0,90, Vignette ~28 %,
+  roter Niedrig-HP-Rand ≤ 35 % HP mit klassischem Puls) und einen finalen
+  Vollbild-Upscale-Pass (Nearest-Sampling, optionales Pixelgrid ~10 %
+  Kantenabdunklung, bei aktiver Beleuchtung günstiges Filmkorn ~0,04 ohne
+  `sin()` pro Pixel). Bei ausgeschalteter Beleuchtung wird der Composite-Pass
+  komplett übersprungen und die Szene direkt per Nearest-Upscale (plus
+  optional Pixelgrid) präsentiert. HUD/Nachrichtenlog/Touch-Steuerung bleiben
+  native-res Canvas-Overlays über der GL-Surface; bei nicht unterstütztem
+  ES 3 oder Shader-/FBO-Fehlern (Log + automatischer Fallback) zeichnet
+  GameView wieder komplett opak auf Canvas. Das ist bewusst eine hybride
+  Architektur (Canvas rastersiert die Welt in den Low-Res-Puffer, GL
+  präsentiert und post-prozessiert; kein GL-Sprite-Batching).
+  Performance: `GLSurfaceView` läuft mit **`RENDERMODE_WHEN_DIRTY`** statt
+  kontinuierlich – GL zeichnet nur bei neuem Low-Res-Frame (`publish` →
+  `requestRender`), Shader-Toggle/Visibility/Resume, `onSurfaceChanged` und
+  Retry; pausiert/idle entstehen keine GL-Draws. Die teuren Post-FX-Operationen
+  (Grade, Bloom-Sampling, Vignette, Niedrig-HP) laufen nur auf 964×400 statt
+  2400×1080, der Vollbild-Pass ist ein einziger Nearest-Upscale mit optionalem
+  Grid/Korn (Farbmathe mediump; Koordinaten, Pixelgrid und Korn-Hash highp,
+  Korn-Bucket 0..22 auf der CPU berechnet, `fract`/Multiplikations-Hash
+  statt `sin()` pro Pixel). Welt-Puffer ~1,5 MB ARGB,
+  Bloom halb aufgelöst (482×200) und ohne Beleuchtung komplett übersprungen,
+  Post-FBO in Szenenauflösung (nur bei Größenwechsel neu angelegt), Scene-
   Upload per `texSubImage2D` ohne Reallokation bei gleicher Größe, keine
   eigenen Allokationen pro Frame auf dem GL-Thread; HUD bleibt voll aufgelöst.
 - Ruhiges Licht ohne Flacker-/Pulsmodulation: Fackel- und Spielerlichtmasken
@@ -374,21 +384,27 @@ Gegenstände herum.
   `ShaderRenderView.isSupported()==false` oder gemeldetem GL-Fehler
   automatisch auf den klassischen Canvas-Pfad zurück.
 - `ShaderRenderView` / `PixelShaderRenderer`: GLSurfaceView (EGL 8/8/8/8,
-  GLES-3-Kontext, kontinuierliches Rendering, EGL-Kontext bei Pause erhalten)
-  und der Renderer mit drei GLSL-ES-3.0-Programmen (Bright, Blur, Composite),
+  GLES-3-Kontext, `RENDERMODE_WHEN_DIRTY`, EGL-Kontext bei Pause erhalten)
+  und der Renderer mit vier GLSL-ES-3.0-Programmen (Bright, Blur, Composite
+  in Szenenauflösung, Upscale auf Vollbild; Farbmathe mediump, Koordinaten/
+  Pixelgrid/Korn highp),
   Fullscreen-Quad-VAO/VBO, Scene-Textur (`GL_NEAREST`, `GL_CLAMP_TO_EDGE`,
   Upload via `GLUtils.texSubImage2D`, Reallokation nur bei Größenwechsel),
-  zwei halb-aufgelösten Bloom-FBOs (linear, vollständigkeitsgeprüft) und
-  gecachten Uniform-Locations; Shader-/Link-/FBO-Fehler werden geloggt und
-  per Main-Thread-Callback gemeldet. Die Low-Res-Szene wird top-origin
-  hochgeladen; FBO-Texturen werden in Blur/Composite mit gespiegeltem V
-  gelesen, damit das Bild aufrecht bleibt.
+  zwei halb-aufgelösten Bloom-FBOs (linear) und einem Post-FBO samt Textur in
+  Szenenauflösung (Nearest, vollständigkeitsgeprüft), gecachten Uniform-
+  Locations sowie Request-Render-Callback für `onSurfaceChanged`/Retry;
+  Shader-/Link-/FBO-Fehler werden geloggt und per Main-Thread-Callback
+  gemeldet. Die Low-Res-Szene wird top-origin hochgeladen; FBO-Texturen werden
+  in Blur/Composite mit gespiegeltem V gelesen, die gespiegelte Post-Textur im
+  Upscale ebenfalls mit gespiegeltem V, damit das Bild aufrecht bleibt.
 - `ShaderFrameRing` / `ShaderFrameBuffers` / `ShaderPipelineMath`: reine
   Java-Dreifach-Puffer-Zustandsmaschine (FREE → WRITING → PENDING → READING →
   FREE, Latest-Wins beim Publish, `acquire()` liefert -1 wenn alle Slots
   belegt sind), Android-Bitmap-Halter (Slot-Bitmaps werden nur im WRITING-
-  Zustand ersetzt) sowie Low-Res-Maße, Bloom-Halbauflösung und Niedrig-HP-
-  Alpha-Berechnung (28..104/255) – ohne GL in Unit-Tests testbar.
+  Zustand ersetzt; Frame-Listener wird nach `publish` außerhalb des Locks
+  benachrichtigt, damit der UI-Thread `requestRender` auslösen kann) sowie
+  Low-Res-Maße, Bloom-Halbauflösung und Niedrig-HP-Alpha-Berechnung
+  (28..104/255) – ohne GL in Unit-Tests testbar.
 
 ## Tests
 
