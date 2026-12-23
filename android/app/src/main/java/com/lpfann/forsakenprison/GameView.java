@@ -307,6 +307,12 @@ public final class GameView extends View implements Observer {
     private float worldW = 640f;
     private float worldH = ViewportMath.WORLD_HEIGHT;
 
+    // Optionale GPU-Pixel-Pipeline: Low-Res-Welt + transparentes HUD-Overlay.
+    private ShaderFrameBuffers shaderBuffers;
+    private boolean shaderOverlayEnabled = false;
+    private boolean pixelGridEnabled = true;
+    private Canvas lowResCanvas;
+
     // Paint & Layout
     private final Paint spritePaint = new Paint();
     private final Paint armorFillPaint = new Paint();
@@ -525,6 +531,42 @@ public final class GameView extends View implements Observer {
 
     public boolean isLightingEnabled() {
         return lightingEnabled;
+    }
+
+    /** Teilt GameView die Low-Res-Puffer mit dem GL-Renderer. */
+    public void setShaderFrameBuffers(ShaderFrameBuffers buffers) {
+        shaderBuffers = buffers;
+        invalidate();
+    }
+
+    /**
+     * Schaltet den transparenten Overlay-Modus: wahr = Welt wird in den
+     * Low-Res-Puffer gerendert und von GL präsentiert, GameView zeichnet nur
+     * HUD/Log/Steuerung; falsch = klassischer opaker Canvas-Pfad.
+     */
+    public void setShaderOverlayEnabled(boolean enabled) {
+        if (shaderOverlayEnabled == enabled) {
+            return;
+        }
+        shaderOverlayEnabled = enabled;
+        setBackgroundColor(enabled ? Color.TRANSPARENT : VOID_COLOR);
+        invalidate();
+    }
+
+    public boolean isShaderOverlayEnabled() {
+        return shaderOverlayEnabled;
+    }
+
+    public void setPixelGridEnabled(boolean enabled) {
+        if (pixelGridEnabled == enabled) {
+            return;
+        }
+        pixelGridEnabled = enabled;
+        invalidate();
+    }
+
+    public boolean isPixelGridEnabled() {
+        return pixelGridEnabled;
     }
 
     private void performHaptic() {
@@ -1184,7 +1226,10 @@ public final class GameView extends View implements Observer {
         if (w == 0 || h == 0) {
             return;
         }
-        canvas.drawColor(VOID_COLOR);
+        boolean shaderMode = shaderOverlayEnabled && shaderBuffers != null;
+        if (!shaderMode) {
+            canvas.drawColor(VOID_COLOR);
+        }
         ensureViewportMetrics(w, h);
         long nowMillis = SystemClock.uptimeMillis();
 
@@ -1219,43 +1264,94 @@ public final class GameView extends View implements Observer {
                     ? playerEntity.orient : ps.orient;
             updateViewport(playerX, playerY);
             updateCaches(mapRef, fogRef, dGen, fGen);
-            canvas.save();
-            // Randlos: die Welt füllt den kompletten GameView (keine Letterbox).
-            canvas.clipRect(0f, 0f, w, h);
-            canvas.scale(viewportScale, viewportScale);
-
-            List<AnimEvent> anims = collectActiveAnimations(nowMillis);
-            if (dungeonBitmap != null) {
-                canvas.drawBitmap(dungeonBitmap, -viewportx, -viewporty, spritePaint);
-            }
-            if (lightingEnabled) {
-                ensureLightBitmaps();
-                updateFootstepDust(playerX, playerY, nowMillis);
-                drawTorches(canvas, mapRef, fogRef, nowMillis);
-            }
-            drawEntities(canvas, anims, nowMillis);
-            if (lightingEnabled) {
-                drawLighting(canvas, mapRef, fogRef, playerX, playerY, playerOrient);
-                drawAtmosphere(canvas, mapRef, fogRef, nowMillis);
-            }
-            if (fogBitmap != null) {
-                fogDstRect.set(-viewportx, -viewporty,
-                        -viewportx + fogBitmap.getWidth() * FIELDSIZE,
-                        -viewporty + fogBitmap.getHeight() * FIELDSIZE);
-                canvas.drawBitmap(fogBitmap, null, fogDstRect, fogPaint);
-            }
-            drawEffects(canvas);
-            drawAnimations(canvas, anims, nowMillis);
-            drawProjectile(canvas, System.nanoTime());
-            canvas.restore();
-            if (lightingEnabled) {
-                drawPostFx(canvas, w, h, ps, nowMillis);
+            if (shaderMode) {
+                renderLowResWorld(mapRef, fogRef, playerX, playerY, playerOrient, ps, nowMillis);
+            } else {
+                canvas.save();
+                // Randlos: die Welt füllt den kompletten GameView (keine Letterbox).
+                canvas.clipRect(0f, 0f, w, h);
+                canvas.scale(viewportScale, viewportScale);
+                drawWorldLayers(canvas, mapRef, fogRef, playerX, playerY, playerOrient, nowMillis);
+                canvas.restore();
+                if (lightingEnabled) {
+                    drawPostFx(canvas, w, h, ps, nowMillis);
+                }
             }
         }
 
         drawHud(canvas, w, h, ps, nowMillis);
         drawMessageLog(canvas, w, h);
         drawControls(canvas);
+    }
+
+    /**
+     * Zeichnet alle Welt-Layer (ohne HUD/Steuerung/Post-FX) im aktuellen
+     * Kamera-Viewport. Der Aufrufer setzt Clip und Skalierung: klassisch
+     * {@code viewportScale}, im Shader-Pfad 1:1 in den Low-Res-Puffer.
+     */
+    private void drawWorldLayers(Canvas canvas, char[][] mapRef, boolean[][] fogRef,
+                                 int playerX, int playerY, MainModel.Richtung playerOrient,
+                                 long nowMillis) {
+        List<AnimEvent> anims = collectActiveAnimations(nowMillis);
+        if (dungeonBitmap != null) {
+            canvas.drawBitmap(dungeonBitmap, -viewportx, -viewporty, spritePaint);
+        }
+        if (lightingEnabled) {
+            ensureLightBitmaps();
+            updateFootstepDust(playerX, playerY, nowMillis);
+            drawTorches(canvas, mapRef, fogRef, nowMillis);
+        }
+        drawEntities(canvas, anims, nowMillis);
+        if (lightingEnabled) {
+            drawLighting(canvas, mapRef, fogRef, playerX, playerY, playerOrient);
+            drawAtmosphere(canvas, mapRef, fogRef, nowMillis);
+        }
+        if (fogBitmap != null) {
+            fogDstRect.set(-viewportx, -viewporty,
+                    -viewportx + fogBitmap.getWidth() * FIELDSIZE,
+                    -viewporty + fogBitmap.getHeight() * FIELDSIZE);
+            canvas.drawBitmap(fogBitmap, null, fogDstRect, fogPaint);
+        }
+        drawEffects(canvas);
+        drawAnimations(canvas, anims, nowMillis);
+        drawProjectile(canvas, System.nanoTime());
+    }
+
+    /**
+     * Rendert die Welt in einen Low-Res-Puffer (1 Texel = 1 Weltpixel) und
+     * übergibt ihn an den GL-Renderer. Klassisches Post-FX entfällt hier;
+     * Bloom/Vignette/Korn/Niedrig-HP übernimmt der Composite-Shader.
+     */
+    private void renderLowResWorld(char[][] mapRef, boolean[][] fogRef,
+                                   int playerX, int playerY,
+                                   MainModel.Richtung playerOrient,
+                                   PlayerSnap ps, long nowMillis) {
+        int lowW = ShaderPipelineMath.frameWidth(worldW);
+        int lowH = ShaderPipelineMath.frameHeight(worldH);
+        int slot = shaderBuffers.acquire(lowW, lowH);
+        if (slot < 0) {
+            return;
+        }
+        Bitmap bmp = shaderBuffers.bitmap(slot);
+        if (bmp == null) {
+            shaderBuffers.cancel(slot);
+            return;
+        }
+        if (lowResCanvas == null) {
+            lowResCanvas = new Canvas();
+        }
+        lowResCanvas.setBitmap(bmp);
+        lowResCanvas.drawColor(VOID_COLOR);
+        lowResCanvas.save();
+        lowResCanvas.clipRect(0f, 0f, worldW, worldH);
+        drawWorldLayers(lowResCanvas, mapRef, fogRef, playerX, playerY, playerOrient, nowMillis);
+        lowResCanvas.restore();
+        lowResCanvas.setBitmap(null);
+        float lowHp = ps != null
+                ? ShaderPipelineMath.lowHpAmount(ps.hp, ps.maxHp, nowMillis)
+                : 0f;
+        shaderBuffers.publish(slot, lowHp, lightingEnabled, pixelGridEnabled,
+                nowMillis, lowW, lowH);
     }
 
     /**

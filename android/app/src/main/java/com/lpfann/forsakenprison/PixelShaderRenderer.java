@@ -1,0 +1,678 @@
+package com.lpfann.forsakenprison;
+
+import android.graphics.Bitmap;
+import android.opengl.GLES30;
+import android.opengl.GLSurfaceView;
+import android.opengl.GLUtils;
+import android.util.Log;
+
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.FloatBuffer;
+
+import javax.microedition.khronos.egl.EGLConfig;
+import javax.microedition.khronos.opengles.GL10;
+
+/**
+ * OpenGL-ES-3.0-Renderer für die optionale Pixel-Pipeline:
+ * Low-Res-Szene (1 Texel = 1 Weltpixel) -> Bright-Pass (halbe Auflösung) ->
+ * separabler 5-Tap-Gauß-Blur (2 Iterationen) -> Composite auf den
+ * Default-Framebuffer mit Nearest-Upscale, optionalem Post-FX (Farb-Grade,
+ * Bloom, Vignette, Filmkorn, Niedrig-HP-Rand) und Pixelgrid.
+ *
+ * <p>Bei ausgeschalteter Beleuchtung (postFx=false) werden weder Grade noch
+ * Bloom/Vignette/Korn/Niedrig-HP angewandt; nur Nearest-Upscale und optional
+ * das Pixelgrid.
+ */
+public final class PixelShaderRenderer implements GLSurfaceView.Renderer {
+
+    public interface FailureListener {
+        void onFailure(String reason);
+    }
+
+    private static final String TAG = "ForsakenPrison";
+
+    static final float BLOOM_THRESHOLD = 0.55f;
+    static final float BLOOM_KNEE = 0.90f;
+    static final float BLOOM_STRENGTH = 0.40f;
+    static final int BLUR_ITERATIONS = 2;
+
+    private static final float[] QUAD = {
+            // x, y, u, v  (v=0 = obere Bitmap-Zeile / NDC oben)
+            -1f, -1f, 0f, 1f,
+             1f, -1f, 1f, 1f,
+            -1f,  1f, 0f, 0f,
+             1f,  1f, 1f, 0f
+    };
+
+    private static final String VERTEX_SRC =
+            "#version 300 es\n"
+                    + "layout(location = 0) in vec2 aPos;\n"
+                    + "layout(location = 1) in vec2 aUv;\n"
+                    + "out vec2 vUv;\n"
+                    + "void main() {\n"
+                    + "    vUv = aUv;\n"
+                    + "    gl_Position = vec4(aPos, 0.0, 1.0);\n"
+                    + "}\n";
+
+    private static final String BRIGHT_FRAG_SRC =
+            "#version 300 es\n"
+                    + "precision highp float;\n"
+                    + "uniform sampler2D uScene;\n"
+                    + "uniform float uThreshold;\n"
+                    + "uniform float uKnee;\n"
+                    + "in vec2 vUv;\n"
+                    + "out vec4 fragColor;\n"
+                    + "void main() {\n"
+                    + "    vec3 c = texture(uScene, vUv).rgb;\n"
+                    + "    float l = dot(c, vec3(0.2126, 0.7152, 0.0722));\n"
+                    + "    float k = smoothstep(uThreshold, uKnee, l);\n"
+                    + "    fragColor = vec4(c * k, 1.0);\n"
+                    + "}\n";
+
+    // Blur liest FBO-Texturen: FBO-Zeile 0 liegt unten, daher v spiegeln,
+    // damit die Quelle top-origin bleibt.
+    private static final String BLUR_FRAG_SRC =
+            "#version 300 es\n"
+                    + "precision highp float;\n"
+                    + "uniform sampler2D uTex;\n"
+                    + "uniform vec2 uDir;\n"
+                    + "in vec2 vUv;\n"
+                    + "out vec4 fragColor;\n"
+                    + "void main() {\n"
+                    + "    vec2 uv = vec2(vUv.x, 1.0 - vUv.y);\n"
+                    + "    vec4 c = texture(uTex, uv) * 0.227027;\n"
+                    + "    c += (texture(uTex, uv + uDir * 1.3846154)\n"
+                    + "        + texture(uTex, uv - uDir * 1.3846154)) * 0.3162162;\n"
+                    + "    c += (texture(uTex, uv + uDir * 3.2307692)\n"
+                    + "        + texture(uTex, uv - uDir * 3.2307692)) * 0.0702703;\n"
+                    + "    fragColor = c;\n"
+                    + "}\n";
+
+    private static final String COMPOSITE_FRAG_SRC =
+            "#version 300 es\n"
+                    + "precision highp float;\n"
+                    + "uniform sampler2D uScene;\n"
+                    + "uniform sampler2D uBloom;\n"
+                    + "uniform vec2 uSceneSize;\n"
+                    + "uniform vec2 uResolution;\n"
+                    + "uniform float uPostFx;\n"
+                    + "uniform float uPixelGrid;\n"
+                    + "uniform float uLowHp;\n"
+                    + "uniform float uTime;\n"
+                    + "uniform float uBloomStrength;\n"
+                    + "in vec2 vUv;\n"
+                    + "out vec4 fragColor;\n"
+                    + "float hash(vec2 p) {\n"
+                    + "    return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);\n"
+                    + "}\n"
+                    + "void main() {\n"
+                    + "    vec2 uv = vUv;\n"
+                    + "    vec3 col = texture(uScene, uv).rgb;\n"
+                    + "    if (uPostFx > 0.5) {\n"
+                    + "        vec3 bloom = texture(uBloom, vec2(uv.x, 1.0 - uv.y)).rgb;\n"
+                    + "        col = (col - 0.5) * 1.04 + 0.5;\n"
+                    + "        float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));\n"
+                    + "        col = mix(vec3(luma), col, 1.06);\n"
+                    + "        col += bloom * uBloomStrength * vec3(1.0, 0.94, 0.86);\n"
+                    + "        col = clamp(col, 0.0, 1.0);\n"
+                    + "        float aspect = uResolution.x / max(1.0, uResolution.y);\n"
+                    + "        vec2 q = uv - 0.5;\n"
+                    + "        q.x *= aspect;\n"
+                    + "        float r = length(q) / length(vec2(0.5 * aspect, 0.5));\n"
+                    + "        float vig = smoothstep(0.55, 1.0, r) * 0.28;\n"
+                    + "        col *= 1.0 - vig;\n"
+                    + "        float edge = smoothstep(0.62, 1.0, r);\n"
+                    + "        col = mix(col, vec3(1.0, 0.125, 0.094), edge * uLowHp);\n"
+                    + "        vec2 px = floor(uv * uResolution);\n"
+                    + "        float bucket = floor(uTime * 11.0);\n"
+                    + "        float grain = hash(px + vec2(bucket * 17.0, bucket * 31.0));\n"
+                    + "        col += (grain - 0.5) * 0.04;\n"
+                    + "        col = clamp(col, 0.0, 1.0);\n"
+                    + "    }\n"
+                    + "    if (uPixelGrid > 0.5) {\n"
+                    + "        vec2 p = uv * uSceneSize;\n"
+                    + "        vec2 f = fract(p);\n"
+                    + "        vec2 d = min(f, 1.0 - f);\n"
+                    + "        vec2 px = uSceneSize / max(uResolution, vec2(1.0));\n"
+                    + "        vec2 grid = 1.0 - smoothstep(px * 0.5, px * 1.5, d);\n"
+                    + "        float gridAmt = max(grid.x, grid.y) * 0.10;\n"
+                    + "        col *= 1.0 - gridAmt;\n"
+                    + "    }\n"
+                    + "    fragColor = vec4(col, 1.0);\n"
+                    + "}\n";
+
+    private final ShaderFrameBuffers buffers;
+    private final FailureListener failureListener;
+    private final FloatBuffer quadBuffer;
+
+    private boolean failed;
+    private boolean glReady;
+    private boolean haveFrame;
+    private boolean retryPending;
+
+    private int surfaceW;
+    private int surfaceH;
+
+    private int sceneW = -1;
+    private int sceneH = -1;
+    private int bloomW = 1;
+    private int bloomH = 1;
+
+    private int quadVao;
+    private int quadVbo;
+
+    private int sceneTex;
+    private int bloomTexA;
+    private int bloomTexB;
+    private int bloomFboA;
+    private int bloomFboB;
+
+    private int brightProg;
+    private int blurProg;
+    private int compositeProg;
+
+    private int uBrightScene;
+    private int uBrightThreshold;
+    private int uBrightKnee;
+    private int uBlurTex;
+    private int uBlurDir;
+    private int uCompScene;
+    private int uCompBloom;
+    private int uCompSceneSize;
+    private int uCompResolution;
+    private int uCompPostFx;
+    private int uCompPixelGrid;
+    private int uCompLowHp;
+    private int uCompTime;
+    private int uCompBloomStrength;
+
+    private float lastLowHp;
+    private boolean lastPostFx;
+    private boolean lastPixelGrid;
+    private long lastTimeMs;
+
+    public PixelShaderRenderer(ShaderFrameBuffers buffers, FailureListener failureListener) {
+        this.buffers = buffers;
+        this.failureListener = failureListener;
+        ByteBuffer bb = ByteBuffer.allocateDirect(QUAD.length * 4);
+        bb.order(ByteOrder.nativeOrder());
+        quadBuffer = bb.asFloatBuffer();
+        quadBuffer.put(QUAD);
+        quadBuffer.position(0);
+    }
+
+    @Override
+    public void onSurfaceCreated(GL10 gl, EGLConfig config) {
+        failed = false;
+        glReady = false;
+        haveFrame = false;
+        retryPending = false;
+        sceneW = -1;
+        sceneH = -1;
+        surfaceW = 0;
+        surfaceH = 0;
+        sceneTex = 0;
+        bloomTexA = 0;
+        bloomTexB = 0;
+        bloomFboA = 0;
+        bloomFboB = 0;
+        brightProg = 0;
+        blurProg = 0;
+        compositeProg = 0;
+        quadVao = 0;
+        quadVbo = 0;
+        try {
+            GLES30.glClearColor(0f, 0f, 0f, 1f);
+            if (!initGl()) {
+                return;
+            }
+            glReady = true;
+        } catch (Throwable t) {
+            fail("init exception: " + t);
+        }
+    }
+
+    private boolean initGl() {
+        int vs = compileShader(GLES30.GL_VERTEX_SHADER, VERTEX_SRC, "vertex");
+        if (vs == 0) {
+            return false;
+        }
+        brightProg = linkProgram(vs, BRIGHT_FRAG_SRC, "bright");
+        blurProg = linkProgram(vs, BLUR_FRAG_SRC, "blur");
+        compositeProg = linkProgram(vs, COMPOSITE_FRAG_SRC, "composite");
+        GLES30.glDeleteShader(vs);
+        if (brightProg == 0 || blurProg == 0 || compositeProg == 0) {
+            fail("shader program link failed");
+            return false;
+        }
+        setupQuad();
+
+        uBrightScene = GLES30.glGetUniformLocation(brightProg, "uScene");
+        uBrightThreshold = GLES30.glGetUniformLocation(brightProg, "uThreshold");
+        uBrightKnee = GLES30.glGetUniformLocation(brightProg, "uKnee");
+        GLES30.glUseProgram(brightProg);
+        if (uBrightScene >= 0) {
+            GLES30.glUniform1i(uBrightScene, 0);
+        }
+        if (uBrightThreshold >= 0) {
+            GLES30.glUniform1f(uBrightThreshold, BLOOM_THRESHOLD);
+        }
+        if (uBrightKnee >= 0) {
+            GLES30.glUniform1f(uBrightKnee, BLOOM_KNEE);
+        }
+
+        uBlurTex = GLES30.glGetUniformLocation(blurProg, "uTex");
+        uBlurDir = GLES30.glGetUniformLocation(blurProg, "uDir");
+        GLES30.glUseProgram(blurProg);
+        if (uBlurTex >= 0) {
+            GLES30.glUniform1i(uBlurTex, 0);
+        }
+
+        uCompScene = GLES30.glGetUniformLocation(compositeProg, "uScene");
+        uCompBloom = GLES30.glGetUniformLocation(compositeProg, "uBloom");
+        uCompSceneSize = GLES30.glGetUniformLocation(compositeProg, "uSceneSize");
+        uCompResolution = GLES30.glGetUniformLocation(compositeProg, "uResolution");
+        uCompPostFx = GLES30.glGetUniformLocation(compositeProg, "uPostFx");
+        uCompPixelGrid = GLES30.glGetUniformLocation(compositeProg, "uPixelGrid");
+        uCompLowHp = GLES30.glGetUniformLocation(compositeProg, "uLowHp");
+        uCompTime = GLES30.glGetUniformLocation(compositeProg, "uTime");
+        uCompBloomStrength = GLES30.glGetUniformLocation(compositeProg, "uBloomStrength");
+        GLES30.glUseProgram(compositeProg);
+        if (uCompScene >= 0) {
+            GLES30.glUniform1i(uCompScene, 0);
+        }
+        if (uCompBloom >= 0) {
+            GLES30.glUniform1i(uCompBloom, 1);
+        }
+        if (uCompBloomStrength >= 0) {
+            GLES30.glUniform1f(uCompBloomStrength, BLOOM_STRENGTH);
+        }
+        GLES30.glUseProgram(0);
+        if (GLES30.glGetError() != GLES30.GL_NO_ERROR) {
+            fail("GL error during init");
+            return false;
+        }
+        return true;
+    }
+
+    private int compileShader(int type, String src, String label) {
+        int shader = GLES30.glCreateShader(type);
+        if (shader == 0) {
+            fail("glCreateShader failed (" + label + ")");
+            return 0;
+        }
+        GLES30.glShaderSource(shader, src);
+        GLES30.glCompileShader(shader);
+        int[] status = new int[1];
+        GLES30.glGetShaderiv(shader, GLES30.GL_COMPILE_STATUS, status, 0);
+        if (status[0] == 0) {
+            String log = safeShaderLog(shader);
+            GLES30.glDeleteShader(shader);
+            fail("shader compile failed (" + label + "): " + log);
+            return 0;
+        }
+        return shader;
+    }
+
+    private String safeShaderLog(int shader) {
+        try {
+            String log = GLES30.glGetShaderInfoLog(shader);
+            return log != null && !log.isEmpty() ? log : "(no log)";
+        } catch (Throwable t) {
+            return "(log unavailable: " + t + ")";
+        }
+    }
+
+    private int linkProgram(int vertexShader, String fragSrc, String label) {
+        int fs = compileShader(GLES30.GL_FRAGMENT_SHADER, fragSrc, label);
+        if (fs == 0) {
+            return 0;
+        }
+        int prog = GLES30.glCreateProgram();
+        if (prog == 0) {
+            GLES30.glDeleteShader(fs);
+            fail("glCreateProgram failed (" + label + ")");
+            return 0;
+        }
+        GLES30.glAttachShader(prog, vertexShader);
+        GLES30.glAttachShader(prog, fs);
+        GLES30.glLinkProgram(prog);
+        int[] status = new int[1];
+        GLES30.glGetProgramiv(prog, GLES30.GL_LINK_STATUS, status, 0);
+        GLES30.glDeleteShader(fs);
+        if (status[0] == 0) {
+            String log = safeProgramLog(prog);
+            GLES30.glDeleteProgram(prog);
+            fail("program link failed (" + label + "): " + log);
+            return 0;
+        }
+        return prog;
+    }
+
+    private String safeProgramLog(int prog) {
+        try {
+            String log = GLES30.glGetProgramInfoLog(prog);
+            return log != null && !log.isEmpty() ? log : "(no log)";
+        } catch (Throwable t) {
+            return "(log unavailable: " + t + ")";
+        }
+    }
+
+    private void setupQuad() {
+        int[] ids = new int[2];
+        GLES30.glGenVertexArrays(1, ids, 0);
+        quadVao = ids[0];
+        GLES30.glGenBuffers(1, ids, 0);
+        quadVbo = ids[0];
+        GLES30.glBindVertexArray(quadVao);
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, quadVbo);
+        quadBuffer.position(0);
+        GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, QUAD.length * 4,
+                quadBuffer, GLES30.GL_STATIC_DRAW);
+        GLES30.glEnableVertexAttribArray(0);
+        GLES30.glVertexAttribPointer(0, 2, GLES30.GL_FLOAT, false, 16, 0);
+        GLES30.glEnableVertexAttribArray(1);
+        GLES30.glVertexAttribPointer(1, 2, GLES30.GL_FLOAT, false, 16, 8);
+        GLES30.glBindVertexArray(0);
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0);
+    }
+
+    @Override
+    public void onSurfaceChanged(GL10 gl, int width, int height) {
+        surfaceW = Math.max(0, width);
+        surfaceH = Math.max(0, height);
+        try {
+            if (!failed) {
+                GLES30.glViewport(0, 0, Math.max(1, surfaceW), Math.max(1, surfaceH));
+            }
+        } catch (Throwable t) {
+            fail("surface change exception: " + t);
+        }
+    }
+
+    @Override
+    public void onDrawFrame(GL10 gl) {
+        if (retryPending) {
+            retryPending = false;
+            failed = false;
+            try {
+                cleanupGl();
+                if (initGl()) {
+                    glReady = true;
+                } else {
+                    failed = true;
+                }
+            } catch (Throwable t) {
+                fail("retry init exception: " + t);
+            }
+        }
+        if (failed || !glReady) {
+            clearBlack();
+            return;
+        }
+        try {
+            boolean newFrame = false;
+            int slot = buffers.take();
+            if (slot >= 0) {
+                try {
+                    Bitmap bmp = buffers.bitmap(slot);
+                    int w = buffers.width(slot);
+                    int h = buffers.height(slot);
+                    if (bmp != null && w > 0 && h > 0) {
+                        if (w != sceneW || h != sceneH) {
+                            ensureSceneSize(w, h);
+                        }
+                        GLES30.glActiveTexture(GLES30.GL_TEXTURE0);
+                        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, sceneTex);
+                        GLUtils.texSubImage2D(GLES30.GL_TEXTURE_2D, 0, 0, 0, bmp);
+                        lastLowHp = buffers.lowHp(slot);
+                        lastPostFx = buffers.postFx(slot);
+                        lastPixelGrid = buffers.pixelGrid(slot);
+                        lastTimeMs = buffers.timeMs(slot);
+                        newFrame = true;
+                    }
+                } finally {
+                    buffers.release(slot);
+                }
+                if (newFrame) {
+                    if (lastPostFx) {
+                        renderBloom();
+                    }
+                    haveFrame = true;
+                }
+            }
+            if (!haveFrame || surfaceW <= 0 || surfaceH <= 0) {
+                clearBlack();
+                return;
+            }
+            drawComposite();
+        } catch (Throwable t) {
+            fail("draw exception: " + t);
+            clearBlack();
+        }
+    }
+
+    /**
+     * Fordert auf dem GL-Thread einen vollständigen Neuaufbau der
+     * GL-Ressourcen an. Nötig, weil ein mit erhaltenem EGL-Kontext erneut
+     * sichtbar gemachtes GLSurfaceView kein onSurfaceCreated mehr erhält.
+     */
+    public void requestRetry() {
+        failed = false;
+        glReady = false;
+        retryPending = true;
+    }
+
+    private void cleanupGl() {
+        if (brightProg != 0) {
+            GLES30.glDeleteProgram(brightProg);
+            brightProg = 0;
+        }
+        if (blurProg != 0) {
+            GLES30.glDeleteProgram(blurProg);
+            blurProg = 0;
+        }
+        if (compositeProg != 0) {
+            GLES30.glDeleteProgram(compositeProg);
+            compositeProg = 0;
+        }
+        if (quadVbo != 0) {
+            GLES30.glDeleteBuffers(1, new int[]{quadVbo}, 0);
+            quadVbo = 0;
+        }
+        if (quadVao != 0) {
+            GLES30.glDeleteVertexArrays(1, new int[]{quadVao}, 0);
+            quadVao = 0;
+        }
+        deleteSceneResources();
+        sceneW = -1;
+        sceneH = -1;
+        haveFrame = false;
+    }
+
+    private void clearBlack() {
+        try {
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0);
+            GLES30.glViewport(0, 0, Math.max(1, surfaceW), Math.max(1, surfaceH));
+            GLES30.glClearColor(0f, 0f, 0f, 1f);
+            GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void ensureSceneSize(int w, int h) {
+        deleteSceneResources();
+        sceneW = w;
+        sceneH = h;
+        bloomW = ShaderPipelineMath.halfRes(w);
+        bloomH = ShaderPipelineMath.halfRes(h);
+        haveFrame = false;
+
+        sceneTex = createTexture(w, h, true);
+        bloomTexA = createTexture(bloomW, bloomH, false);
+        bloomTexB = createTexture(bloomW, bloomH, false);
+
+        int[] fbo = new int[1];
+        GLES30.glGenFramebuffers(1, fbo, 0);
+        bloomFboA = fbo[0];
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, bloomFboA);
+        GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0,
+                GLES30.GL_TEXTURE_2D, bloomTexA, 0);
+        if (GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER)
+                != GLES30.GL_FRAMEBUFFER_COMPLETE) {
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0);
+            fail("bloom FBO A incomplete");
+            return;
+        }
+        GLES30.glGenFramebuffers(1, fbo, 0);
+        bloomFboB = fbo[0];
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, bloomFboB);
+        GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0,
+                GLES30.GL_TEXTURE_2D, bloomTexB, 0);
+        if (GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER)
+                != GLES30.GL_FRAMEBUFFER_COMPLETE) {
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0);
+            fail("bloom FBO B incomplete");
+            return;
+        }
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0);
+    }
+
+    private void deleteSceneResources() {
+        if (sceneTex != 0) {
+            GLES30.glDeleteTextures(1, new int[]{sceneTex}, 0);
+            sceneTex = 0;
+        }
+        if (bloomTexA != 0) {
+            GLES30.glDeleteTextures(1, new int[]{bloomTexA}, 0);
+            bloomTexA = 0;
+        }
+        if (bloomTexB != 0) {
+            GLES30.glDeleteTextures(1, new int[]{bloomTexB}, 0);
+            bloomTexB = 0;
+        }
+        if (bloomFboA != 0) {
+            GLES30.glDeleteFramebuffers(1, new int[]{bloomFboA}, 0);
+            bloomFboA = 0;
+        }
+        if (bloomFboB != 0) {
+            GLES30.glDeleteFramebuffers(1, new int[]{bloomFboB}, 0);
+            bloomFboB = 0;
+        }
+    }
+
+    private int createTexture(int w, int h, boolean nearest) {
+        int[] tex = new int[1];
+        GLES30.glGenTextures(1, tex, 0);
+        int filter = nearest ? GLES30.GL_NEAREST : GLES30.GL_LINEAR;
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, tex[0]);
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, filter);
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, filter);
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE);
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE);
+        GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGBA8, w, h, 0,
+                GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, null);
+        return tex[0];
+    }
+
+    private void renderBloom() {
+        if (failed || sceneTex == 0 || bloomFboA == 0 || bloomFboB == 0) {
+            return;
+        }
+        GLES30.glDisable(GLES30.GL_BLEND);
+        GLES30.glDisable(GLES30.GL_DEPTH_TEST);
+        GLES30.glDisable(GLES30.GL_CULL_FACE);
+        GLES30.glDisable(GLES30.GL_SCISSOR_TEST);
+        GLES30.glColorMask(true, true, true, true);
+
+        // 1) Bright-Pass: Szene -> bloomA (halbe Auflösung)
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, bloomFboA);
+        GLES30.glViewport(0, 0, bloomW, bloomH);
+        GLES30.glUseProgram(brightProg);
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0);
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, sceneTex);
+        drawQuad();
+
+        // 2) Separabler Gauß-Blur, 2 Iterationen
+        GLES30.glUseProgram(blurProg);
+        for (int i = 0; i < BLUR_ITERATIONS; i++) {
+            // horizontal: bloomA -> bloomB
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, bloomFboB);
+            GLES30.glViewport(0, 0, bloomW, bloomH);
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE0);
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, bloomTexA);
+            if (uBlurDir >= 0) {
+                GLES30.glUniform2f(uBlurDir, 1f / bloomW, 0f);
+            }
+            drawQuad();
+            // vertikal: bloomB -> bloomA
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, bloomFboA);
+            GLES30.glViewport(0, 0, bloomW, bloomH);
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE0);
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, bloomTexB);
+            if (uBlurDir >= 0) {
+                GLES30.glUniform2f(uBlurDir, 0f, 1f / bloomH);
+            }
+            drawQuad();
+        }
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0);
+    }
+
+    private void drawComposite() {
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0);
+        GLES30.glViewport(0, 0, surfaceW, surfaceH);
+        GLES30.glDisable(GLES30.GL_BLEND);
+        GLES30.glDisable(GLES30.GL_DEPTH_TEST);
+        GLES30.glDisable(GLES30.GL_CULL_FACE);
+        GLES30.glDisable(GLES30.GL_SCISSOR_TEST);
+        GLES30.glColorMask(true, true, true, true);
+
+        GLES30.glUseProgram(compositeProg);
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0);
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, sceneTex);
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE1);
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, bloomTexA);
+        if (uCompSceneSize >= 0) {
+            GLES30.glUniform2f(uCompSceneSize, sceneW, sceneH);
+        }
+        if (uCompResolution >= 0) {
+            GLES30.glUniform2f(uCompResolution, surfaceW, surfaceH);
+        }
+        if (uCompPostFx >= 0) {
+            GLES30.glUniform1f(uCompPostFx, lastPostFx ? 1f : 0f);
+        }
+        if (uCompPixelGrid >= 0) {
+            GLES30.glUniform1f(uCompPixelGrid, lastPixelGrid ? 1f : 0f);
+        }
+        if (uCompLowHp >= 0) {
+            GLES30.glUniform1f(uCompLowHp, lastPostFx ? lastLowHp : 0f);
+        }
+        if (uCompTime >= 0) {
+            GLES30.glUniform1f(uCompTime, lastTimeMs / 1000f);
+        }
+        drawQuad();
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE1);
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0);
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0);
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0);
+    }
+
+    private void drawQuad() {
+        GLES30.glBindVertexArray(quadVao);
+        GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4);
+        GLES30.glBindVertexArray(0);
+    }
+
+    private void fail(String reason) {
+        if (failed) {
+            return;
+        }
+        failed = true;
+        glReady = false;
+        Log.e(TAG, "Pixel shader pipeline disabled: " + reason);
+        if (failureListener != null) {
+            failureListener.onFailure(reason);
+        }
+    }
+}
