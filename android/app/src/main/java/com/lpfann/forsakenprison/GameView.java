@@ -7,6 +7,7 @@ import android.graphics.BitmapFactory;
 import android.graphics.BitmapShader;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.LinearGradient;
 import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Path;
@@ -73,36 +74,36 @@ public final class GameView extends View implements Observer {
     private static final long HOLD_REPEAT_INTERVAL_MS = 80L;
     private static final int LIGHTMAP_W = 320;
     private static final int LIGHTMAP_H = 200;
-    // Tiefes, kühles Ambient statt flachem Blauschleier (Alpha ~92%).
-    private static final int DARK_OVERLAY_COLOR = 0xEC050912;
-    private static final int LIGHT_MASK_SIZE = 128;
-    private static final int MAX_TORCH_MASKS = 64;
-    private static final float PLAYER_LIGHT_RADIUS_TILES = 4.5f;
-    private static final float TORCH_LIGHT_RADIUS_TILES = 3.6f;
-    private static final int PLAYER_LIGHT_COLOR = 0xFFCBDCFF;
-    private static final int TORCH_LIGHT_COLOR = 0xFFFFB45A;
+    // Tiefes, kühles Ambient statt flachem Blauschleier (Alpha ~88%).
+    private static final int DARK_OVERLAY_COLOR = 0xE0070A12;
+    private static final int LIGHT_MASK_SIZE = 192;
+    private static final int MAX_TORCH_MASKS = 28;
+    private static final float PLAYER_LIGHT_RADIUS_TILES = 4.8f;
+    private static final float TORCH_LIGHT_RADIUS_TILES = 3.8f;
+    private static final int PLAYER_LIGHT_COLOR = 0xFFD8E4FF;
+    private static final int TORCH_LIGHT_COLOR = 0xFFFFBE78;
     private static final float TORCH_OVERLAY_MIN_INTENSITY = 0.72f;
     private static final float TORCH_OVERLAY_INTENSITY_GAIN = 0.28f;
     // Additive Lichtschicht (Skalierung der Maskenfarbe pro Draw).
-    private static final float TORCH_ADD_ALPHA = 74f;
-    private static final float PLAYER_ADD_ALPHA = 40f;
+    private static final float TORCH_ADD_ALPHA = 50f;
+    private static final float PLAYER_ADD_ALPHA = 30f;
     // Additiver Kern-Glow (Bloom) direkt an Flamme/Spieler.
     private static final float TORCH_CORE_GLOW_RADIUS_TILES = 1.1f;
     private static final float PLAYER_CORE_GLOW_RADIUS_TILES = 1.6f;
-    private static final float TORCH_CORE_GLOW_ALPHA = 78f;
-    private static final float PLAYER_CORE_GLOW_ALPHA = 34f;
+    private static final float TORCH_CORE_GLOW_ALPHA = 55f;
+    private static final float PLAYER_CORE_GLOW_ALPHA = 24f;
     // Weich gefeatherter Fog (1 Pixel pro Tile, bilinear skaliert).
     private static final int FOG_COLOR = 0xFA02040A;
     // Post-FX (nur bei aktiver Beleuchtung).
     private static final int VIGNETTE_CENTER_COLOR = 0x00000000;
-    private static final int VIGNETTE_EDGE_COLOR = 0x99000008;
+    private static final int VIGNETTE_EDGE_COLOR = 0x88000008;
     private static final float VIGNETTE_INNER_STOP = 0.55f;
     private static final int LOW_HP_EDGE_COLOR = 0xFFFF2018;
     private static final float LOW_HP_THRESHOLD = 0.35f;
     private static final int LOW_HP_ALPHA_MIN = 28;
     private static final int LOW_HP_ALPHA_MAX = 104;
     private static final int GRAIN_SIZE = 96;
-    private static final int GRAIN_ALPHA = 18;
+    private static final int GRAIN_ALPHA = 8;
     private static final long GRAIN_SHIFT_MS = 90L;
     private static final long GRAIN_SEED = 0x5EED1234L;
 
@@ -157,6 +158,9 @@ public final class GameView extends View implements Observer {
     private Bitmap[] knightimage;
     private Bitmap[] stairsimage;
     private Bitmap[] torchimage;
+
+    private Bitmap contactShadowBitmap;
+    private final Paint shadowPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
 
     // Dynamische Beleuchtung
     private boolean lightingEnabled = true;
@@ -406,6 +410,7 @@ public final class GameView extends View implements Observer {
     // ---------------------------------------------------------------- assets
 
     private void loadAssets() {
+        contactShadowBitmap = createContactShadowBitmap();
         try {
             groundimage = decode("resources/groundDun.png");
             wallimage = decode("resources/HBlockDun.png");
@@ -435,6 +440,26 @@ public final class GameView extends View implements Observer {
         } catch (IOException e) {
             android.util.Log.e("ForsakenPrison", "Asset loading failed", e);
         }
+    }
+
+    /**
+     * Weicher Kontaktschatten (64x32 ARGB): dunkle Mitte (Alpha ~102) fällt
+     * radial auf 0 ab; wird unter Einheiten auf den Boden skaliert.
+     */
+    private static Bitmap createContactShadowBitmap() {
+        int w = 64;
+        int h = 32;
+        Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(bmp);
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        p.setShader(new RadialGradient(w / 2f, w / 2f, w / 2f,
+                new int[]{0x66000000, 0x40000000, 0x00000000},
+                new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
+        c.save();
+        c.scale(1f, h / (float) w);
+        c.drawCircle(w / 2f, w / 2f, w / 2f, p);
+        c.restore();
+        return bmp;
     }
 
     private Bitmap decode(String path) throws IOException {
@@ -958,16 +983,7 @@ public final class GameView extends View implements Observer {
                 dungeonBitmap.eraseColor(Color.TRANSPARENT);
             }
             Canvas c = new Canvas(dungeonBitmap);
-            for (int y = 0; y < mh; y++) {
-                for (int x = 0; x < mw; x++) {
-                    Bitmap tile = mapRef[y][x] == '*' ? wallimage : groundimage;
-                    if (tile == null) {
-                        continue;
-                    }
-                    tileDst.set(x * FIELDSIZE, y * FIELDSIZE, (x + 1) * FIELDSIZE, (y + 1) * FIELDSIZE);
-                    c.drawBitmap(tile, null, tileDst, spritePaint);
-                }
-            }
+            paintDungeon(c, mapRef, mw, mh);
             cachedMapW = mw;
             cachedMapH = mh;
             cachedDungeonGeneration = dGen;
@@ -999,6 +1015,237 @@ public final class GameView extends View implements Observer {
             }
             fogBitmap.setPixels(pixels, 0, mw, 0, 0, mw, mh);
             cachedFogGeneration = fGen;
+        }
+    }
+
+    /**
+     * Zeichnet den kompletten Dungeon einmalig in den Cache: Basiskacheln,
+     * Bodendeko (Tönung, Risse, Pfützen, Moos, Geröll), 2.5D-Wandschattierung
+     * und Kontakt-AO bzw. Wurfschatten an Wandkanten. Läuft nur beim
+     * Cache-Aufbau, nicht pro Frame.
+     */
+    private void paintDungeon(Canvas c, char[][] mapRef, int mw, int mh) {
+        // 1) Basiskacheln
+        for (int y = 0; y < mh; y++) {
+            for (int x = 0; x < mw; x++) {
+                Bitmap tile = mapRef[y][x] == '*' ? wallimage : groundimage;
+                if (tile == null) {
+                    continue;
+                }
+                tileDst.set(x * FIELDSIZE, y * FIELDSIZE, (x + 1) * FIELDSIZE, (y + 1) * FIELDSIZE);
+                c.drawBitmap(tile, null, tileDst, spritePaint);
+            }
+        }
+
+        Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
+        fill.setStyle(Paint.Style.FILL);
+        Paint line = new Paint(Paint.ANTI_ALIAS_FLAG);
+        line.setStyle(Paint.Style.STROKE);
+        line.setStrokeWidth(1f);
+        RectF oval = new RectF();
+
+        // 2) Bodendeko
+        for (int y = 0; y < mh; y++) {
+            for (int x = 0; x < mw; x++) {
+                if (mapRef[y][x] != ' ') {
+                    continue;
+                }
+                int px = x * FIELDSIZE;
+                int py = y * FIELDSIZE;
+
+                int tint = DungeonDecor.floorTint(x, y);
+                if (tint != 0) {
+                    fill.setColor(tint > 0 ? Color.WHITE : Color.BLACK);
+                    fill.setAlpha(Math.abs(tint));
+                    c.drawRect(px, py, px + FIELDSIZE, py + FIELDSIZE, fill);
+                }
+
+                if (DungeonDecor.hasCrack(x, y)) {
+                    float h1 = DungeonDecor.hash01(x, y, 101);
+                    float h2 = DungeonDecor.hash01(x, y, 102);
+                    int sx = px + 6 + Math.round(h1 * 24f);
+                    int sy = py + 6 + Math.round(h2 * 24f);
+                    int ex = sx + (h1 < 0.5f ? 10 : -10);
+                    int ey = sy + (h2 < 0.5f ? 9 : -9);
+                    int mx = (sx + ex) / 2 + Math.round((h1 - 0.5f) * 4f);
+                    int my = (sy + ey) / 2 + Math.round((h2 - 0.5f) * 4f);
+                    line.setColor(0x66000000);
+                    c.drawLine(sx, sy, mx, my, line);
+                    c.drawLine(mx, my, ex, ey, line);
+                }
+
+                if (DungeonDecor.hasPuddle(x, y, mapRef)) {
+                    float hx = DungeonDecor.hash01(x, y, 301);
+                    float hy = DungeonDecor.hash01(x, y, 302);
+                    float pcx = px + 20f + (hx - 0.5f) * 6f;
+                    float pcy = py + 20f + (hy - 0.5f) * 6f;
+                    float pw = 20f + DungeonDecor.hash01(x, y, 303) * 8f;
+                    float ph = 10f + DungeonDecor.hash01(x, y, 304) * 4f;
+                    oval.set(pcx - pw / 2f, pcy - ph / 2f, pcx + pw / 2f, pcy + ph / 2f);
+                    fill.setColor(0xFF1E2B36);
+                    fill.setAlpha(92);
+                    c.drawOval(oval, fill);
+                    oval.inset(1.5f, 1.2f);
+                    fill.setColor(0xFF3A5262);
+                    fill.setAlpha(108);
+                    c.drawOval(oval, fill);
+                    oval.set(oval.left + 2f, oval.top + 1f, oval.left + 6f, oval.top + 2.5f);
+                    fill.setColor(0xFFA8BECB);
+                    fill.setAlpha(95);
+                    c.drawOval(oval, fill);
+                }
+
+                if (DungeonDecor.hasMoss(x, y, mapRef)) {
+                    for (int k = 0; k < 3; k++) {
+                        float hx = DungeonDecor.hash01(x, y, 200 + k);
+                        float hy = DungeonDecor.hash01(x, y, 210 + k);
+                        int bx = px + 4 + (int) (hx * 26f);
+                        int by = py + 4 + (int) (hy * 26f);
+                        int bw = 5 + k * 2;
+                        fill.setColor(k == 0 ? 0xFF46543A : 0xFF3A4733);
+                        fill.setAlpha(58);
+                        c.drawRect(bx, by, bx + bw, by + 3, fill);
+                    }
+                }
+
+                if (DungeonDecor.hasDebris(x, y, mapRef)) {
+                    int pebbles = 2 + (int) (DungeonDecor.hash01(x, y, 400) * 3f);
+                    for (int k = 0; k < pebbles; k++) {
+                        float hx = DungeonDecor.hash01(x, y, 401 + k);
+                        float hy = DungeonDecor.hash01(x, y, 411 + k);
+                        int bx = px + 4 + (int) (hx * 30f);
+                        int by = py + 4 + (int) (hy * 30f);
+                        int s = 1 + (k & 1);
+                        fill.setColor(k == 0 ? 0xFF5E5E58 : 0xFF383834);
+                        fill.setAlpha(130);
+                        c.drawRect(bx, by, bx + s, by + s, fill);
+                    }
+                }
+            }
+        }
+
+        // 3) 2.5D-Wandschattierung
+        Paint wallFace = new Paint(Paint.ANTI_ALIAS_FLAG);
+        wallFace.setShader(new LinearGradient(0f, 0f, 0f, 12f,
+                new int[]{0x00000000, 0x26000000, 0x8C000000},
+                new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
+        for (int y = 0; y < mh; y++) {
+            for (int x = 0; x < mw; x++) {
+                if (mapRef[y][x] != '*') {
+                    continue;
+                }
+                int px = x * FIELDSIZE;
+                int py = y * FIELDSIZE;
+
+                int tint = DungeonDecor.wallTint(x, y);
+                if (tint != 0) {
+                    fill.setColor(tint > 0 ? Color.WHITE : Color.BLACK);
+                    fill.setAlpha(Math.abs(tint));
+                    c.drawRect(px, py, px + FIELDSIZE, py + FIELDSIZE, fill);
+                }
+
+                // Leichte helle Oberkante (1–2 px)
+                fill.setColor(Color.WHITE);
+                fill.setAlpha(26);
+                c.drawRect(px, py, px + FIELDSIZE, py + 1, fill);
+                fill.setAlpha(12);
+                c.drawRect(px, py + 1, px + FIELDSIZE, py + 2, fill);
+
+                // Dezente Varianten (Mauerfuge/Blockkante)
+                int variant = DungeonDecor.wallVariantCode(x, y);
+                if (variant == 1) {
+                    fill.setColor(Color.BLACK);
+                    fill.setAlpha(28);
+                    c.drawRect(px, py + 14, px + FIELDSIZE, py + 15, fill);
+                } else if (variant == 2) {
+                    fill.setColor(Color.BLACK);
+                    fill.setAlpha(24);
+                    c.drawRect(px + 18, py + 2, px + 19, py + FIELDSIZE - 1, fill);
+                } else if (variant == 3) {
+                    fill.setColor(Color.WHITE);
+                    fill.setAlpha(14);
+                    c.drawRect(px + 4, py + 18, px + FIELDSIZE - 4, py + 20, fill);
+                }
+
+                // Untere ~12 px dunkler (2.5D-Wandfront)
+                c.save();
+                c.translate(px, py + FIELDSIZE - 12);
+                c.drawRect(0, 0, FIELDSIZE, 12, wallFace);
+                c.restore();
+
+                if (DungeonDecor.hasWallCrack(x, y)) {
+                    float h1 = DungeonDecor.hash01(x, y, 501);
+                    float h2 = DungeonDecor.hash01(x, y, 502);
+                    int sx = px + 8 + Math.round(h1 * 24f);
+                    int ex = sx + (h1 < 0.5f ? 7 : -7);
+                    int ey = py + 14 + Math.round(h2 * 16f);
+                    int mx = (sx + ex) / 2 + 3;
+                    int my = (py + 2 + ey) / 2;
+                    line.setColor(0x77000000);
+                    c.drawLine(sx, py + 2, mx, my, line);
+                    c.drawLine(mx, my, ex, ey, line);
+                }
+
+                if (DungeonDecor.hasWallMoss(x, y)) {
+                    for (int k = 0; k < 3; k++) {
+                        float hx = DungeonDecor.hash01(x, y, 600 + k);
+                        float hy = DungeonDecor.hash01(x, y, 610 + k);
+                        int bx = px + 3 + (int) (hx * 28f);
+                        int by = py + 18 + (int) (hy * 17f);
+                        int bw = 5 + k * 2;
+                        fill.setColor(k == 0 ? 0xFF3E4A34 : 0xFF323C2C);
+                        fill.setAlpha(64);
+                        c.drawRect(bx, by, bx + bw, by + 4, fill);
+                    }
+                }
+            }
+        }
+
+        // 4) Wurfschatten (Wand oben) + Kontakt-AO an Wandkanten auf Boden
+        Paint topShadow = new Paint(Paint.ANTI_ALIAS_FLAG);
+        topShadow.setShader(new LinearGradient(0f, 0f, 0f, 13f,
+                0x52000000, 0x00000000, Shader.TileMode.CLAMP));
+        Paint leftAo = new Paint(Paint.ANTI_ALIAS_FLAG);
+        leftAo.setShader(new LinearGradient(0f, 0f, 4f, 0f,
+                0x28000000, 0x00000000, Shader.TileMode.CLAMP));
+        Paint rightAo = new Paint(Paint.ANTI_ALIAS_FLAG);
+        rightAo.setShader(new LinearGradient(0f, 0f, 4f, 0f,
+                0x00000000, 0x28000000, Shader.TileMode.CLAMP));
+        Paint bottomAo = new Paint(Paint.ANTI_ALIAS_FLAG);
+        bottomAo.setShader(new LinearGradient(0f, 0f, 0f, 3f,
+                0x00000000, 0x20000000, Shader.TileMode.CLAMP));
+        for (int y = 0; y < mh; y++) {
+            for (int x = 0; x < mw; x++) {
+                if (mapRef[y][x] == '*') {
+                    continue;
+                }
+                int px = x * FIELDSIZE;
+                int py = y * FIELDSIZE;
+                if (DungeonDecor.isWall(mapRef, x, y - 1)) {
+                    c.save();
+                    c.translate(px, py);
+                    c.drawRect(0, 0, FIELDSIZE, 13, topShadow);
+                    c.restore();
+                }
+                if (DungeonDecor.isWall(mapRef, x, y + 1)) {
+                    c.save();
+                    c.translate(px, py + FIELDSIZE - 3);
+                    c.drawRect(0, 0, FIELDSIZE, 3, bottomAo);
+                    c.restore();
+                }
+                if (DungeonDecor.isWall(mapRef, x - 1, y)) {
+                    c.save();
+                    c.translate(px, py);
+                    c.drawRect(0, 0, 4, FIELDSIZE, leftAo);
+                    c.restore();
+                }
+                if (DungeonDecor.isWall(mapRef, x + 1, y)) {
+                    c.save();
+                    c.translate(px + FIELDSIZE - 4, py);
+                    c.drawRect(0, 0, 4, FIELDSIZE, rightAo);
+                    c.restore();
+                }
+            }
         }
     }
 
@@ -1332,8 +1579,53 @@ public final class GameView extends View implements Observer {
         return h;
     }
 
+    private static boolean castsContactShadow(String type) {
+        return "Player".equals(type) || isMonsterType(type) || "Chest".equals(type)
+                || "Key".equals(type) || "Heart".equals(type) || "Coin".equals(type);
+    }
+
+    private void drawEntityShadow(Canvas canvas, EntitySnap e) {
+        if (contactShadowBitmap == null) {
+            return;
+        }
+        float cx = e.x - viewportx + FIELDSIZE / 2f;
+        float cy = e.y - viewporty + 33f;
+        float w = 28f;
+        float h = 9.5f;
+        if (isMonsterType(e.type)) {
+            if ("Troll".equals(e.type)) {
+                w = 32f;
+                h = 11f;
+                cy += 1f;
+            } else if ("Ork".equals(e.type) || "Knight".equals(e.type)) {
+                w = 30f;
+                h = 10f;
+            }
+        } else if ("Chest".equals(e.type)) {
+            w = 26f;
+            h = 8.5f;
+        } else if ("Key".equals(e.type) || "Heart".equals(e.type) || "Coin".equals(e.type)) {
+            w = 14f;
+            h = 4.5f;
+            cy = e.y - viewporty + 32f;
+        }
+        spriteDst.set(cx - w / 2f, cy - h / 2f, cx + w / 2f, cy + h / 2f);
+        canvas.drawBitmap(contactShadowBitmap, null, spriteDst, shadowPaint);
+    }
+
     private void drawEntities(Canvas canvas, List<AnimEvent> anims, long now) {
         List<EntitySnap> snaps = entitySnaps;
+        // Erster Durchgang: alle Kontaktschatten liegen unter allen Sprites.
+        for (EntitySnap e : snaps) {
+            if (!castsContactShadow(e.type)) {
+                continue;
+            }
+            if (e.x < viewportx - FIELDSIZE || e.x > viewportx + FIELDSIZE + VIEWPORTWIDTH * FIELDSIZE
+                    || e.y < viewporty - FIELDSIZE || e.y > viewporty + FIELDSIZE + VIEWPORTHEIGHT * FIELDSIZE) {
+                continue;
+            }
+            drawEntityShadow(canvas, e);
+        }
         for (EntitySnap e : snaps) {
             if (e.x < viewportx - FIELDSIZE || e.x > viewportx + FIELDSIZE + VIEWPORTWIDTH * FIELDSIZE
                     || e.y < viewporty - FIELDSIZE || e.y > viewporty + FIELDSIZE + VIEWPORTHEIGHT * FIELDSIZE) {
@@ -1354,13 +1646,13 @@ public final class GameView extends View implements Observer {
             float dy = y1 + oy;
             switch (e.type) {
                 case "Player":
-                    drawHumanoid(canvas, e, dx, dy, playerimage, playerattackingimage);
+                    drawHumanoid(canvas, e, dx, dy, playerimage, playerattackingimage, now);
                     break;
                 case "EvilMonk":
-                    drawHumanoid(canvas, e, dx, dy, monkimage, monkattackingimage);
+                    drawHumanoid(canvas, e, dx, dy, monkimage, monkattackingimage, now);
                     break;
                 case "Skelett":
-                    drawHumanoid(canvas, e, dx, dy, skelettimage, skelettattackingimage);
+                    drawHumanoid(canvas, e, dx, dy, skelettimage, skelettattackingimage, now);
                     break;
                 case "Door":
                     drawFrame(canvas, frame1D(doorimage, e.flag ? 1 : 0), dx, dy);
@@ -1605,7 +1897,7 @@ public final class GameView extends View implements Observer {
     }
 
     private void drawHumanoid(Canvas canvas, EntitySnap e, float x1, float y1,
-                              Bitmap[][] walking, Bitmap[][] attacking) {
+                              Bitmap[][] walking, Bitmap[][] attacking, long now) {
         int dir = dirIndex(e.orient);
         Bitmap bmp;
         if (e.walking) {
@@ -1617,7 +1909,11 @@ public final class GameView extends View implements Observer {
         } else {
             bmp = frame2D(walking, 0, dir);
         }
-        drawFrame(canvas, bmp, x1, y1);
+        float y = y1;
+        if (!e.walking && !e.attacking && !e.hit) {
+            y += AnimationMath.idleBob(e.x / FIELDSIZE, e.y / FIELDSIZE, now);
+        }
+        drawFrame(canvas, bmp, x1, y);
     }
 
     private static int dirIndex(MainModel.Richtung r) {

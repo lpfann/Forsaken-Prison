@@ -13,14 +13,18 @@ package com.lpfann.forsakenprison;
  */
 public final class LightOcclusion {
 
+    /** Weichzeichnung der Maske (Box-Pass-Radius in Maskenpixeln, 2 Durchgänge). */
+    private static final int PENUMBRA_RADIUS = 2;
+
     private LightOcclusion() {
     }
 
     /**
      * Berechnet eine Maske der Größe {@code size x size} (row-major,
      * Index {@code y * size + x}). Pixel außerhalb von {@code radiusTiles}
-     * sind 0; enthalten ist der radiale Falloff {@code 1 - (d/r)^2} mal
-     * Sichtbarkeit (0 oder 1).
+     * sind 0; enthalten ist der radiale Falloff
+     * {@code (1 - (d/r)^2)^1.5} mal Sichtbarkeit (0 oder 1), anschließend
+     * zweifach separiert weichgezeichnet (Penumbra an Schattengrenzen).
      *
      * @param map          Tile-Karte; {@code null} oder leer = keine Occlusion
      * @param originTileX  Lichtursprung in Tile-Einheiten (z. B. Tile + 0.5)
@@ -40,6 +44,7 @@ public final class LightOcclusion {
         }
         boolean occluded = hasCells(map);
         double half = size / 2.0;
+        int[] buf = new int[size * size];
         for (int y = 0; y < size; y++) {
             double dy = ((y + 0.5) - half) / half * radiusTiles;
             int row = y * size;
@@ -50,7 +55,7 @@ public final class LightOcclusion {
                     continue;
                 }
                 double t = dist / radiusTiles;
-                double falloff = 1.0 - t * t;
+                double falloff = Math.pow(1.0 - t * t, 1.5);
                 if (falloff <= 0.0) {
                     continue;
                 }
@@ -63,11 +68,78 @@ public final class LightOcclusion {
                     alpha = 255;
                 }
                 if (alpha > 0) {
-                    mask[row + x] = (byte) alpha;
+                    buf[row + x] = alpha;
+                }
+            }
+        }
+        // Zwei separierbare Box-Pässe (horizontal + vertikal) als weiche Penumbra.
+        int[] tmp = new int[size * size];
+        for (int pass = 0; pass < 2; pass++) {
+            blurHorizontal(buf, tmp, size, PENUMBRA_RADIUS);
+            blurVertical(tmp, buf, size, PENUMBRA_RADIUS);
+        }
+        // Außerhalb des Radius bleibt die Maske exakt 0 (kein Leck am Rand).
+        for (int y = 0; y < size; y++) {
+            double dy = ((y + 0.5) - half) / half * radiusTiles;
+            int row = y * size;
+            for (int x = 0; x < size; x++) {
+                double dx = ((x + 0.5) - half) / half * radiusTiles;
+                if (dx * dx + dy * dy >= radiusTiles * radiusTiles) {
+                    continue;
+                }
+                int a = buf[row + x];
+                if (a > 0) {
+                    if (a > 255) {
+                        a = 255;
+                    }
+                    mask[row + x] = (byte) a;
                 }
             }
         }
         return mask;
+    }
+
+    private static void blurHorizontal(int[] src, int[] dst, int size, int radius) {
+        int window = 2 * radius + 1;
+        for (int y = 0; y < size; y++) {
+            int row = y * size;
+            int sum = 0;
+            for (int k = 0; k <= radius && k < size; k++) {
+                sum += src[row + k];
+            }
+            for (int x = 0; x < size; x++) {
+                dst[row + x] = sum / window;
+                int add = x + radius + 1;
+                if (add < size) {
+                    sum += src[row + add];
+                }
+                int sub = x - radius;
+                if (sub >= 0) {
+                    sum -= src[row + sub];
+                }
+            }
+        }
+    }
+
+    private static void blurVertical(int[] src, int[] dst, int size, int radius) {
+        int window = 2 * radius + 1;
+        for (int x = 0; x < size; x++) {
+            int sum = 0;
+            for (int k = 0; k <= radius && k < size; k++) {
+                sum += src[k * size + x];
+            }
+            for (int y = 0; y < size; y++) {
+                dst[y * size + x] = sum / window;
+                int add = y + radius + 1;
+                if (add < size) {
+                    sum += src[add * size + x];
+                }
+                int sub = y - radius;
+                if (sub >= 0) {
+                    sum -= src[sub * size + x];
+                }
+            }
+        }
     }
 
     /** Radialer Falloff-Anteil ohne Occlusion (0 an/außerhalb r, 1 im Zentrum). */
@@ -76,7 +148,7 @@ public final class LightOcclusion {
             return 0.0;
         }
         double t = distTiles / radiusTiles;
-        return 1.0 - t * t;
+        return Math.pow(1.0 - t * t, 1.5);
     }
 
     private static boolean hasCells(char[][] map) {

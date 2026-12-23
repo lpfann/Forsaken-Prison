@@ -129,20 +129,32 @@ Gegenstände herum.
 - `GameView`: Custom-View, Port von `Fieldpainter` + `Statspanel` (Sprites,
   Viewport, Fog-of-War-Cache, Entities, Effekte, kompaktes zweizeiliges HUD,
   Nachrichtenlog, Touch-Steuerung inkl. Licht-/Inventar-/Menü-Buttons oben
-  rechts). Zeichnet optional die dynamische Beleuchtung: Low-Res-Lightmap
-  (320x200, skaliert) mit tiefem blauschwarzem Schleier, per `DST_OUT`
-  ausgestanzten, schattenwerfenden Lichtmasken (Spieler ~4,5 Tiles kühl mit
-  leichtem Atmen, Fackeln ~3,6 Tiles warm mit deterministischem Flackern;
-  Masken pro Tile gecacht, Torch-Cache ≤ 64 Einträge), additiver farbiger
-  Lichtschicht + Kern-Bloom, 4-Frame-Fackel-Sprites (`src/resources/torch.png`,
-  8 fps), weichem Fog-of-War (1 Pixel/Tile, bilinear auf Map-Größe skaliert)
-  danach sowie Screen-Post-FX (Vignette, Filmkorn, roter Niedrig-HP-Puls) vor
-  dem HUD. Deaktiviert wird Fackel-Sprite, Schleier, Masken, Glow und Post-FX
-  komplett übersprungen.
+  rechts). Der Dungeon wird beim Generieren einmal in `dungeonBitmap`
+  gecacht (keine Allokationen pro Frame): 2.5D-Wände mit heller Oberkante,
+  dunkler 12-px-Front, Varianten und Rissen/Moos, Boden mit dezenter
+  Tönung, Haarriesen, Pfützen, Moos und Geröll an Wänden, weicher
+  Wurfschatten/Kontakt-AO an Wandkanten. Zeichnet optional die dynamische
+  Beleuchtung: Low-Res-Lightmap (320x200, skaliert) mit tiefem blauschwarzem
+  Schleier (Alpha ~88 %), per `DST_OUT` ausgestanzten, schattenwerfenden
+  Lichtmasken (Spieler ~4,8 Tiles kühl, Fackeln ~3,8 Tiles warm mit
+  deterministischem Flackern; glatte 192er-Masken mit weicher Penumbra pro
+  Tile gecacht, Torch-Cache ≤ 28 Einträge), additiver farbiger Lichtschicht
+  + Kern-Bloom, 4-Frame-Fackel-Sprites (`src/resources/torch.png`, 8 fps),
+  weichem Fog-of-War (1 Pixel/Tile, bilinear auf Map-Größe skaliert) danach
+  sowie Screen-Post-FX (Vignette, subtiles Filmkorn, roter Niedrig-HP-Puls)
+  vor dem HUD. Einheiten werfen weiche Kontaktschatten (vorgefertigte
+  64x32-Ellipse, unter allen Sprites) und stehen mit leichtem, deterministischem
+  Atem-Bob. Deaktiviert wird Fackel-Sprite, Schleier, Masken, Glow und Post-FX
+  komplett übersprungen; Kontaktschatten/Bodendeko bleiben.
 - `LightOcclusion`: reine Java-Helfer für schattenwerfende Lichtmasken
-  (radialer Falloff `1-(d/r)^2` × DDA-Line-of-Sight; Zellen `!= ' '` blockieren,
-  der Ursprung darf seine eigene Zelle verlassen, konservative Eckprüfung
-  gegen Diagonal-Leaks, unit-testbar).
+  (radialer Falloff `(1-(d/r)^2)^1.5` × DDA-Line-of-Sight, zweifach
+  separierter Box-Blur als Penumbra; Zellen `!= ' '` blockieren, der Ursprung
+  darf seine eigene Zelle verlassen, konservative Eckprüfung gegen
+  Diagonal-Leaks, außerhalb des Radius exakt 0, unit-testbar).
+- `DungeonDecor`: reine Java-Helfer für deterministische, Android-freie
+  Dungeon-Deko aus Tile-Koordinaten (Boden-/Wandtönung, Risse, Pfützen nur
+  auf Boden und nicht an Türen, Moos/Geröll an Wänden, Wandvarianten,
+  Wandrisse/-moos; sparse Schwellen, unit-testbar).
 - `LightingLayout`: reine Java-Helfer für deterministische Fackelpositionen
   (Wand-Tiles an Boden, Abstand ≥ 4 Tiles, nicht an Türen), Sichtbarkeit über
   Fog-of-War, Flacker-/Puls-/Niedrig-HP-Kurven und Flammen-Frame (unit-testbar).
@@ -189,11 +201,16 @@ Gegenstände herum.
   Wand-/Tür-Regeln, Fog-Sichtbarkeit, Flacker-/Puls-Grenzen, Niedrig-HP-Puls,
   Flammen-Frames.
 - `LightOcclusionTest`: offene Korridore, Wandblockade, Diagonal-Leaks,
-  wandmontierte Fackel-Ursprünge, Radius-/Falloff-Monotonie, Determinismus,
-  null/leere Karten.
+  wandmontierte Fackel-Ursprünge, Radius-/Falloff-Monotonie, Penumbra-
+  Zwischenwerte an Schattenkanten, dicke Wände ohne Leck hinter der
+  Penumbra, Determinismus, null/leere Karten.
+- `DungeonDecorTest`: Determinismus, Tönungs-/Varianten-Grenzen, sparsame
+  Verteilung von Rissen/Pfützen/Moos/Geröll/Wandvarianten, Pfützen nie auf
+  Wänden oder neben Türen.
 - `AnimationMathTest`: Übergangserkennung (Truhe/Tür/HP), Fortschritts- und
   Partikelkurven, deterministische Partikel-Hashes, Todes-Puff nur bei
-  verschwundenen (nicht laufenden) Monstern.
+  verschwundenen (nicht laufenden) Monstern, beschränkter deterministischer
+  Idle-Bob.
 - `StoryLayoutTest`: Zweispalten-/Scroll-Umschaltung, Höhenbudget für
   2400x1080 und 1920x1080@420, Panelbreite innerhalb des Screens.
 - `InventoryTextTest`: Item-/Waffen-/Rüstungstexte des Inventars.

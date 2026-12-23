@@ -65,8 +65,8 @@ public class LightOcclusionTest {
         char[][] map = openMap(15, 15);
         map[7][9] = '*';
         byte[] mask = LightOcclusion.computeMask(map, 7.5f, 7.5f, RADIUS, SIZE);
-        // (2.0, 0.5) liegt hinter der Wand (Strahl kreuzt Tile x=9)
-        assertEquals(0, alphaAt(mask, SIZE, RADIUS, 2.4f, 0.6f));
+        // (3.2, 0.8) liegt deutlich hinter der Wand (Strahl kreuzt Tile x=9)
+        assertEquals(0, alphaAt(mask, SIZE, RADIUS, 3.2f, 0.8f));
     }
 
     @Test
@@ -143,6 +143,42 @@ public class LightOcclusionTest {
         assertTrue(LightOcclusion.radialFalloff(0.5, 4.0) > LightOcclusion.radialFalloff(2.0, 4.0));
         assertEquals(0.0, LightOcclusion.radialFalloff(4.0, 4.0), 0.0);
         assertEquals(0.0, LightOcclusion.radialFalloff(5.0, 4.0), 0.0);
+    }
+
+    @Test
+    public void shadowEdgeHasIntermediatePenumbraAlpha() {
+        char[][] map = openMap(15, 15);
+        map[7][9] = '*';
+        byte[] mask = LightOcclusion.computeMask(map, 7.5f, 7.5f, RADIUS, SIZE);
+        int litBefore = alphaAt(mask, SIZE, RADIUS, 1.5f, 0f);
+        int intermediate = 0;
+        // Horizontal über die Schattenkante hinter der Wand scannen.
+        double half = SIZE / 2.0;
+        int py = (int) Math.round(half - 0.5);
+        for (int px = (int) Math.round(2.45 / RADIUS * half + half);
+             px <= (int) Math.round(3.0 / RADIUS * half + half); px++) {
+            int a = mask[py * SIZE + px] & 0xFF;
+            if (a > 0 && a < litBefore) {
+                intermediate++;
+            }
+        }
+        assertTrue("Schattenkante braucht Zwischenwerte (Penumbra)", intermediate >= 3);
+        assertTrue("Vor der Wand muss hell sein", litBefore > 150);
+        // Deutlich hinter der Penumbra wieder 0.
+        assertEquals(0, alphaAt(mask, SIZE, RADIUS, 3.0f, 0f));
+        assertEquals(0, alphaAt(mask, SIZE, RADIUS, 3.4f, 0f));
+    }
+
+    @Test
+    public void thickWallBlocksCompletelyBeyondPenumbra() {
+        char[][] map = openMap(15, 15);
+        map[7][9] = '*';
+        map[7][10] = '*';
+        byte[] mask = LightOcclusion.computeMask(map, 7.5f, 7.5f, RADIUS, SIZE);
+        assertEquals(0, alphaAt(mask, SIZE, RADIUS, 3.0f, 0f));
+        assertEquals(0, alphaAt(mask, SIZE, RADIUS, 3.5f, 0f));
+        // Die angestrahlte Wandfläche selbst darf noch Licht zeigen.
+        assertTrue(alphaAt(mask, SIZE, RADIUS, 2.0f, 0f) > 0);
     }
 
     @Test

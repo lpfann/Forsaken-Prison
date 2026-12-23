@@ -110,4 +110,19 @@ public final class AnimationMath {
         float p = clamp01(progress);
         return (0.35f * p + 0.65f * easeOutCubic(p)) * height;
     }
+
+    public static final long IDLE_BOB_CYCLE_MS = 2600L;
+    public static final float IDLE_BOB_AMPLITUDE = 0.65f;
+
+    /**
+     * Deterministische, vertikale Atembewegung (logische Pixel) für stehende
+     * Einheiten; nur aus Position und Zeit abgeleitet, kein Zustand nötig.
+     */
+    public static float idleBob(int tileX, int tileY, long nowMs) {
+        int seed = tileX * 73856093 ^ tileY * 19349663;
+        float phase = hash01(seed, 977) * (float) (Math.PI * 2.0);
+        long mod = Math.floorMod(nowMs, IDLE_BOB_CYCLE_MS);
+        double angle = (mod / (double) IDLE_BOB_CYCLE_MS) * Math.PI * 2.0 + phase;
+        return (float) (Math.sin(angle) * IDLE_BOB_AMPLITUDE);
+    }
 }

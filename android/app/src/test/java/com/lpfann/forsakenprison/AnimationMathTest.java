@@ -108,4 +108,23 @@ public class AnimationMathTest {
         current.put(9, new int[]{300, 300});
         assertTrue(AnimationMath.vanishedPositions(prev, current).isEmpty());
     }
+
+    @Test
+    public void idleBobIsDeterministicBoundedAndTimeVarying() {
+        long t0 = 1234567L;
+        float a = AnimationMath.idleBob(3, 4, t0);
+        float b = AnimationMath.idleBob(3, 4, t0);
+        assertEquals(a, b, 0f);
+        assertTrue(Math.abs(a) <= AnimationMath.IDLE_BOB_AMPLITUDE);
+        boolean varies = false;
+        for (long dt = 100L; dt <= AnimationMath.IDLE_BOB_CYCLE_MS; dt += 200L) {
+            float v = AnimationMath.idleBob(3, 4, t0 + dt);
+            assertTrue(Math.abs(v) <= AnimationMath.IDLE_BOB_AMPLITUDE);
+            if (Math.abs(v - a) > 0.01f) {
+                varies = true;
+            }
+        }
+        assertTrue(varies);
+        assertEquals(a, AnimationMath.idleBob(3, 4, t0 + AnimationMath.IDLE_BOB_CYCLE_MS), 1e-4f);
+    }
 }
