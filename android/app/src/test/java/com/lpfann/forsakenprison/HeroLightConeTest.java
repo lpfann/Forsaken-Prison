@@ -28,19 +28,28 @@ public class HeroLightConeTest {
     }
 
     @Test
+    public void coneDefaultsAreShortNarrowAndBounded() {
+        assertEquals(7.0f, HeroLightCone.DEFAULT_RADIUS_TILES, 0f);
+        assertEquals(20f, HeroLightCone.DEFAULT_HALF_ANGLE_DEG, 0f);
+        assertEquals(1.8f, HeroLightCone.DEFAULT_MAX_HALF_WIDTH_TILES, 0f);
+        assertTrue(HeroLightCone.DEFAULT_STRENGTH >= 0.9f
+                && HeroLightCone.DEFAULT_STRENGTH <= 1.0f);
+    }
+
+    @Test
     public void conePeaksInFrontAndIsSoftAtEdges() {
         MainModel.Richtung dir = MainModel.Richtung.RIGHT;
         double center = HeroLightCone.alphaFactor(3.0, 0.0, dir);
-        double nearEdge = HeroLightCone.alphaFactor(3.0 * Math.cos(Math.toRadians(28)),
-                3.0 * Math.sin(Math.toRadians(28)), dir);
-        double edge = HeroLightCone.alphaFactor(3.0 * Math.cos(Math.toRadians(34)),
-                3.0 * Math.sin(Math.toRadians(34)), dir);
+        double hw = Math.min(HeroLightCone.DEFAULT_MAX_HALF_WIDTH_TILES,
+                0.65 + 3.0 * Math.tan(Math.toRadians(HeroLightCone.DEFAULT_HALF_ANGLE_DEG)));
+        double nearEdge = HeroLightCone.alphaFactor(3.0, hw * 0.7, dir);
+        double edge = HeroLightCone.alphaFactor(3.0, hw, dir);
         double behind = HeroLightCone.alphaFactor(-3.0, 0.0, dir);
         double side = HeroLightCone.alphaFactor(0.0, 3.0, dir);
-        assertTrue("Mittelachse vorne am hellsten: " + center, center > 0.5);
-        assertTrue("Winkelabfall weich: " + center + " > " + nearEdge, center > nearEdge);
+        assertTrue("Mittelachse vorne am hellsten: " + center, center > 0.6);
+        assertTrue("Lateralabfall weich: " + center + " > " + nearEdge, center > nearEdge);
         assertTrue("Rand deutlich schwächer als Achse: " + nearEdge, nearEdge > 0.0 && nearEdge < center);
-        assertTrue("Kegelrand faellt auf 0: " + edge, edge < nearEdge && edge >= 0.0);
+        assertEquals("Kegelrand faellt auf 0", 0.0, edge, 0.0);
         assertEquals(0.0, behind, 0.0);
         assertEquals(0.0, side, 0.0);
     }
@@ -53,7 +62,7 @@ public class HeroLightConeTest {
         assertEquals("Symmetrie zur Mittelachse", plus, minus, 1e-12);
 
         double prev = Double.MAX_VALUE;
-        for (double d = 1.0; d < HeroLightCone.DEFAULT_RADIUS_TILES; d += 0.5) {
+        for (double d = 0.5; d < HeroLightCone.DEFAULT_RADIUS_TILES; d += 0.5) {
             double a = HeroLightCone.alphaFactor(d, 0.0, dir);
             assertTrue("Radial monoton fallend bei d=" + d + ": a=" + a + " prev=" + prev,
                     a <= prev);
@@ -62,6 +71,56 @@ public class HeroLightConeTest {
         }
         assertEquals(0.0, HeroLightCone.alphaFactor(HeroLightCone.DEFAULT_RADIUS_TILES, 0.0, dir), 0.0);
         assertEquals(0.0, HeroLightCone.alphaFactor(HeroLightCone.DEFAULT_RADIUS_TILES + 0.5, 0.0, dir), 0.0);
+    }
+
+    @Test
+    public void coneIsForwardOnlyAndBrightNearHero() {
+        MainModel.Richtung dir = MainModel.Richtung.RIGHT;
+        for (double f = 1.0; f <= 3.0; f += 0.5) {
+            double a = HeroLightCone.alphaFactor(f, 0.0, dir);
+            assertTrue("Nahe der Achse gut sichtbar bei f=" + f + ": " + a, a > 0.6);
+        }
+        assertEquals(0.0, HeroLightCone.alphaFactor(0.0, 0.0, dir), 0.0);
+        assertEquals(0.0, HeroLightCone.alphaFactor(-0.5, 0.0, dir), 0.0);
+        assertEquals(0.0, HeroLightCone.alphaFactor(-3.0, 0.0, dir), 0.0);
+        assertEquals(0.0, HeroLightCone.alphaFactor(0.0, 1.0, dir), 0.0);
+        assertEquals(0.0, HeroLightCone.alphaFactor(0.0, -1.0, dir), 0.0);
+    }
+
+    @Test
+    public void coneLateralExtentIsHardCappedAndDoesNotWidenWithDistance() {
+        MainModel.Richtung dir = MainModel.Richtung.RIGHT;
+        double cap = HeroLightCone.DEFAULT_MAX_HALF_WIDTH_TILES;
+        for (double f = 2.0; f <= 6.0; f += 0.5) {
+            for (double l : new double[]{cap, cap + 0.1, 1.9, 2.5}) {
+                double a = HeroLightCone.alphaFactor(f, l, dir);
+                assertEquals("Seitlich ausserhalb der Kappe: f=" + f + " l=" + l,
+                        0.0, a, 0.0);
+                assertEquals("Negative Seite ebenfalls 0", 0.0,
+                        HeroLightCone.alphaFactor(f, -l, dir), 0.0);
+            }
+        }
+        // Weit vorne bleibt der Strahl auf die Kappe begrenzt statt zu breitem
+        // Wandlicht aufzuweiten.
+        double farExtent = 0.0;
+        for (double l = 0.0; l <= 5.0; l += 0.02) {
+            if (HeroLightCone.alphaFactor(6.0, l, dir) > 0.0) {
+                farExtent = l;
+            }
+        }
+        assertTrue("Strahl bei f=6 sichtbar aber begrenzt: " + farExtent,
+                farExtent > cap - 0.1 && farExtent <= cap);
+        double nearExtent = 0.0;
+        for (double l = 0.0; l <= 5.0; l += 0.02) {
+            if (HeroLightCone.alphaFactor(1.0, l, dir) > 0.0) {
+                nearExtent = l;
+            }
+        }
+        assertTrue("Nahe dem Spieler schmaler als die Kappe: " + nearExtent,
+                nearExtent > 0.0 && nearExtent < cap);
+        assertTrue("Breite waechst nicht unbegrenzt mit der Entfernung: "
+                        + nearExtent + " -> " + farExtent,
+                farExtent <= cap + 1e-9);
     }
 
     @Test
@@ -80,43 +139,49 @@ public class HeroLightConeTest {
     public void diagonalAndInvalidDirectionsAreNormalizedOrFallBack() {
         // Diagonale Richtung (1,1): Mittelachse entlang (3,3) heller als 45° daneben.
         double half = 60.0;
-        double along = HeroLightCone.alphaFactor(3, 3, 1f, 1f, 9.0, half);
-        double off = HeroLightCone.alphaFactor(3, 0, 1f, 1f, 9.0, half);
+        double along = HeroLightCone.alphaFactor(3, 3, 1f, 1f, 7.0, half);
+        double off = HeroLightCone.alphaFactor(3, 0, 1f, 1f, 7.0, half);
         assertTrue("Diagonale Achse sichtbar: " + along, along > 0.0);
         assertTrue("Diagonale weicht seitlich ab: " + along + " > " + off, along >= off);
 
         // Nullvektor/NaN-Richtung faellt auf DOWN (0,1) zurueck.
-        assertTrue(HeroLightCone.alphaFactor(0, 3, 0f, 0f, 9.0, 34.0) > 0.0);
-        assertEquals(0.0, HeroLightCone.alphaFactor(3, 0, 0f, 0f, 9.0, 34.0), 0.0);
-        assertTrue(HeroLightCone.alphaFactor(0, 3, Float.NaN, Float.NaN, 9.0, 34.0) > 0.0);
-        assertEquals(0.0, HeroLightCone.alphaFactor(3, 0, Float.NaN, Float.NaN, 9.0, 34.0), 0.0);
+        assertTrue(HeroLightCone.alphaFactor(0, 3, 0f, 0f, 7.0, 20.0) > 0.0);
+        assertEquals(0.0, HeroLightCone.alphaFactor(3, 0, 0f, 0f, 7.0, 20.0), 0.0);
+        assertTrue(HeroLightCone.alphaFactor(0, 3, Float.NaN, Float.NaN, 7.0, 20.0) > 0.0);
+        assertEquals(0.0, HeroLightCone.alphaFactor(3, 0, Float.NaN, Float.NaN, 7.0, 20.0), 0.0);
 
         // Ungueltige Eingaben bleiben sicher.
         assertEquals(0.0, HeroLightCone.alphaFactor(Double.NaN, 0, MainModel.Richtung.RIGHT), 0.0);
-        assertEquals(0.0, HeroLightCone.alphaFactor(1, 0, 1f, 0f, 0.0, 34.0), 0.0);
-        assertEquals(0.0, HeroLightCone.alphaFactor(1, 0, 1f, 0f, 9.0, 0.0), 0.0);
-        assertEquals(1.0, HeroLightCone.alphaFactor(0, 0, MainModel.Richtung.RIGHT), 0.0);
+        assertEquals(0.0, HeroLightCone.alphaFactor(1, 0, 1f, 0f, 0.0, 20.0), 0.0);
+        assertEquals(0.0, HeroLightCone.alphaFactor(1, 0, 1f, 0f, 7.0, 0.0), 0.0);
+        assertEquals(0.0, HeroLightCone.alphaFactor(1, 0, 1f, 0f, 7.0, 20.0, 0.0), 0.0);
+        assertEquals(0.0, HeroLightCone.alphaFactor(1, 0, 1f, 0f, 7.0, 20.0, Double.NaN), 0.0);
+        assertEquals(0.0, HeroLightCone.alphaFactor(0, 0, MainModel.Richtung.RIGHT), 0.0);
     }
 
     @Test
     public void combinedProfileKeepsBaseCircleAndAddsForwardCone() {
         MainModel.Richtung dir = MainModel.Richtung.RIGHT;
         double baseR = 5.5;
-        double coneR = 9.0;
-        double half = 34.0;
+        double coneR = HeroLightCone.DEFAULT_RADIUS_TILES;
+        double half = HeroLightCone.DEFAULT_HALF_ANGLE_DEG;
         double center = HeroLightCone.combinedAlpha(0, 0, dir, baseR, coneR, half);
         double behindNear = HeroLightCone.combinedAlpha(-4.0, 0, dir, baseR, coneR, half);
         double behindFar = HeroLightCone.combinedAlpha(-7.0, 0, dir, baseR, coneR, half);
         double sideNear = HeroLightCone.combinedAlpha(0, 4.0, dir, baseR, coneR, half);
         double sideFar = HeroLightCone.combinedAlpha(0, 7.0, dir, baseR, coneR, half);
-        double coneFar = HeroLightCone.combinedAlpha(7.0, 0, dir, baseR, coneR, half);
+        double coneFar = HeroLightCone.combinedAlpha(6.0, 0, dir, baseR, coneR, half);
+        double coneBeyond = HeroLightCone.combinedAlpha(7.0, 0, dir, baseR, coneR, half);
         assertEquals(1.0, center, 0.0);
         assertTrue("Basislicht bleibt hinter dem Spieler: " + behindNear, behindNear > 0.0);
         assertEquals("Ausserhalb Basis und Kegel hinter dem Spieler dunkel", 0.0, behindFar, 0.0);
         assertTrue("Basislicht bleibt seitlich: " + sideNear, sideNear > 0.0);
         assertEquals("Seitlich ausserhalb Basis/Kegel dunkel", 0.0, sideFar, 0.0);
         assertTrue("Kegel reicht ueber Basisradius hinaus: " + coneFar, coneFar > 0.0);
+        assertEquals("Kegel endet bei 7 Tiles", 0.0, coneBeyond, 0.0);
         assertTrue("Kegel ist auf Standardstaerke begrenzt", coneFar <= HeroLightCone.DEFAULT_STRENGTH);
+        assertEquals("Seitliche Kappe gilt auch kombiniert", 0.0,
+                HeroLightCone.combinedAlpha(6.0, 2.0, dir, baseR, coneR, half), 0.0);
         // Basis + Kegel verschmelzen per Maximum, nicht Addition.
         double maxIdeal = Math.max(LightOcclusion.radialFalloff(3.0, baseR),
                 HeroLightCone.alphaFactor(3.0, 0, dir) * HeroLightCone.DEFAULT_STRENGTH);
@@ -135,11 +200,11 @@ public class HeroLightConeTest {
     }
 
     @Test
-    public void unoccludedMaskIsDirectionalSoftAndCoversConeRadius() {
+    public void unoccludedMaskIsDirectionalSoftBoundedAndCoversBaseCircle() {
         int size = 192;
         double baseR = 5.5;
-        double coneR = 9.0;
-        double halfAngle = 34.0;
+        double coneR = HeroLightCone.DEFAULT_RADIUS_TILES;
+        double halfAngle = HeroLightCone.DEFAULT_HALF_ANGLE_DEG;
         double strength = HeroLightCone.DEFAULT_STRENGTH;
         for (MainModel.Richtung dir : MainModel.Richtung.values()) {
             byte[] mask = HeroLightCone.unoccludedMask(size, dir,
@@ -151,47 +216,46 @@ public class HeroLightConeTest {
             int center = maskAt(mask, size, coneR, 0, 0);
             int ahead = maskAt(mask, size, coneR, 4.0 * dx, 4.0 * dy);
             int behind = maskAt(mask, size, coneR, -4.0 * dx, -4.0 * dy);
-            int farAhead = maskAt(mask, size, coneR, 7.0 * dx, 7.0 * dy);
-            int outside = maskAt(mask, size, coneR, 9.2 * dx, 9.2 * dy);
+            int farAhead = maskAt(mask, size, coneR, 6.0 * dx, 6.0 * dy);
+            int beyondCone = maskAt(mask, size, coneR, 7.2 * dx, 7.2 * dy);
+            int cappedSide = maskAt(mask, size, coneR, 6.0 * dx + 2.0 * dy,
+                    6.0 * dy - 2.0 * dx);
 
             assertTrue("Zentrum hell: " + center, center > 240);
+            assertTrue("Basislicht hinten noch vorhanden: behind=" + behind, behind > 0);
             assertTrue("Kegel vorne deutlich heller als hinten: ahead=" + ahead
-                    + " behind=" + behind, ahead > behind + 60);
+                    + " behind=" + behind, ahead > behind + 20);
             assertTrue("Kegel reicht ueber Basisradius hinaus: " + farAhead,
                     farAhead > 0);
-            assertTrue("Kegel vorne heller als Basis hinten: " + ahead
-                    + " vs " + behind, ahead > behind);
-            assertEquals("Ausserhalb des Kegelradius dunkel", 0, outside);
+            assertEquals("Ausserhalb des Kegelradius dunkel", 0, beyondCone);
+            assertEquals("Seitlich ausserhalb der Kappe kein Strahl", 0, cappedSide);
 
             // Profil entspricht combinedAlpha exakt an der Pixelmitte (inkl. weicher Kante).
             double halfPx = size / 2.0;
-            int ax = (int) Math.round(((4.0 * dx) / coneR) * halfPx + halfPx - 0.5);
-            int ay = (int) Math.round(((4.0 * dy) / coneR) * halfPx + halfPx - 0.5);
+            int ax = (int) Math.round(((5.5 * dx) / coneR) * halfPx + halfPx - 0.5);
+            int ay = (int) Math.round(((5.5 * dy) / coneR) * halfPx + halfPx - 0.5);
             double sampleDx = ((ax + 0.5) - halfPx) / halfPx * coneR;
             double sampleDy = ((ay + 0.5) - halfPx) / halfPx * coneR;
             int expected = (int) Math.round(255.0 * HeroLightCone.combinedAlpha(
                     sampleDx, sampleDy, dir, baseR, coneR, halfAngle, strength));
             assertEquals(expected, mask[ay * size + ax] & 0xFF);
 
-            // Weiche Kante: seitlich am Kegelrand deutlich schwaecher als auf Achse.
-            double inX = 4.0 * Math.cos(Math.toRadians(halfAngle - 2.0));
-            double inY = 4.0 * Math.sin(Math.toRadians(halfAngle - 2.0));
-            // In Richtungskoordinaten rotieren.
-            double along = inX;
-            double side = inY;
+            // Weiche Kante: seitlich am Strahlrand deutlich schwaecher als auf Achse.
+            double along = 5.0;
+            double side = 1.2;
             double wx = along * dx - side * dy;
             double wy = along * dy + side * dx;
             int nearEdge = maskAt(mask, size, coneR, wx, wy);
-            assertTrue("Kegelrand weich unter Achse: achse=" + ahead
-                    + " rand=" + nearEdge, nearEdge > 0 && nearEdge < ahead);
-            // Ausserhalb des Winkels kein Kegelbeitrag (nur ggf. Basis).
-            double outAlong = 4.0 * Math.cos(Math.toRadians(halfAngle + 20.0));
-            double outSide = 4.0 * Math.sin(Math.toRadians(halfAngle + 20.0));
+            int axisAt5 = maskAt(mask, size, coneR, along * dx, along * dy);
+            assertTrue("Strahlrand weich unter Achse: achse=" + axisAt5
+                    + " rand=" + nearEdge, nearEdge > 0 && nearEdge < axisAt5);
+            // Ausserhalb der Kappe kein Strahlbeitrag.
+            double outAlong = 5.0;
+            double outSide = 2.5;
             double ox = outAlong * dx - outSide * dy;
             double oy = outAlong * dy + outSide * dx;
-            int outsideAngle = maskAt(mask, size, coneR, ox, oy);
-            assertTrue("Ausserhalb des Winkels kein Kegel: " + outsideAngle,
-                    outsideAngle < ahead);
+            assertEquals("Seitlich ausserhalb der Kappe dunkel", 0,
+                    maskAt(mask, size, coneR, ox, oy));
         }
     }
 
@@ -199,21 +263,21 @@ public class HeroLightConeTest {
     public void unoccludedMaskNullDirectionMatchesDownAndInvalidInputsAreSafe() {
         int size = 96;
         byte[] down = HeroLightCone.unoccludedMask(size, MainModel.Richtung.DOWN,
-                5.5, 9.0, 34.0, 1.0);
+                5.5, 7.0, 20.0, 0.95);
         byte[] none = HeroLightCone.unoccludedMask(size, null,
-                5.5, 9.0, 34.0, 1.0);
+                5.5, 7.0, 20.0, 0.95);
         assertArrayEquals(down, none);
 
         assertEquals(0, HeroLightCone.unoccludedMask(0, MainModel.Richtung.RIGHT,
-                5.5, 9.0, 34.0, 1.0).length);
+                5.5, 7.0, 20.0, 0.95).length);
         byte[] zero = HeroLightCone.unoccludedMask(size, MainModel.Richtung.RIGHT,
-                0.0, 0.0, 34.0, 1.0);
+                0.0, 0.0, 20.0, 0.95);
         assertEquals(size * size, zero.length);
         for (byte b : zero) {
             assertEquals(0, b);
         }
         byte[] nan = HeroLightCone.unoccludedMask(size, MainModel.Richtung.RIGHT,
-                Double.NaN, Double.NaN, 34.0, 1.0);
+                Double.NaN, Double.NaN, 20.0, 0.95);
         assertEquals(size * size, nan.length);
         for (byte b : nan) {
             assertEquals(0, b);

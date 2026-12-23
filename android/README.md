@@ -7,7 +7,7 @@ die Ressourcen unter `../src/resources` werden als Assets unter
 `resources/...` verpackt. Es gibt keine AndroidX- oder Drittanbieter-Abhängigkeiten
 (nur JUnit für Unit-Tests).
 
-## Version 1.6.1 – Funktionen im Überblick
+## Version 1.6.2 – Funktionen im Überblick
 
 - **Experimentelle GPU-Pixel-Pipeline (OpenGL ES 3.0)**: standardmäßig aktiv,
   wo das Gerät `reqGlEsVersion >= 0x30000` meldet; im Pausenmenü live
@@ -299,10 +299,13 @@ Gegenstände herum.
   `LightingLayout.torchTiles`; Frame-Auswahl deterministisch mit
   Bereichs-Themen für Gefängnis/Lager/Verlies, `CRATE` wird in keinem Pool
   verwendet; `isFloorFrameUsed` prüft die Pool-Mitgliedschaft; unit-testbar).
-- `HeroLightCone`: reine Java-Helfer für den gerichteten Spieler-Lichtkegel
+- `HeroLightCone`: reine Java-Helfer für den gerichteten Spieler-Lichtstrahl
   (Blickrichtungsvektoren aus `MainModel.Richtung`, `null`/Diagonalen fallen
-  sicher zurück, weiches Winkel-/Radialprofil mit 1 vorne auf der Achse, 0
-  hinter dem Spieler/am Rand, Kombination `max(Basis, Kegel)`; Android-frei,
+  sicher zurück; kurzer, schmaler, seitlich begrenzter Strahl mit 7 Tiles
+  Reichweite, 20° initialem Aufweiten, harter lateraler Maximalbreite von
+  1,8 Tiles (halbe Breite, danach parallele Seiten statt unbegrenzter
+  Verbreiterung), weichem Lateralabfall und radialem Falloff-Exponent 2;
+  0 hinter dem Spieler/am Rand, Kombination `max(Basis, Strahl)`; Android-frei,
   unit-testbar).
 - `LightOcclusion`: reine Java-Helfer für schattenwerfende Lichtmasken
   (radialer Falloff `(1-(d/r)^2)^1.5` × weicher Sichtbarkeit
@@ -318,7 +321,7 @@ Gegenstände herum.
   erstellten Map-Snapshot berechnet (Player-Cache-Key = Tile + Blickrichtung,
   LRU ≤ 64, Pending ≤ 8 mit monotoner Request-ID und 2-s-Timeout);
   bis zum Ergebnis zeichnet eine der vier vorberechneten unoccludierten
-  gerichteten Fallback-Masken (Basis + Kegel bis 9 Tiles, `HeroLightCone`
+  gerichteten Fallback-Masken (Basis + begrenzter Strahl bis 7 Tiles, `HeroLightCone`
   `unoccludedMask`) passend zur Blickrichtung; Cache-/Bitmap-Änderungen
   bleiben auf dem UI-Thread (Epoch prüft auf veraltete Ergebnisse, jeder
   Abschluss räumt seinen Pending-Eintrag unabhängig von der Epoche auf).
@@ -426,7 +429,8 @@ Gegenstände herum.
   Wand-/Tür-Regeln, Fog-Sichtbarkeit, Flacker-/Puls-Grenzen der reinen
   Kurven-Helfer, Niedrig-HP-Puls, Flammen-Frames.
 - `HeroLightConeTest`: vier Blickrichtungen, `null`-/Diagonal-/NaN-Fallback,
-  Symmetrie, Achse heller als Rand, 0 hinter dem Spieler, Radius-Cutoff,
+  Symmetrie, Achse heller als Rand, 0 hinter dem Spieler, Radius-Cutoff bei
+  7 Tiles, harte laterale Breitenkappe (kein Aufweiten mit der Entfernung),
   weicher Abfall und kombinierte Basis+Kegel-Maske (`max`).
 - `ViewportMathTest`: 2400x1080/1280x720/1920x1080/1280x800,
   Tile-Maßstab, Spieler mittig an allen vier Kamerarändern ohne Klemmen,
