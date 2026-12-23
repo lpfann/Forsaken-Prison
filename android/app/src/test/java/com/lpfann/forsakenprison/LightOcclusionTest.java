@@ -372,7 +372,7 @@ public class LightOcclusionTest {
     @Test
     public void heroConeCombinesBaseCircleAndExtendsAhead() {
         char[][] map = openMap(15, 15);
-        float base = 5.5f;
+        float base = 5.0f;
         float coneR = HeroLightCone.DEFAULT_RADIUS_TILES;
         float halfAngle = HeroLightCone.DEFAULT_HALF_ANGLE_DEG;
         byte[] right = LightOcclusion.computeHeroMask(map, 7.5f, 7.5f,
@@ -386,13 +386,13 @@ public class LightOcclusionTest {
         int coneFar = alphaAt(right, SIZE, coneR, 5.8f, 0f);
         int coneNear = alphaAt(right, SIZE, coneR, 3f, 0f);
         int coneAtCutoff = alphaAt(right, SIZE, coneR, 7f, 0f);
-        int cappedSide = alphaAt(right, SIZE, coneR, 6f, 2f);
+        int outsideLateral = alphaAt(right, SIZE, coneR, 3f, 4.5f);
         assertTrue("Zentrum hell: " + center, center >= 220);
         assertTrue("Basislicht bleibt hinter dem Spieler: " + behindBase, behindBase > 30);
         assertEquals("Hinter/ausserhalb Basis+Kegel dunkel", 0, behindFar);
         assertEquals("Seitlich ausserhalb Basis/Kegel dunkel", 0, sideFar);
-        assertEquals("Seitlich ausserhalb der Strahlkappe dunkel", 0, cappedSide);
-        assertTrue("Kegel reicht ueber Basisradius 5,5 hinaus: " + coneFar, coneFar > 8);
+        assertEquals("Seitlich ausserhalb der Tropfenform dunkel", 0, outsideLateral);
+        assertTrue("Kegel reicht ueber Basisradius 5,0 hinaus: " + coneFar, coneFar > 8);
         assertTrue("Kegel faellt mit Entfernung ab: near=" + coneNear + " far=" + coneFar,
                 coneNear > coneFar && coneFar > 0);
         assertTrue("Kegel endet vor 7 Tiles: " + coneAtCutoff, coneAtCutoff == 0);
@@ -406,7 +406,7 @@ public class LightOcclusionTest {
 
     @Test
     public void heroConeStopsAtWallAndClosedDoor() {
-        float base = 5.5f;
+        float base = 5.0f;
         float coneR = HeroLightCone.DEFAULT_RADIUS_TILES;
         float halfAngle = HeroLightCone.DEFAULT_HALF_ANGLE_DEG;
         byte[] open = LightOcclusion.computeHeroMask(openMap(15, 15), 7.5f, 7.5f,
@@ -451,9 +451,9 @@ public class LightOcclusionTest {
         float coneR = HeroLightCone.DEFAULT_RADIUS_TILES;
         float halfAngle = HeroLightCone.DEFAULT_HALF_ANGLE_DEG;
         byte[] open = LightOcclusion.computeHeroMask(openMap(15, 15), 7.5f, 7.5f,
-                5.5f, coneR, halfAngle, 1f, 0f, 0.9f, SIZE, 0.91);
+                5.0f, coneR, halfAngle, 1f, 0f, 0.9f, SIZE, 0.91);
         byte[] blocked = LightOcclusion.computeHeroMask(wallMap, 7.5f, 7.5f,
-                5.5f, coneR, halfAngle, 1f, 0f, 0.9f, SIZE, 0.91);
+                5.0f, coneR, halfAngle, 1f, 0f, 0.9f, SIZE, 0.91);
         int openAhead = alphaAt(open, SIZE, coneR, 5.8f, 0f);
         int behind = alphaAt(blocked, SIZE, coneR, 5.8f, 0f);
         assertTrue("Hinter der Wand bleibt ein weicher Rest statt hartem Schwarz: "
@@ -468,14 +468,14 @@ public class LightOcclusionTest {
         float coneR = HeroLightCone.DEFAULT_RADIUS_TILES;
         float halfAngle = HeroLightCone.DEFAULT_HALF_ANGLE_DEG;
         byte[] a = LightOcclusion.computeHeroMask(map, 7.5f, 7.5f,
-                5.5f, coneR, halfAngle, 0f, 1f, 0.9f, SIZE, 0.91);
+                5.0f, coneR, halfAngle, 0f, 1f, 0.9f, SIZE, 0.91);
         byte[] b = LightOcclusion.computeHeroMask(map, 7.5f, 7.5f,
-                5.5f, coneR, halfAngle, 0f, 1f, 0.9f, SIZE, 0.91);
+                5.0f, coneR, halfAngle, 0f, 1f, 0.9f, SIZE, 0.91);
         assertArrayEquals(a, b);
         assertEquals(0, LightOcclusion.computeHeroMask(map, 0f, 0f,
-                5.5f, coneR, halfAngle, 1f, 0f, 0.9f, 0, 0.91).length);
+                5.0f, coneR, halfAngle, 1f, 0f, 0.9f, 0, 0.91).length);
         assertEquals(0, LightOcclusion.computeHeroMask(map, 0f, 0f,
-                5.5f, coneR, halfAngle, 1f, 0f, 0.9f, 16, 0.91)[0] & 0xFF);
+                5.0f, coneR, halfAngle, 1f, 0f, 0.9f, 16, 0.91)[0] & 0xFF);
     }
 
     @Test

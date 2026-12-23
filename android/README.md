@@ -7,7 +7,7 @@ die Ressourcen unter `../src/resources` werden als Assets unter
 `resources/...` verpackt. Es gibt keine AndroidX- oder Drittanbieter-Abhängigkeiten
 (nur JUnit für Unit-Tests).
 
-## Version 1.6.2 – Funktionen im Überblick
+## Version 1.6.3 – Funktionen im Überblick
 
 - **Experimentelle GPU-Pixel-Pipeline (OpenGL ES 3.0)**: standardmäßig aktiv,
   wo das Gerät `reqGlEsVersion >= 0x30000` meldet; im Pausenmenü live
@@ -44,10 +44,11 @@ die Ressourcen unter `../src/resources` werden als Assets unter
   eigenen Allokationen pro Frame auf dem GL-Thread; HUD bleibt voll aufgelöst.
 - Ruhiges Licht ohne Flacker-/Pulsmodulation: Fackel- und Spielerlichtmasken
   haben konstante Helligkeit/Radius (Flammensprites animieren weiter);
-  der Held wirft zusätzlich einen weichen, gerichteten Lichtkegel (~9 Tiles,
-  ±34°, volle Kegelstärke 1,0) in Blickrichtung, der Wände und geschlossene
+  der Held wirft zusätzlich einen weichen Tropfen-Glow (Fokus 1,8 Tiles voraus,
+  Reichweite 7 Tiles, laterale Halbachse ~3,4 Tiles, Basislicht 5,0 Tiles,
+  Profil `(1-q²)^1.5`, Stärke 1,0) in Blickrichtung, der Wände und geschlossene
   Türen respektiert. Direkt nach Laden/Drehen zeichnet eine passende
-  vorberechnete gerichtete Fallback-Maske (Basis + Kegel, 9 Tiles), bis die
+  vorberechnete gerichtete Fallback-Maske (Basis + Tropfen, 7 Tiles), bis die
   schattenwerfende Worker-Maske eintrifft.
 - Dungeon-Props sind entsättigt, abgedunkelt und halbtransparent in den
   Hintergrund gemalt (wie feste Deko statt aufhebbare Items); die Kisten-
@@ -130,9 +131,10 @@ Touch (Landscape):
   wieder den klassischen hellen Look (Fog-of-War bleibt, inklusive weich
   gefeathertem Nebel). Bei aktiver Beleuchtung: tiefes kühles Ambient,
   schattenwerfende Lichtmasken für Fackeln (warm, konstant hell ohne
-  Flackern) und Spieler (kühl, klarer Halo um 5,5 Tiles plus weicher
-  gerichteter Lichtkegel von ~9 Tiles Reichweite und ~34° Halbwinkel in
-  Blickrichtung, ebenfalls konstant) via DDA-Sichtbarkeit mit nahezu
+  Flackern) und Spieler (kühl, klarer Halo um 5,0 Tiles plus weicher
+  gerichteter Tropfen-Glow mit Fokus 1,8 Tiles voraus, 7 Tiles Reichweite,
+  lateraler Halbachse ~3,4 Tiles und Profil `(1-q²)^1.5` in Blickrichtung,
+  ebenfalls konstant) via DDA-Sichtbarkeit mit nahezu
   vollständiger Occlusion (nur echte Wände und geschlossene Türen blockieren;
   weiche Penumbra, hinter Wänden bleibt nur ein minimaler Rest), additive
   Lichtschicht/Bloom, weicher bilinear skalierter
@@ -271,8 +273,8 @@ Gegenstände herum.
   Beleuchtung: Low-Res-Lightmap (Höhe 200, Breite passend zum dynamischen
   Weltspektrum, z. B. 445 px bei 20:9) mit tiefem blauschwarzem Schleier
   (Alpha ~65 %), per `DST_OUT` ausgestanzten, schattenwerfenden Lichtmasken
-  (Spieler ~5,5 Tiles radial + gerichteter Kegel bis 9 Tiles bei 34°
-  Halbwinkel und Stärke 1,0, Occlusion 0,91; Fackeln ~4,2 Tiles warm mit
+  (Spieler ~5,0 Tiles radial + gerichteter Tropfen bis 7 Tiles Reichweite
+  und ~3,4 Tiles lateraler Halbachse, Occlusion 0,91; Fackeln ~4,2 Tiles warm mit
   0,95; beide Masken konstant hell ohne Flacker-/Pulsmultiplikation, glatte
   192er-Masken mit weicher Penumbra; Torch-LRU ≤ 32, Player-LRU ≤ 64
   Einträge, Player-Key aus Tile + Blickrichtung, damit Drehen sofort eine
@@ -309,15 +311,14 @@ Gegenstände herum.
   `LightingLayout.torchTiles`; Frame-Auswahl deterministisch mit
   Bereichs-Themen für Gefängnis/Lager/Verlies, `CRATE` wird in keinem Pool
   verwendet; `isFloorFrameUsed` prüft die Pool-Mitgliedschaft; unit-testbar).
-- `HeroLightCone`: reine Java-Helfer für den gerichteten Spieler-Lichtstrahl
+- `HeroLightCone`: reine Java-Helfer für den gerichteten Spieler-Glow
   (Blickrichtungsvektoren aus `MainModel.Richtung`, `null`/Diagonalen fallen
-  sicher zurück; kurzer, schmaler, seitlich begrenzter Strahl mit 7 Tiles
-  Reichweite, 20° initialem Aufweiten, harter lateraler Maximalbreite von
-  1,8 Tiles (halbe Breite, danach parallele Seiten statt unbegrenzter
-  Verbreiterung), weichem Lateralabfall und radialem Falloff-Exponent 1,5
-  (Standardstärke 1,0, deutlich heller als das 5,5-Tile-Basislicht bis 5 Tiles
-  voraus, aber weiterhin bei 7 Tiles hart auf 0 begrenzt);
-  0 hinter dem Spieler/am Rand, Kombination `max(Basis, Strahl)`; Android-frei,
+  sicher zurück; weicher Tropfen aus einer um 1,8 Tiles voraus verschobenen
+  Ellipse mit 7 Tiles Vorwärtsreichweite, lateraler Halbachse
+  `rx * tan(33°)` ≈ 3,4 Tiles, maximal ~6,8 Tiles Gesamtbreite nahe dem Fokus
+  und Taper nach außen, Profil `(1-q²)^1.5` mit Standardstärke 1,0, 0
+  außerhalb von `q² >= 1`; Kombination `max(Basis, Tropfen)` mit 5,0-Tile-
+  Basislicht, hinter dem Spieler dominiert das Basislicht; Android-frei,
   unit-testbar).
 - `LightOcclusion`: reine Java-Helfer für schattenwerfende Lichtmasken
   (radialer Falloff `(1-(d/r)^2)^1.5` × weicher Sichtbarkeit
@@ -333,7 +334,7 @@ Gegenstände herum.
   erstellten Map-Snapshot berechnet (Player-Cache-Key = Tile + Blickrichtung,
   LRU ≤ 64, Pending ≤ 8 mit monotoner Request-ID und 2-s-Timeout);
   bis zum Ergebnis zeichnet eine der vier vorberechneten unoccludierten
-  gerichteten Fallback-Masken (Basis + begrenzter Strahl bis 7 Tiles, `HeroLightCone`
+  gerichteten Fallback-Masken (Basis + Tropfen bis 7 Tiles, `HeroLightCone`
   `unoccludedMask`) passend zur Blickrichtung; Cache-/Bitmap-Änderungen
   bleiben auf dem UI-Thread (Epoch prüft auf veraltete Ergebnisse, jeder
   Abschluss räumt seinen Pending-Eintrag unabhängig von der Epoche auf).
@@ -443,9 +444,10 @@ Gegenstände herum.
   Wand-/Tür-Regeln, Fog-Sichtbarkeit, Flacker-/Puls-Grenzen der reinen
   Kurven-Helfer, Niedrig-HP-Puls, Flammen-Frames.
 - `HeroLightConeTest`: vier Blickrichtungen, `null`-/Diagonal-/NaN-Fallback,
-  Symmetrie, Achse heller als Rand, 0 hinter dem Spieler, Radius-Cutoff bei
-  7 Tiles, harte laterale Breitenkappe (kein Aufweiten mit der Entfernung),
-  weicher Abfall und kombinierte Basis+Kegel-Maske (`max`).
+  Symmetrie, Achse heller als Rand, Tropfen-Profil über f=0..7, monotone
+  Abnahme nach dem Fokus, Taper der Breite nach außen, 0 hinter/außerhalb
+  von Reichweite (~7) und Breite (~3,5), weicher Abfall und kombinierte
+  Basis+Tropfen-Maske (`max`).
 - `ViewportMathTest`: 2400x1080/1280x720/1920x1080/1280x800,
   Tile-Maßstab, Spieler mittig an allen vier Kamerarändern ohne Klemmen,
   kleine Karten, winzige/schiefe Größen, Lightmap-Seitenverhältnis.

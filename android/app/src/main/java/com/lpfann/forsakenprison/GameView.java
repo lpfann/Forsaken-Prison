@@ -88,13 +88,13 @@ public final class GameView extends View implements Observer {
     private static final int MAX_PLAYER_MASKS = 64;
     private static final int MAX_PENDING_TORCH_MASKS = 12;
     private static final int MAX_PENDING_PLAYER_MASKS = 8;
-    private static final float PLAYER_LIGHT_RADIUS_TILES = 5.5f;
+    private static final float PLAYER_LIGHT_RADIUS_TILES = 5.0f;
     private static final float PLAYER_CONE_RADIUS_TILES = HeroLightCone.DEFAULT_RADIUS_TILES;
     private static final float PLAYER_CONE_HALF_ANGLE_DEG = HeroLightCone.DEFAULT_HALF_ANGLE_DEG;
     private static final float PLAYER_CONE_STRENGTH = HeroLightCone.DEFAULT_STRENGTH;
     private static final float TORCH_LIGHT_RADIUS_TILES = 4.2f;
     // Gerichtete Fallback-Masken decken wie die gecachte Spielermaske den
-    // vollen Kegelradius (9 Tiles) ab, nicht nur das 5,5-Tile-Basislicht.
+    // vollen Lichtradius (7 Tiles) ab, nicht nur das 5,0-Tile-Basislicht.
     private static final float PLAYER_FALLBACK_RADIUS_TILES = PLAYER_CONE_RADIUS_TILES;
     private static final int PLAYER_LIGHT_COLOR = 0xFFE4EAFF;
     private static final int TORCH_LIGHT_COLOR = 0xFFFFC07A;
