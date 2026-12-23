@@ -32,8 +32,32 @@ public class HeroLightConeTest {
         assertEquals(7.0f, HeroLightCone.DEFAULT_RADIUS_TILES, 0f);
         assertEquals(20f, HeroLightCone.DEFAULT_HALF_ANGLE_DEG, 0f);
         assertEquals(1.8f, HeroLightCone.DEFAULT_MAX_HALF_WIDTH_TILES, 0f);
-        assertTrue(HeroLightCone.DEFAULT_STRENGTH >= 0.9f
-                && HeroLightCone.DEFAULT_STRENGTH <= 1.0f);
+        assertEquals(1.0f, HeroLightCone.DEFAULT_STRENGTH, 0f);
+    }
+
+    @Test
+    public void coneProfileUsesNewRadialFalloffAndStaysClearlyDirectional() {
+        MainModel.Richtung dir = MainModel.Richtung.RIGHT;
+        // radialer Falloff (1 - (f/7)^2)^1.5 * Standardstärke 1,0
+        assertEquals(0.737, HeroLightCone.alphaFactor(3.0, 0.0, dir) * HeroLightCone.DEFAULT_STRENGTH, 0.01);
+        assertEquals(0.553, HeroLightCone.alphaFactor(4.0, 0.0, dir) * HeroLightCone.DEFAULT_STRENGTH, 0.01);
+        assertEquals(0.343, HeroLightCone.alphaFactor(5.0, 0.0, dir) * HeroLightCone.DEFAULT_STRENGTH, 0.01);
+        assertEquals(0.137, HeroLightCone.alphaFactor(6.0, 0.0, dir) * HeroLightCone.DEFAULT_STRENGTH, 0.01);
+        assertEquals(0.0, HeroLightCone.alphaFactor(7.0, 0.0, dir), 0.0);
+        // Strahl ist ab 2 Tiles vor dem Spieler mindestens so hell wie das
+        // 5,5-Tile-Basislicht und im 3-5-Tile-Bereich deutlich heller.
+        double base = 5.5;
+        for (double f : new double[]{2.0, 3.0, 4.0, 5.0}) {
+            double cone = HeroLightCone.combinedAlpha(f, 0.0, dir, base,
+                    HeroLightCone.DEFAULT_RADIUS_TILES, HeroLightCone.DEFAULT_HALF_ANGLE_DEG);
+            double radial = LightOcclusion.radialFalloff(f, base);
+            assertTrue("Kegel nicht dunkler als Basis bei f=" + f + ": " + cone + " vs " + radial,
+                    cone >= radial);
+            if (f >= 3.0) {
+                assertTrue("Kegel klar heller als Basis bei f=" + f + ": " + cone + " vs " + radial,
+                        cone > radial + 0.1);
+            }
+        }
     }
 
     @Test
@@ -229,6 +253,10 @@ public class HeroLightConeTest {
                     farAhead > 0);
             assertEquals("Ausserhalb des Kegelradius dunkel", 0, beyondCone);
             assertEquals("Seitlich ausserhalb der Kappe kein Strahl", 0, cappedSide);
+            // Neues Profil: Strahl bei f~4 klar ueber Basisrest.
+            assertTrue("Kegel bei f~4 deutlich ueber Basis: ahead=" + ahead
+                    + " behind=" + behind, ahead >= 138 && ahead <= 145);
+            assertTrue("Kegel bei f~6 noch weich sichtbar: " + farAhead, farAhead >= 30 && farAhead <= 40);
 
             // Profil entspricht combinedAlpha exakt an der Pixelmitte (inkl. weicher Kante).
             double halfPx = size / 2.0;

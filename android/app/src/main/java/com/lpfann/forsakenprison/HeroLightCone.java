@@ -6,7 +6,7 @@ import Spiel.model.MainModel;
  * Reine Java-Helfer fuer den gerichteten Lichtkegel des Spielers: bestimmt
  * Blickrichtungsvektoren aus {@link MainModel.Richtung} und ein weiches,
  * deterministisches, seitlich begrenztes Strahlprofil (kurzer schmaler Kegel
- * mit parallelen Seiten nach kurzem Aufweiten, radialer Falloff-Exponent 2,
+ * mit parallelen Seiten nach kurzem Aufweiten, radialer Falloff-Exponent 1,5,
  * 0 hinter dem Spieler bzw. ausserhalb von Radius/Breite). Android-frei und
  * unit-testbar.
  */
@@ -19,12 +19,12 @@ public final class HeroLightCone {
     /** Maximale halbe Breite des Strahls in Tiles (harte laterale Grenze). */
     public static final float DEFAULT_MAX_HALF_WIDTH_TILES = 1.8f;
     /** Standard-Stärke des Kegels relativ zur vollen Lichtmaske (0..1). */
-    public static final float DEFAULT_STRENGTH = 0.95f;
+    public static final float DEFAULT_STRENGTH = 1.0f;
 
     /** Weiche Start-Halbbreite des Strahls nahe dem Spieler in Tiles. */
     private static final double START_HALF_WIDTH_TILES = 0.65;
     /** Exponent des radialen Falloffs entlang der Strahlachse. */
-    private static final double RADIAL_FALLOFF_EXPONENT = 2.0;
+    private static final double RADIAL_FALLOFF_EXPONENT = 1.5;
 
     private HeroLightCone() {
     }

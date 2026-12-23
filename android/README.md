@@ -314,7 +314,9 @@ Gegenstände herum.
   sicher zurück; kurzer, schmaler, seitlich begrenzter Strahl mit 7 Tiles
   Reichweite, 20° initialem Aufweiten, harter lateraler Maximalbreite von
   1,8 Tiles (halbe Breite, danach parallele Seiten statt unbegrenzter
-  Verbreiterung), weichem Lateralabfall und radialem Falloff-Exponent 2;
+  Verbreiterung), weichem Lateralabfall und radialem Falloff-Exponent 1,5
+  (Standardstärke 1,0, deutlich heller als das 5,5-Tile-Basislicht bis 5 Tiles
+  voraus, aber weiterhin bei 7 Tiles hart auf 0 begrenzt);
   0 hinter dem Spieler/am Rand, Kombination `max(Basis, Strahl)`; Android-frei,
   unit-testbar).
 - `LightOcclusion`: reine Java-Helfer für schattenwerfende Lichtmasken
