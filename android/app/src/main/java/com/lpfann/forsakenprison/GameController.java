@@ -190,6 +190,36 @@ public final class GameController {
         return saveFile.exists() && saveFile.length() > 0;
     }
 
+    public synchronized boolean isGameOver() {
+        return model == null || model.isGameover();
+    }
+
+    /**
+     * Synchrones Speichern für den Hintergrundwechsel: blockiert den Game-Loop
+     * über die Controller-Sperre, pausiert ihn nur bei Bedarf und stellt den
+     * vorherigen Pausenzustand wieder her. Wirft nie.
+     */
+    public synchronized boolean saveForBackground() {
+        if (model == null || model.isGameover()) {
+            return false;
+        }
+        boolean wasPaused = model.isWait();
+        model.setWait(true);
+        try {
+            writeModel(model);
+            return true;
+        } catch (Throwable t) {
+            android.util.Log.w("ForsakenPrison",
+                    "Hintergrund-Speichern fehlgeschlagen: " + messageOf(t));
+            return false;
+        } finally {
+            if (!wasPaused) {
+                model.setWait(false);
+                notifyAll();
+            }
+        }
+    }
+
     public void saveAsync(final IoCallback callback) {
         new Thread(new Runnable() {
             @Override

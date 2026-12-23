@@ -2172,7 +2172,6 @@ public class MainActivity extends Activity implements GameView.Listener {
         if (shaderView != null) {
             shaderView.onPause();
         }
-        super.onPause();
         if (soundPlayer != null) {
             soundPlayer.autoPause();
         }
@@ -2184,6 +2183,11 @@ public class MainActivity extends Activity implements GameView.Listener {
             gameView.clearAnimations();
             clearKeyboardDirection();
         }
+        if (controller != null && BackgroundSavePolicy.shouldSaveOnPause(
+                screen == Screen.GAME, gameOverVisible, controller.isGameOver())) {
+            controller.saveForBackground();
+        }
+        super.onPause();
     }
 
     @Override

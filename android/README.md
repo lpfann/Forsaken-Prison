@@ -202,7 +202,14 @@ pausiert/fortgesetzt und bei `onDestroy` freigegeben.
 
 Der Spielstand wird als Java-Serialisierung in `getFilesDir()/save.ser`
 gespeichert und geladen (Datei-I/O läuft außerhalb des UI-Threads; Fehler
-werden per Toast gemeldet). Gespeichert wird das vollständige `MainModel`
+werden per Toast gemeldet). Zusätzlich speichert `onPause` den aktuellen
+Spielstand automatisch und synchron als atomare tmp+rename-Datei, bevor die
+App in den Hintergrund wechselt – aber nur auf dem Spielbildschirm und nicht,
+solange Game Over sichtbar ist oder das Modell bereits `isGameover()` meldet
+(Pausenmenü und Inventar sind erlaubt; Menü/Story/… werden nie gespeichert).
+Der Controller pausiert den Loop nur für die Dauer der Serialisierung und
+stellt den vorherigen Pausenzustand danach wieder her. Gespeichert wird das
+vollständige `MainModel`
 (Level, HP, XP, Münzen, Inventar inkl. ausgerüstetem Bogen, Karte, Entities,
 Dungeonlevel). Ältere Spielstände mit inkompatiblem Klassenlayout werden
 abgefangen und mit „Spielstand ist mit dieser Version nicht kompatibel“
@@ -223,6 +230,9 @@ Gegenstände herum.
   nachzuholen und setzt Deadline samt `setLast` nach Pause/Resume zurück.
 - `ModelLifecycle`: reiner Java-Helfer, der ausstehende Fog-of-War-Berechnung
   und Repaint-Markierungen vor dem Benachrichtigen der Observer abarbeitet.
+- `BackgroundSavePolicy`: reine Regel für das automatische Speichern beim
+  Wechsel in den Hintergrund (nur `Screen.GAME`, kein sichtbares Game Over,
+  Modell nicht gameover).
 - `GameView`: Custom-View, Port von `Fieldpainter` + `Statspanel` (Sprites,
   randloser dynamischer Viewport, Fog-of-War-Cache, Entities, Effekte,
   großes HP-HUD mit Sekundärzeile, Nachrichtenlog, Touch-Steuerung inkl.
@@ -416,6 +426,8 @@ Gegenstände herum.
 - `RGBTest`: Konstanten, Equals/HashCode, Serialisierung.
 - `MainModelSerializationTest`: Save/Load-Roundtrip des echten Spielmodells.
 - `ModelLifecycleTest`: Fog-of-War wird vor dem Anzeigen frisch berechnet.
+- `BackgroundSavePolicyTest`: Speichern im Hintergrund nur bei aktivem Spiel,
+  nicht bei sichtbarem Game Over, gameover-Modell oder auf Menübildschirmen.
 - `FogOfWarTest`: dynamische Sichtlinie über offene/geschlossene Türen und
   Wände, Wanddiagonalen, transparente Entity-Icons, Bewegung ohne dauerhafte
   Aufdeckung, Sichtradius und Fog-Neuberechnung nach altem Spielstand.
