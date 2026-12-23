@@ -11,8 +11,10 @@ import android.graphics.Insets;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.StateListDrawable;
+import android.hardware.display.DisplayManager;
 import android.os.Build;
 import android.os.Bundle;
+import android.view.Display;
 import android.view.DisplayCutout;
 import android.view.Gravity;
 import android.view.KeyEvent;
@@ -92,7 +94,7 @@ public class MainActivity extends Activity implements GameView.Listener {
                     + "Inventar - Ausrüstung und Items verwalten\n"
                     + "Licht - Beleuchtung an/aus\n"
                     + "Pausenmenü - Shader (GPU-Welt: HWUI RenderNode + GLES3 lighting/Post, API 29+) und Pixelgrid ein-/ausschalten\n"
-                    + "Pausenmenü - Render-Debug: Gerät, Display, GPU/GL, Renderpfad und Live-Timings (FPS/ms) als Overlay\n"
+                    + "Pausenmenü - Render-Debug: Gerät, Display, Renderpfad, Ziel-FPS und Live-Timings (FPS/ms) als Overlay\n"
                     + "Tastatur: WASD/Pfeile - Bewegung, Leertaste - Angriff, B - Schuss, E - Aktion, R - Trank, I - Inventar, L - Licht\n\n"
                     + "Ziel: \n"
                     + "-Töte die Monster die sich dir in den Weg stellen und finde Schätze.\n"
@@ -162,6 +164,7 @@ public class MainActivity extends Activity implements GameView.Listener {
     private String shaderFailureReason = "";
 
     private GameController controller;
+    private int targetFps = TargetFps.HZ_60;
     private SoundPlayer soundPlayer;
 
     private Screen screen = Screen.MENU;
@@ -190,7 +193,8 @@ public class MainActivity extends Activity implements GameView.Listener {
         root.setBackgroundColor(COLOR_BG);
         applyInsetsListener();
 
-        controller = new GameController(new File(getFilesDir(), "save.ser"));
+        targetFps = TargetFps.choose(detectMaxRefreshHz());
+        controller = new GameController(new File(getFilesDir(), "save.ser"), targetFps);
         android.content.SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
         lightingEnabled = prefs.getBoolean(PREF_LIGHTING, true);
         shaderEnabled = prefs.getBoolean(PREF_SHADER, true);
@@ -1841,6 +1845,41 @@ public class MainActivity extends Activity implements GameView.Listener {
         }
     }
 
+    private float detectMaxRefreshHz() {
+        float current = 60f;
+        try {
+            DisplayManager dm = (DisplayManager) getSystemService(DISPLAY_SERVICE);
+            Display display = dm != null ? dm.getDisplay(Display.DEFAULT_DISPLAY) : null;
+            if (display == null) {
+                return current;
+            }
+            float rate = display.getRefreshRate();
+            if (Float.isFinite(rate) && rate > 0f) {
+                current = rate;
+            }
+            if (Build.VERSION.SDK_INT >= 23) {
+                Display.Mode[] modes = display.getSupportedModes();
+                if (modes != null) {
+                    float max = 0f;
+                    for (Display.Mode mode : modes) {
+                        if (mode == null) {
+                            continue;
+                        }
+                        float modeRate = mode.getRefreshRate();
+                        if (Float.isFinite(modeRate) && modeRate > max) {
+                            max = modeRate;
+                        }
+                    }
+                    if (max > 0f) {
+                        return max;
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return current;
+    }
+
     private void applyRenderDebugInfo() {
         if (gameView == null) {
             return;
@@ -1851,6 +1890,7 @@ public class MainActivity extends Activity implements GameView.Listener {
         }
         boolean active = isShaderActive();
         String failReason = shaderFailed && shaderEnabled ? shaderFailureReason : "";
+        stats.setTargetFps(controller != null ? controller.getTargetFps() : targetFps);
         stats.setShaderInfo(shaderStatusLabel(), failReason,
                 requestedGlesVersionLabel());
         stats.setGlActive(active);
@@ -2302,6 +2342,10 @@ public class MainActivity extends Activity implements GameView.Listener {
         }
         if (soundPlayer != null) {
             soundPlayer.autoResume();
+        }
+        targetFps = TargetFps.choose(detectMaxRefreshHz());
+        if (controller != null) {
+            controller.setTargetFps(targetFps);
         }
         applyLightingPreference();
         applyShaderMode();

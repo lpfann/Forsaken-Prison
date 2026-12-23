@@ -38,9 +38,15 @@ public final class GameController {
     private MainModel model;
     private Thread thread;
     private volatile boolean running = true;
+    private volatile int targetFps = TargetFps.HZ_60;
 
     public GameController(File saveFile) {
+        this(saveFile, TargetFps.HZ_60);
+    }
+
+    public GameController(File saveFile, int targetFps) {
         this.saveFile = saveFile;
+        this.targetFps = TargetFps.clamp(targetFps);
         this.model = new MainModel();
         ModelLifecycle.prepareForDisplay(this.model);
         this.thread = new Thread(new Runnable() {
@@ -50,6 +56,15 @@ public final class GameController {
             }
         }, "ForsakenGameLoop");
         this.thread.start();
+    }
+
+    public int getTargetFps() {
+        return targetFps;
+    }
+
+    /** Setzt die Loop-Zielrate live (geklemmt auf [30, 120] Hz). */
+    public void setTargetFps(int fps) {
+        targetFps = TargetFps.clamp(fps);
     }
 
     public synchronized void setObserver(Observer observer) {
@@ -102,7 +117,7 @@ public final class GameController {
                 m.computeDelta();
                 m.doSpiellogik();
                 m.moveNPCs();
-                frameNanos = LoopTiming.frameNanos(m.MAXFPS);
+                frameNanos = LoopTiming.frameNanos(targetFps);
             }
             long now = System.nanoTime();
             deadlineNanos = LoopTiming.nextDeadline(deadlineNanos, now, frameNanos);

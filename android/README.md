@@ -9,12 +9,21 @@ die Ressourcen unter `../src/resources` werden als Assets unter
 
 ## Version 1.8.0 – Funktionen im Überblick
 
+- **Automatischer 120/90/60-Hz-Loop**: ermittelt beim Start und bei
+  `onResume` die maximale Display-Wiederholrate (`DisplayManager`,
+  `getSupportedModes()`; Fallback aktuelle `getRefreshRate()`, sonst 60 Hz)
+  und fährt den Game-Loop mit 120 Hz (≥119,5), 90 Hz (≥89,5) oder 60 Hz
+  (Zielrate auf 30–120 Hz geklemmt, Live-Wechsel per `volatile`). Die
+  Simulation bleibt delta-zeitbasiert (`MainModel.getDelta()` in ms); Pause/
+  Resume setzt Deadline und `setLast` weiterhin zurück, 60-Hz-Geräte laufen
+  unverändert. Das Render-Debug-Overlay zeigt die Zielrate als `Ziel N Hz`
+  neben den Live-UI-/GL-FPS.
 - **Render-Debug-Overlay**: im Pausenmenü per `Render-Debug: An/Aus`
   (`render_debug_enabled`, Standard aus, persistiert) zuschaltbar. Zeigt als
   halbtransparentes Monospace-Panel über dem Spiel (alle ~4 Hz aktualisiert,
   Touch bleibt unberührt, Größe/Schrift an kleine Screens angepasst):
   Gerät/Android/ABIs, Display-Auflösung/Refresh/dpi, Renderpfad (Shader-Status
-  inkl. Fehlergrund, GLES-Anforderung, Pixelgrid, Licht, im GPU-Pfad
+  inkl. Fehlergrund, GLES-Anforderung, Pixelgrid, Licht, Ziel-FPS `Ziel N Hz`, im GPU-Pfad
   `GPU-Beleuchtung` / `HWUI RenderNode + GLES3 lighting`), interne Weltgröße →
   Viewgröße samt Nearest-Faktor, GPU/GL-Strings (Vendor, Renderer, Version,
   GLSL, MaxTex, Kontextversion), UI-/GL-FPS sowie rollierende CPU-Timings
@@ -276,9 +285,12 @@ Gegenstände herum.
   `Spiel.Controller.Controller`), kapselt Eingaben, Speichern/Laden und hält
   eine Observer-Liste (`GameView` + `SoundPlayer`), die nach Neustart und Laden
   automatisch am neuen Modell registriert wird. Der Loop läuft auf einer
-  festen 60-Hz-Deadline (`1_000_000_000 / 60` ns, `LoopTiming.nextDeadline`,
-  kein Delta-Feedback), klemmt großen Rückstand auf einen Tick statt
-  nachzuholen und setzt Deadline samt `setLast` nach Pause/Resume zurück.
+  festen Deadline mit der Display-Zielrate (60/90/120 Hz aus
+  `TargetFps.choose`, geklemmt auf 30–120 Hz, `LoopTiming.frameNanos`,
+  `LoopTiming.nextDeadline`, kein Delta-Feedback), klemmt großen Rückstand auf
+  einen Tick statt nachzuholen und setzt Deadline samt `setLast` nach Pause/
+  Resume zurück. Die Zielrate wird bei `onResume` neu ermittelt und live
+  gesetzt (`volatile`).
 - `ModelLifecycle`: reiner Java-Helfer, der ausstehende Fog-of-War-Berechnung
   und Repaint-Markierungen vor dem Benachrichtigen der Observer abarbeitet.
 - `BackgroundSavePolicy`: reine Regel für das automatische Speichern beim
@@ -557,6 +569,8 @@ Gegenstände herum.
   Tür lässt Licht durch), `occluderSignature`, Determinismus, null/leere
   Karten, Spieler-Kegelmaske (Basis+Kegel, Blickrichtungswechsel, Wand/
   geschlossene Tür blockieren, weicher Rest bei Spielstärke).
+- `TargetFpsTest`: Zielratenwahl aus der Display-Refresh-Rate (59/60/89,9/
+  90/119/120/144 Hz, NaN/Infinity/0/negativ → 60) und Klemmen auf 30–120 Hz.
 - `LoopTimingTest`: `sleepMillis`-Kompatibilität, feste 60-Hz-Deadline ohne
   Drift, Reset nach Pause, Klemmen bei großem Rückstand.
 - `AtmosphereTest`: Staub-Grenzen/Determinismus, Glut-Zyklus/Aufstieg/Blenden,
@@ -591,8 +605,9 @@ Gegenstände herum.
 - `SoundRuleTest`: Event-Zuordnung und Schrittschritt-Kadenz.
 - `MessageLogTest`: Ringpuffer und PrintStream-Zeilenaufteilung.
 - `RenderDebugTest`: FPS-Fenster (Rolling, Out-of-Order, Cap, Stale),
-  Rolling-Average-Klemmen/Eviction, Stats-Timing-/GPU-Publish-Regeln und
-  Formatter (alle Zeilen, Fehler/Unbekannt/Inaktiv, Klemmen/Wrap).
+  Rolling-Average-Klemmen/Eviction, Stats-Timing-/GPU-Publish-Regeln,
+  Ziel-FPS-Klemmen und Formatter (alle Zeilen inkl. `Ziel N Hz`,
+  Fehler/Unbekannt/Inaktiv, Klemmen/Wrap).
 - `ShaderPipelineMathTest`: Low-Res-Framebuffer-Maße für 2400×996 (964×400),
   1280×720 (712×400) und weitere Seitenverhältnisse, Ungültig-/Kleinstwerte,
   Bloom-Halbauflösung sowie Niedrig-HP-Alpha-Bereich/Schwelle/Puls.

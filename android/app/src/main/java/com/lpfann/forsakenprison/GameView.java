@@ -378,6 +378,7 @@ public final class GameView extends View implements Observer {
         this.assets = context.getAssets();
         this.density = context.getResources().getDisplayMetrics().density;
         captureDeviceInfo(context);
+        debugStats.setTargetFps(controller != null ? controller.getTargetFps() : TargetFps.HZ_60);
         debugPanelPaint.setColor(0xCC0A0C14);
         debugPanelPaint.setStyle(Paint.Style.FILL);
         debugBorderPaint.setColor(0x55FFFFFF);

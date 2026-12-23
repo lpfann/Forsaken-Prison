@@ -20,6 +20,7 @@ public final class RenderDebugData {
     public int displayW;
     public int displayH;
     public float refreshHz;
+    public int targetFps = 60;
     public int densityDpi;
 
     public String shaderStatus = "Aus";

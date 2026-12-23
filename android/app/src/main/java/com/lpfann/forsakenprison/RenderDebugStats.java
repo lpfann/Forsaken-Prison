@@ -23,6 +23,7 @@ public final class RenderDebugStats {
     private int displayW;
     private int displayH;
     private float refreshHz;
+    private int targetFps = TargetFps.HZ_60;
     private int densityDpi;
 
     private String shaderStatus = "Aus";
@@ -98,6 +99,10 @@ public final class RenderDebugStats {
         this.displayH = Math.max(0, height);
         this.refreshHz = Float.isFinite(refreshHz) && refreshHz > 0f ? refreshHz : 0f;
         this.densityDpi = Math.max(0, densityDpi);
+    }
+
+    public synchronized void setTargetFps(int targetFps) {
+        this.targetFps = TargetFps.clamp(targetFps);
     }
 
     public synchronized void setShaderInfo(String shaderStatus, String shaderFailReason,
@@ -217,6 +222,7 @@ public final class RenderDebugStats {
         d.displayW = displayW;
         d.displayH = displayH;
         d.refreshHz = refreshHz;
+        d.targetFps = targetFps;
         d.densityDpi = densityDpi;
         d.shaderStatus = shaderStatus;
         d.shaderFailReason = shaderFailReason;

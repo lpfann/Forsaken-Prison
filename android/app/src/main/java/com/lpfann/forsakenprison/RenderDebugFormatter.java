@@ -40,7 +40,8 @@ public final class RenderDebugFormatter {
                 + " | GLES " + d.glesVersion
                 + " | Pixelgrid " + onOff(d.pixelGrid)
                 + " | Licht " + onOff(d.lighting)
-                + (d.glActive && d.lighting ? " (GPU-Beleuchtung)" : "");
+                + (d.glActive && d.lighting ? " (GPU-Beleuchtung)" : "")
+                + " | Ziel " + d.targetFps + " Hz";
         out.add(clamp(render, limit));
 
         if (!d.shaderFailReason.isEmpty()) {

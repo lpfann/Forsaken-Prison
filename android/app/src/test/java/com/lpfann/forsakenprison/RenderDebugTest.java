@@ -63,6 +63,12 @@ public class RenderDebugTest {
         assertTrue(stats.isEnabled());
         stats.setDeviceInfo("Test Phone", "14", 34, "arm64-v8a", "hw/board");
         stats.setDisplayInfo(2400, 1080, 60f, 420);
+        assertEquals(60, stats.snapshot().targetFps);
+        stats.setTargetFps(120);
+        assertEquals(120, stats.snapshot().targetFps);
+        stats.setTargetFps(5);
+        assertEquals(30, stats.snapshot().targetFps);
+        stats.setTargetFps(120);
         stats.setShaderInfo("An", "", "3.0");
         stats.setRuntimeInfo(964, 400, 2400, 1080, false, true);
         stats.setGlActive(false);
@@ -138,7 +144,7 @@ public class RenderDebugTest {
         assertTrue(joined.contains("Gerät: TestCorp Pixel 9 | Android 15 (API 35)"));
         assertTrue(joined.contains("ABIs: arm64-v8a | HW: hw/board"));
         assertTrue(joined.contains("Display: 2400x1080 @ 60.0Hz / 420dpi"));
-        assertTrue(joined.contains("Render: Shader An | GLES 3.0 | Pixelgrid An | Licht Aus"));
+        assertTrue(joined.contains("Render: Shader An | GLES 3.0 | Pixelgrid An | Licht Aus | Ziel 120 Hz"));
         assertTrue(joined.contains("Welt: 964x400 -> 2400x1080 (2.49x Nearest)"));
         assertTrue(joined.contains("GPU: SwiftShader | Google SwiftShader"));
         assertTrue(joined.contains("GL: OpenGL ES 3.0 | GLSL OpenGL ES GLSL ES 3.00 | MaxTex 4096 | Kontext 3.0"));
@@ -303,6 +309,7 @@ public class RenderDebugTest {
         d.displayW = 2400;
         d.displayH = 1080;
         d.refreshHz = 60f;
+        d.targetFps = 120;
         d.densityDpi = 420;
         d.shaderStatus = "An";
         d.glesVersion = "3.0";
