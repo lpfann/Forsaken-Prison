@@ -7,6 +7,8 @@ import android.graphics.BitmapFactory;
 import android.graphics.BitmapShader;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.ColorMatrix;
+import android.graphics.ColorMatrixColorFilter;
 import android.graphics.LinearGradient;
 import android.graphics.Matrix;
 import android.graphics.Paint;
@@ -69,27 +71,24 @@ public final class GameView extends View implements Observer {
         void onLightingToggleRequested();
     }
 
-    private static final int FIELDSIZE = 40;
-    private static final int VIEWPORTWIDTH = 16;
-    private static final int VIEWPORTHEIGHT = 10;
-    private static final int RADIUS_X = 8;
-    private static final int RADIUS_Y = 5;
+    private static final int FIELDSIZE = ViewportMath.FIELDSIZE;
     private static final int MAX_ARROW_TILES = 8;
     private static final long ARROW_MS_PER_TILE = 120L;
     private static final long MESSAGE_TTL_MS = 6000L;
     private static final long MESSAGE_FADE_MS = 1000L;
     private static final long HOLD_REPEAT_INTERVAL_MS = 80L;
-    private static final int LIGHTMAP_W = 320;
-    private static final int LIGHTMAP_H = 200;
-    // Tiefes, kühles Ambient statt flachem Blauschleier (Alpha ~78%).
-    private static final int DARK_OVERLAY_COLOR = 0xC6070A14;
+    private static final int LIGHTMAP_H = ViewportMath.LIGHTMAP_HEIGHT;
+    // Dunkler Dungeon-Void statt UI-Grau an Kartenrändern.
+    private static final int VOID_COLOR = 0xFF06080E;
+    // Tiefes, kühles Ambient statt flachem Blauschleier (Alpha ~65%).
+    private static final int DARK_OVERLAY_COLOR = 0xA6070A14;
     private static final int LIGHT_MASK_SIZE = 192;
     private static final int MAX_TORCH_MASKS = 32;
     private static final int MAX_PLAYER_MASKS = 32;
     private static final int MAX_PENDING_TORCH_MASKS = 12;
     private static final int MAX_PENDING_PLAYER_MASKS = 4;
-    private static final float PLAYER_LIGHT_RADIUS_TILES = 5.1f;
-    private static final float TORCH_LIGHT_RADIUS_TILES = 3.9f;
+    private static final float PLAYER_LIGHT_RADIUS_TILES = 5.5f;
+    private static final float TORCH_LIGHT_RADIUS_TILES = 4.2f;
     private static final int PLAYER_LIGHT_COLOR = 0xFFDCE4FF;
     private static final int TORCH_LIGHT_COLOR = 0xFFFFC07A;
     // Feste Schatten: fast volle Blockade, Penumbra-Blur hält die Kante weich.
@@ -98,19 +97,23 @@ public final class GameView extends View implements Observer {
     private static final float TORCH_OVERLAY_MIN_INTENSITY = 0.72f;
     private static final float TORCH_OVERLAY_INTENSITY_GAIN = 0.28f;
     // Additive Lichtschicht (Skalierung der Maskenfarbe pro Draw).
-    private static final float TORCH_ADD_ALPHA = 47f;
-    private static final float PLAYER_ADD_ALPHA = 20f;
+    private static final float TORCH_ADD_ALPHA = 60f;
+    private static final float PLAYER_ADD_ALPHA = 28f;
     // Additiver Kern-Glow (Bloom) direkt an Flamme/Spieler.
     private static final float TORCH_CORE_GLOW_RADIUS_TILES = 1.1f;
     private static final float PLAYER_CORE_GLOW_RADIUS_TILES = 1.2f;
-    private static final float TORCH_CORE_GLOW_ALPHA = 55f;
+    private static final float TORCH_CORE_GLOW_ALPHA = 68f;
     // Kein sichtbarer Glow-Disk am Spieler (nur weiche Aufhellung über die Lichtmaske).
     private static final float PLAYER_CORE_GLOW_ALPHA = 0f;
+    // Asset-Kontrast/Sättigung (einmalig als ColorMatrix auf Basiskacheln/Sprites).
+    private static final float ASSET_CONTRAST = 1.14f;
+    private static final float ASSET_SATURATION = 1.08f;
+    private static final float ASSET_BRIGHTNESS = 4f;
     // Weich gefeatherter Fog (1 Pixel pro Tile, bilinear skaliert).
     private static final int FOG_COLOR = 0xFA02040A;
     // Post-FX (nur bei aktiver Beleuchtung).
     private static final int VIGNETTE_CENTER_COLOR = 0x00000000;
-    private static final int VIGNETTE_EDGE_COLOR = 0x70000008;
+    private static final int VIGNETTE_EDGE_COLOR = 0x50000008;
     private static final float VIGNETTE_INNER_STOP = 0.55f;
     private static final int LOW_HP_EDGE_COLOR = 0xFFFF2018;
     private static final float LOW_HP_THRESHOLD = 0.35f;
@@ -275,12 +278,19 @@ public final class GameView extends View implements Observer {
     private volatile ArrowSnap arrow;
     private double animationDelay = 0;
 
-    // Viewport
+    // Viewport (dynamisch, randlos; pro View-Größe gecacht)
     private int viewportx;
     private int viewporty;
+    private int viewportContentW = -1;
+    private int viewportContentH = -1;
+    private float viewportScale = 1f;
+    private float worldW = 640f;
+    private float worldH = ViewportMath.WORLD_HEIGHT;
 
     // Paint & Layout
     private final Paint spritePaint = new Paint();
+    private final Paint tileContrastPaint = new Paint();
+    private final Paint spriteContrastPaint = new Paint();
     private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final TextPaint hudTextPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
     private final TextPaint logTextPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
@@ -289,13 +299,29 @@ public final class GameView extends View implements Observer {
     private final Paint controlTextPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint arrowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint hudBgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint hudBorderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint hudIconPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+    private final Paint hudBarTrackPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint hudBarFillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint hudBarHighlightPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint logBgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF spriteDst = new RectF();
     private final Rect tileDst = new Rect();
     private final RectF tempRect = new RectF();
     private final Path arrowPath = new Path();
+    private final StringBuilder hudSb = new StringBuilder(40);
     private float density = 2f;
     private int safeLeft = 0, safeRight = 0, safeTop = 0, safeBottom = 0;
+
+    // Gecachtes HUD-Layout (nur neu berechnet bei Größe/Inset-Änderung).
+    private HudLayout hudLayout;
+    private int hudLayoutW = -1;
+    private int hudLayoutH = -1;
+    private float hudLayoutDensity = -1f;
+    private float hudLayoutSafeLeft = -1f;
+    private float hudLayoutSafeTop = -1f;
+    private float hudLayoutSafeRight = -1f;
+    private float hudLayoutTopRightLeft = -1f;
 
     private final TouchControlsState touch = new TouchControlsState();
 
@@ -306,11 +332,20 @@ public final class GameView extends View implements Observer {
         this.density = context.getResources().getDisplayMetrics().density;
         setFocusable(true);
         setFocusableInTouchMode(true);
-        setBackgroundColor(0xFF272727);
+        setBackgroundColor(VOID_COLOR);
 
         spritePaint.setFilterBitmap(false);
         spritePaint.setAntiAlias(false);
         spritePaint.setDither(false);
+        ColorMatrixColorFilter contrastFilter = new ColorMatrixColorFilter(buildContrastMatrix());
+        tileContrastPaint.setFilterBitmap(false);
+        tileContrastPaint.setAntiAlias(false);
+        tileContrastPaint.setDither(false);
+        tileContrastPaint.setColorFilter(contrastFilter);
+        spriteContrastPaint.setFilterBitmap(false);
+        spriteContrastPaint.setAntiAlias(false);
+        spriteContrastPaint.setDither(false);
+        spriteContrastPaint.setColorFilter(contrastFilter);
         textPaint.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
         textPaint.setColor(Color.WHITE);
         hudTextPaint.setColor(Color.WHITE);
@@ -320,7 +355,15 @@ public final class GameView extends View implements Observer {
         controlTextPaint.setColor(Color.WHITE);
         controlTextPaint.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
         controlTextPaint.setTextAlign(Paint.Align.CENTER);
-        hudBgPaint.setColor(0xCC000000);
+        hudBgPaint.setColor(0xD90A0C14);
+        hudBorderPaint.setStyle(Paint.Style.STROKE);
+        hudBorderPaint.setColor(0x55FFFFFF);
+        hudBarTrackPaint.setStyle(Paint.Style.FILL);
+        hudBarTrackPaint.setColor(0xFF260E12);
+        hudBarFillPaint.setStyle(Paint.Style.FILL);
+        hudBarFillPaint.setColor(0xFFD93434);
+        hudBarHighlightPaint.setStyle(Paint.Style.FILL);
+        hudBarHighlightPaint.setColor(0x33FFFFFF);
         logBgPaint.setColor(0xDD000000);
         controlStrokePaint.setStyle(Paint.Style.STROKE);
         addPaint.setXfermode(addMode);
@@ -896,6 +939,7 @@ public final class GameView extends View implements Observer {
         ps.lvl = p.getLvl();
         ps.dmg = p.getDmg();
         ps.defence = p.getDefence();
+        ps.coins = p.getCoins();
         ps.orient = p.getOrientierung();
         synchronized (animLock) {
             if (AnimationMath.hpIncreased(prevPlayerHp, ps.hp)) {
@@ -1042,21 +1086,9 @@ public final class GameView extends View implements Observer {
         if (w == 0 || h == 0) {
             return;
         }
-        canvas.drawColor(0xFF272727);
-
-        float availW = Math.max(1, w - safeLeft - safeRight);
-        float availH = Math.max(1, h - safeTop - safeBottom);
-        float worldW, worldH;
-        if (availW / availH > 1.6f) {
-            worldH = availH;
-            worldW = worldH * 1.6f;
-        } else {
-            worldW = availW;
-            worldH = worldW / 1.6f;
-        }
-        float left = safeLeft + (availW - worldW) / 2f;
-        float top = safeTop + (availH - worldH) / 2f;
-        float scale = worldW / (VIEWPORTWIDTH * FIELDSIZE);
+        canvas.drawColor(VOID_COLOR);
+        ensureViewportMetrics(w, h);
+        long nowMillis = SystemClock.uptimeMillis();
 
         char[][] mapRef;
         boolean[][] fogRef;
@@ -1088,11 +1120,10 @@ public final class GameView extends View implements Observer {
             updateViewport(playerX, playerY, mapRef);
             updateCaches(mapRef, fogRef, dGen, fGen);
             canvas.save();
-            canvas.clipRect(left, top, left + worldW, top + worldH);
-            canvas.translate(left, top);
-            canvas.scale(scale, scale);
+            // Randlos: die Welt füllt den kompletten GameView (keine Letterbox).
+            canvas.clipRect(0f, 0f, w, h);
+            canvas.scale(viewportScale, viewportScale);
 
-            long nowMillis = SystemClock.uptimeMillis();
             List<AnimEvent> anims = collectActiveAnimations(nowMillis);
             if (dungeonBitmap != null) {
                 canvas.drawBitmap(dungeonBitmap, -viewportx, -viewporty, spritePaint);
@@ -1122,36 +1153,33 @@ public final class GameView extends View implements Observer {
             }
         }
 
-        drawHud(canvas, w, h, ps);
-        drawMessageLog(canvas, w);
+        drawHud(canvas, w, h, ps, nowMillis);
+        drawMessageLog(canvas, w, h);
         drawControls(canvas);
     }
 
+    /**
+     * Cache für die dynamische Weltsicht: Höhe zeigt 10 Tiles, Breite folgt
+     * dem tatsächlichen View-Seitenverhältnis (volle Fläche, randlos).
+     */
+    private void ensureViewportMetrics(int w, int h) {
+        if (w == viewportContentW && h == viewportContentH) {
+            return;
+        }
+        viewportContentW = w;
+        viewportContentH = h;
+        viewportScale = ViewportMath.scale(w, h);
+        worldW = ViewportMath.worldWidth(w, h);
+        worldH = ViewportMath.worldHeight(w, h);
+    }
+
     private void updateViewport(int px, int py, char[][] mapRef) {
-        if (px / FIELDSIZE < RADIUS_X) {
-            viewportx = 0;
-        } else {
-            viewportx = px - RADIUS_X * FIELDSIZE;
-        }
-        if (py / FIELDSIZE < RADIUS_Y) {
-            viewporty = 0;
-        } else {
-            viewporty = py - RADIUS_Y * FIELDSIZE;
-        }
-        if (mapRef[0].length * FIELDSIZE - px < RADIUS_X * FIELDSIZE) {
-            viewportx = px - RADIUS_X * FIELDSIZE
-                    - (RADIUS_X * FIELDSIZE - (mapRef[0].length * FIELDSIZE - px));
-        }
-        if (mapRef.length * FIELDSIZE - py < RADIUS_Y * FIELDSIZE) {
-            viewporty = py - RADIUS_Y * FIELDSIZE
-                    - (RADIUS_Y * FIELDSIZE - (mapRef.length * FIELDSIZE - py));
-        }
-        if (viewportx < 0) {
-            viewportx = 0;
-        }
-        if (viewporty < 0) {
-            viewporty = 0;
-        }
+        float centerX = px + FIELDSIZE / 2f;
+        float centerY = py + FIELDSIZE / 2f;
+        float mapW = mapRef[0].length * FIELDSIZE;
+        float mapH = mapRef.length * FIELDSIZE;
+        viewportx = Math.round(ViewportMath.viewportX(centerX, mapW, worldW));
+        viewporty = Math.round(ViewportMath.viewportY(centerY, mapH, worldH));
     }
 
     private void updateCaches(char[][] mapRef, boolean[][] fog, int dGen, int fGen) {
@@ -1228,7 +1256,7 @@ public final class GameView extends View implements Observer {
                     continue;
                 }
                 tileDst.set(x * FIELDSIZE, y * FIELDSIZE, (x + 1) * FIELDSIZE, (y + 1) * FIELDSIZE);
-                c.drawBitmap(tile, null, tileDst, spritePaint);
+                c.drawBitmap(tile, null, tileDst, tileContrastPaint);
             }
         }
 
@@ -1452,8 +1480,6 @@ public final class GameView extends View implements Observer {
         if (flame == null) {
             return;
         }
-        float worldW = VIEWPORTWIDTH * FIELDSIZE;
-        float worldH = VIEWPORTHEIGHT * FIELDSIZE;
         for (int i = 0; i < torchTiles.size(); i++) {
             int[] t = torchTiles.get(i);
             float wx = t[0] * FIELDSIZE - viewportx;
@@ -1471,11 +1497,26 @@ public final class GameView extends View implements Observer {
     }
 
     private void ensureLightBitmaps() {
-        if (lightBitmap != null) {
+        ensureGlowBitmaps();
+        int lmW = ViewportMath.lightmapWidth(worldW, worldH, LIGHTMAP_H);
+        if (lightBitmap == null || lightBitmap.getWidth() != lmW
+                || lightBitmap.getHeight() != LIGHTMAP_H) {
+            if (lightBitmap != null) {
+                lightBitmap.recycle();
+                lightBitmap = null;
+                lightCanvas = null;
+                // Seitenverhältnis geändert: laufende Masken-Epochen verwerfen.
+                clearLightMaskCaches();
+            }
+            lightBitmap = Bitmap.createBitmap(lmW, LIGHTMAP_H, Bitmap.Config.ARGB_8888);
+            lightCanvas = new Canvas(lightBitmap);
+        }
+    }
+
+    private void ensureGlowBitmaps() {
+        if (torchGlowBitmap != null) {
             return;
         }
-        lightBitmap = Bitmap.createBitmap(LIGHTMAP_W, LIGHTMAP_H, Bitmap.Config.ARGB_8888);
-        lightCanvas = new Canvas(lightBitmap);
         torchGlowBitmap = createRadialBitmap(96,
                 new int[]{0xCCFFB347, 0x55FF8A1E, 0x00FF8A1E},
                 new float[]{0f, 0.45f, 1f});
@@ -1787,10 +1828,10 @@ public final class GameView extends View implements Observer {
     private void drawLighting(Canvas canvas, char[][] mapRef, boolean[][] fogRef,
                               int playerX, int playerY, long now) {
         ensureLightBitmaps();
-        float worldW = VIEWPORTWIDTH * FIELDSIZE;
-        float worldH = VIEWPORTHEIGHT * FIELDSIZE;
-        float lx = LIGHTMAP_W / worldW;
-        float ly = LIGHTMAP_H / worldH;
+        // Einheitlicher Pixelmaßstab in X und Y (quadratische Masken, kein Stretch).
+        float lightScale = lightBitmap.getHeight() / worldH;
+        float lx = lightScale;
+        float ly = lightScale;
         lightBitmap.eraseColor(DARK_OVERLAY_COLOR);
 
         float pcx = playerX - viewportx + FIELDSIZE / 2f;
@@ -1896,8 +1937,6 @@ public final class GameView extends View implements Observer {
      * Rein deterministisch, feste Anzahlen, keine Allokationen pro Frame.
      */
     private void drawAtmosphere(Canvas canvas, char[][] mapRef, boolean[][] fogRef, long now) {
-        float worldW = VIEWPORTWIDTH * FIELDSIZE;
-        float worldH = VIEWPORTHEIGHT * FIELDSIZE;
 
         // 1) Bodennebel (sehr weiche, langsam driftende Schleier, SRC_OVER)
         if (mistBitmap != null) {
@@ -2000,6 +2039,27 @@ public final class GameView extends View implements Observer {
     }
 
     // ------------------------------------------------------------- post-FX
+
+    /**
+     * Sättigung + Kontrast (Pivot 127.5) + minimale Aufhellung als 4x5-Matrix.
+     * Wird einmalig auf Basiskacheln und Entity-Sprites angewendet; Overlays
+     * (AO, Kontaktschatten, Effekte, HUD) bleiben unberührt.
+     */
+    private static float[] buildContrastMatrix() {
+        float c = ASSET_CONTRAST;
+        float s = ASSET_SATURATION;
+        float inv = 1f - s;
+        float lr = 0.213f;
+        float lg = 0.715f;
+        float lb = 0.072f;
+        float offset = 127.5f * (1f - c) + ASSET_BRIGHTNESS;
+        return new float[]{
+                (lr * inv + s) * c, lg * inv * c, lb * inv * c, 0f, offset,
+                lr * inv * c, (lg * inv + s) * c, lb * inv * c, 0f, offset,
+                lr * inv * c, lg * inv * c, (lb * inv + s) * c, 0f, offset,
+                0f, 0f, 0f, 1f, 0f
+        };
+    }
 
     private void initGrain() {
         Bitmap noise = Bitmap.createBitmap(GRAIN_SIZE, GRAIN_SIZE, Bitmap.Config.ARGB_8888);
@@ -2145,8 +2205,8 @@ public final class GameView extends View implements Observer {
             if (!"Corpse".equals(e.type)) {
                 continue;
             }
-            if (e.x < viewportx - FIELDSIZE || e.x > viewportx + FIELDSIZE + VIEWPORTWIDTH * FIELDSIZE
-                    || e.y < viewporty - FIELDSIZE || e.y > viewporty + FIELDSIZE + VIEWPORTHEIGHT * FIELDSIZE) {
+            if (e.x < viewportx - FIELDSIZE || e.x > viewportx + FIELDSIZE + worldW
+                    || e.y < viewporty - FIELDSIZE || e.y > viewporty + FIELDSIZE + worldH) {
                 continue;
             }
             Bitmap bmp = corpseBitmaps != null ? frame1D(corpseBitmaps, e.variant) : null;
@@ -2157,8 +2217,8 @@ public final class GameView extends View implements Observer {
             if (!castsContactShadow(e.type)) {
                 continue;
             }
-            if (e.x < viewportx - FIELDSIZE || e.x > viewportx + FIELDSIZE + VIEWPORTWIDTH * FIELDSIZE
-                    || e.y < viewporty - FIELDSIZE || e.y > viewporty + FIELDSIZE + VIEWPORTHEIGHT * FIELDSIZE) {
+            if (e.x < viewportx - FIELDSIZE || e.x > viewportx + FIELDSIZE + worldW
+                    || e.y < viewporty - FIELDSIZE || e.y > viewporty + FIELDSIZE + worldH) {
                 continue;
             }
             drawEntityShadow(canvas, e);
@@ -2167,8 +2227,8 @@ public final class GameView extends View implements Observer {
             if ("Corpse".equals(e.type)) {
                 continue;
             }
-            if (e.x < viewportx - FIELDSIZE || e.x > viewportx + FIELDSIZE + VIEWPORTWIDTH * FIELDSIZE
-                    || e.y < viewporty - FIELDSIZE || e.y > viewporty + FIELDSIZE + VIEWPORTHEIGHT * FIELDSIZE) {
+            if (e.x < viewportx - FIELDSIZE || e.x > viewportx + FIELDSIZE + worldW
+                    || e.y < viewporty - FIELDSIZE || e.y > viewporty + FIELDSIZE + worldH) {
                 continue;
             }
             float x1 = e.x - viewportx;
@@ -2339,7 +2399,7 @@ public final class GameView extends View implements Observer {
         float cy = y + FIELDSIZE / 2f;
         float half = FIELDSIZE / 2f * scale;
         spriteDst.set(cx - half, cy - half, cx + half, cy + half);
-        canvas.drawBitmap(bmp, null, spriteDst, spritePaint);
+        canvas.drawBitmap(bmp, null, spriteDst, spriteContrastPaint);
     }
 
     private void drawAnimations(Canvas canvas, List<AnimEvent> anims, long now) {
@@ -2347,8 +2407,6 @@ public final class GameView extends View implements Observer {
             return;
         }
         ensureLightBitmaps();
-        float worldW = VIEWPORTWIDTH * FIELDSIZE;
-        float worldH = VIEWPORTHEIGHT * FIELDSIZE;
         for (int i = 0; i < anims.size(); i++) {
             AnimEvent ev = anims.get(i);
             long elapsed = now - ev.start;
@@ -2587,7 +2645,7 @@ public final class GameView extends View implements Observer {
             return;
         }
         spriteDst.set(x, y, x + FIELDSIZE, y + FIELDSIZE);
-        canvas.drawBitmap(bmp, null, spriteDst, spritePaint);
+        canvas.drawBitmap(bmp, null, spriteDst, spriteContrastPaint);
     }
 
     private void drawEffects(Canvas canvas) {
@@ -2598,8 +2656,8 @@ public final class GameView extends View implements Observer {
         textPaint.setTextSize(20f);
         textPaint.setTextAlign(Paint.Align.LEFT);
         for (EffectSnap e : snaps) {
-            if (e.x < viewportx - FIELDSIZE || e.x > viewportx + FIELDSIZE + VIEWPORTWIDTH * FIELDSIZE
-                    || e.y < viewporty - FIELDSIZE || e.y > viewporty + FIELDSIZE + VIEWPORTHEIGHT * FIELDSIZE) {
+            if (e.x < viewportx - FIELDSIZE || e.x > viewportx + FIELDSIZE + worldW
+                    || e.y < viewporty - FIELDSIZE || e.y > viewporty + FIELDSIZE + worldH) {
                 continue;
             }
             int x1 = e.x - viewportx;
@@ -2736,113 +2794,245 @@ public final class GameView extends View implements Observer {
                 tailY + uy * 4f - py * 3f, arrowPaint);
     }
 
-    private float hudPadding() {
-        return 4f * density;
+    private HudLayout currentHudLayout(int w, int h) {
+        float topRightLeft = touch.getTopRightLeft();
+        if (hudLayout == null || hudLayoutW != w || hudLayoutH != h
+                || hudLayoutDensity != density || hudLayoutSafeLeft != safeLeft
+                || hudLayoutSafeTop != safeTop || hudLayoutSafeRight != safeRight
+                || hudLayoutTopRightLeft != topRightLeft) {
+            hudLayout = HudLayout.compute(w, h, density, safeLeft, safeTop,
+                    safeRight, topRightLeft);
+            hudLayoutW = w;
+            hudLayoutH = h;
+            hudLayoutDensity = density;
+            hudLayoutSafeLeft = safeLeft;
+            hudLayoutSafeTop = safeTop;
+            hudLayoutSafeRight = safeRight;
+            hudLayoutTopRightLeft = topRightLeft;
+        }
+        return hudLayout;
     }
 
-    private float hudIconSize() {
-        return 16f * density;
-    }
-
-    private float hudRowHeight() {
-        return 16f * density;
-    }
-
-    private float hudRowGap() {
-        return 1f * density;
-    }
-
-    private float hudTotalHeight() {
-        return hudPadding() * 2f + hudRowHeight() * 2f + hudRowGap();
-    }
-
-    private void drawHud(Canvas canvas, int w, int h, PlayerSnap ps) {
+    private void drawHud(Canvas canvas, int w, int h, PlayerSnap ps, long now) {
         if (ps == null) {
             return;
         }
-        String[][] labels = {
-                {"HP: " + ps.hp, "XP: " + ps.xp, ": " + ps.lvl},
-                {"DMG: " + ps.dmg, "DEF: " + ps.defence}
-        };
-        Bitmap[][] icons = {
-                {heartIcon, tomeIcon, lvlIcon},
-                {daggerIcon, shieldIcon}
-        };
-
-        float pad = hudPadding();
-        float iconSize = hudIconSize();
-        float gapIconText = 2f * density;
-        float gapItems = 6f * density;
-        float rowH = hudRowHeight();
-        float rowGap = hudRowGap();
-        float left = safeLeft + 8f * density;
-        float top = safeTop + 8f * density;
-
-        float menuLeft = touch.getTopRightLeft();
-        float maxW = menuLeft - left - 12f * density;
-        if (maxW < 80f * density) {
-            maxW = w - left - 16f * density;
+        HudLayout L = currentHudLayout(w, h);
+        if (L.width <= 0f || L.height <= 0f) {
+            return;
         }
-        float textSize = 10.5f * density;
+        float dp = density;
+        float panelRadius = 10f * dp;
+        tempRect.set(L.left, L.top, L.left + L.width, L.top + L.height);
+        canvas.drawRoundRect(tempRect, panelRadius, panelRadius, hudBgPaint);
+        hudBorderPaint.setStrokeWidth(1.2f * dp);
+        canvas.drawRoundRect(tempRect, panelRadius, panelRadius, hudBorderPaint);
+
+        if (heartIcon != null) {
+            float heartAspect = heartIcon.getWidth() / (float) heartIcon.getHeight();
+            float drawW = L.heartSize;
+            float drawH = L.heartSize;
+            if (heartAspect > 1f) {
+                drawH = L.heartSize / heartAspect;
+            } else {
+                drawW = L.heartSize * heartAspect;
+            }
+            float drawLeft = L.heartLeft + (L.heartSize - drawW) / 2f;
+            float drawTop = L.heartTop + (L.heartSize - drawH) / 2f;
+            spriteDst.set(drawLeft, drawTop, drawLeft + drawW, drawTop + drawH);
+            canvas.drawBitmap(heartIcon, null, spriteDst, hudIconPaint);
+        }
+
+        float frac = ps.maxHp > 0
+                ? Math.max(0f, Math.min(1f, ps.hp / (float) ps.maxHp))
+                : 0f;
+        boolean lowHp = ps.maxHp > 0 && frac <= LOW_HP_THRESHOLD;
+        float pulse = lowHp ? LightingLayout.lowHpPulse(now) : 0f;
+
+        // Große HP-Zeile, bei Bedarf an die Panelbreite angepasst.
+        hudSb.setLength(0);
+        hudSb.append("HP ").append(ps.hp).append(" / ").append(ps.maxHp);
+        float innerRight = L.left + L.width - L.padding;
+        float maxTextW = Math.max(0f, innerRight - L.hpTextLeft);
+        float textSize = L.hpTextSize;
+        float minTextSize = 12f * dp;
         hudTextPaint.setTextSize(textSize);
-        float maxRow = Math.max(
-                measureHudRow(labels[0], icons[0], iconSize, gapIconText, gapItems),
-                measureHudRow(labels[1], icons[1], iconSize, gapIconText, gapItems));
-        for (int attempt = 0; attempt < 3 && maxRow > maxW && maxRow > 0; attempt++) {
-            textSize = Math.max(8f * density, textSize * maxW / maxRow);
+        float tw = hudTextPaint.measureText(hudSb, 0, hudSb.length());
+        for (int attempt = 0; attempt < 4 && tw > maxTextW && maxTextW > 0f; attempt++) {
+            textSize = Math.max(minTextSize, textSize * maxTextW / tw);
             hudTextPaint.setTextSize(textSize);
-            maxRow = Math.max(
-                    measureHudRow(labels[0], icons[0], iconSize, gapIconText, gapItems),
-                    measureHudRow(labels[1], icons[1], iconSize, gapIconText, gapItems));
+            tw = hudTextPaint.measureText(hudSb, 0, hudSb.length());
+            if (textSize <= minTextSize) {
+                break;
+            }
         }
-
-        float boxW = Math.min(maxRow, maxW) + pad * 2f;
-        tempRect.set(left, top, left + boxW, top + hudTotalHeight());
-        canvas.drawRoundRect(tempRect, 6f * density, 6f * density, hudBgPaint);
-
+        if (lowHp) {
+            int tint = Math.round(70f * pulse);
+            hudTextPaint.setColor(Color.rgb(255, 255 - tint, 255 - tint));
+        } else {
+            hudTextPaint.setColor(Color.WHITE);
+        }
         Paint.FontMetrics fm = hudTextPaint.getFontMetrics();
-        for (int row = 0; row < labels.length; row++) {
-            float rowTop = top + pad + row * (rowH + rowGap);
-            float centerY = rowTop + rowH / 2f;
-            float baseline = centerY - (fm.ascent + fm.descent) / 2f;
-            float x = left + pad;
-            String[] rowLabels = labels[row];
-            Bitmap[] rowIcons = icons[row];
-            for (int i = 0; i < rowLabels.length; i++) {
-                if (rowIcons[i] != null) {
-                    spriteDst.set(x, centerY - iconSize / 2f, x + iconSize, centerY + iconSize / 2f);
-                    canvas.drawBitmap(rowIcons[i], null, spriteDst, spritePaint);
-                }
-                x += iconSize + gapIconText;
-                canvas.drawText(rowLabels[i], x, baseline, hudTextPaint);
-                x += hudTextPaint.measureText(rowLabels[i]);
-                if (i < rowLabels.length - 1) {
-                    x += gapItems;
+        float baseline = L.heroCenterY - (fm.ascent + fm.descent) / 2f;
+        canvas.drawText(hudSb, 0, hudSb.length(), L.hpTextLeft, baseline, hudTextPaint);
+
+        drawHealthBar(canvas, L, frac, lowHp, pulse, dp);
+        drawSecondaryStats(canvas, L, ps, dp);
+    }
+
+    private void drawHealthBar(Canvas canvas, HudLayout L, float frac,
+                               boolean lowHp, float pulse, float dp) {
+        float radius = L.barHeight / 2f;
+        tempRect.set(L.barLeft, L.barTop, L.barRight(), L.barBottom());
+        canvas.drawRoundRect(tempRect, radius, radius, hudBarTrackPaint);
+
+        float fillW = L.barWidth * frac;
+        if (fillW > 0.5f) {
+            if (lowHp) {
+                int r = 190 + Math.round(65f * pulse);
+                int g = 22 + Math.round(72f * pulse);
+                int b = 22 + Math.round(48f * pulse);
+                hudBarFillPaint.setColor(Color.rgb(r, g, b));
+            } else {
+                hudBarFillPaint.setColor(0xFFD93434);
+            }
+            float fr = Math.min(radius, fillW / 2f);
+            tempRect.set(L.barLeft, L.barTop, L.barLeft + fillW, L.barBottom());
+            canvas.drawRoundRect(tempRect, fr, fr, hudBarFillPaint);
+
+            float inset = Math.min(fillW * 0.25f, 2f * dp);
+            float hlLeft = L.barLeft + inset;
+            float hlRight = L.barLeft + fillW - inset;
+            if (hlRight > hlLeft + 1f) {
+                float hlTop = L.barTop + 1.5f * dp;
+                float hlBottom = Math.min(L.barBottom() - 1.5f * dp,
+                        hlTop + Math.max(1f * dp, L.barHeight * 0.34f));
+                if (hlBottom > hlTop) {
+                    float hlRadius = Math.min((hlBottom - hlTop) / 2f,
+                            (hlRight - hlLeft) / 2f);
+                    tempRect.set(hlLeft, hlTop, hlRight, hlBottom);
+                    canvas.drawRoundRect(tempRect, hlRadius, hlRadius, hudBarHighlightPaint);
                 }
             }
         }
+        if (lowHp) {
+            // Dezenter roter Pulsrand um den Balken bei niedriger HP.
+            hudBarHighlightPaint.setStyle(Paint.Style.STROKE);
+            hudBarHighlightPaint.setStrokeWidth((1.5f + 1.5f * pulse) * dp);
+            hudBarHighlightPaint.setColor(Color.argb(Math.round(70f + 150f * pulse), 255, 60, 44));
+            float grow = 1.5f * dp;
+            tempRect.set(L.barLeft - grow, L.barTop - grow,
+                    L.barRight() + grow, L.barBottom() + grow);
+            canvas.drawRoundRect(tempRect, radius + grow, radius + grow, hudBarHighlightPaint);
+            hudBarHighlightPaint.setStyle(Paint.Style.FILL);
+            hudBarHighlightPaint.setColor(0x33FFFFFF);
+        }
     }
 
-    private float measureHudRow(String[] labels, Bitmap[] icons, float iconSize,
-                                float gapIconText, float gapItems) {
-        float total = 0;
-        for (int i = 0; i < labels.length; i++) {
-            total += iconSize + gapIconText + hudTextPaint.measureText(labels[i]);
-            if (i < labels.length - 1) {
-                total += gapItems;
+    private static final String[] HUD_STAT_LABELS = {"XP ", "LVL ", "DMG ", "DEF ", ""};
+
+    private void appendSecondaryStat(int index, PlayerSnap ps) {
+        hudSb.setLength(0);
+        hudSb.append(HUD_STAT_LABELS[index]);
+        switch (index) {
+            case 0:
+                hudSb.append(ps.xp);
+                break;
+            case 1:
+                hudSb.append(ps.lvl);
+                break;
+            case 2:
+                hudSb.append(ps.dmg);
+                break;
+            case 3:
+                hudSb.append(ps.defence);
+                break;
+            default:
+                hudSb.append(ps.coins);
+                break;
+        }
+    }
+
+    private Bitmap secondaryStatIcon(int index) {
+        switch (index) {
+            case 0:
+                return tomeIcon;
+            case 1:
+                return lvlIcon;
+            case 2:
+                return daggerIcon;
+            case 3:
+                return shieldIcon;
+            default:
+                return coinimage;
+        }
+    }
+
+    private void drawSecondaryStats(Canvas canvas, HudLayout L, PlayerSnap ps, float dp) {
+        float icon = L.secondaryIconSize;
+        float iconTextGap = 2.5f * dp;
+        float gap = L.secondaryGap;
+        float avail = Math.max(0f, L.width - 2f * L.padding);
+        float textSize = L.secondaryTextSize;
+        float minText = 8f * dp;
+        float total = 0f;
+        for (int attempt = 0; attempt < 4; attempt++) {
+            hudTextPaint.setTextSize(textSize);
+            total = 0f;
+            for (int i = 0; i < 5; i++) {
+                appendSecondaryStat(i, ps);
+                total += icon + iconTextGap
+                        + hudTextPaint.measureText(hudSb, 0, hudSb.length());
+                if (i < 4) {
+                    total += gap;
+                }
+            }
+            if (total <= avail || textSize <= minText || total <= 0f) {
+                break;
+            }
+            textSize = Math.max(minText, textSize * avail / total * 0.99f);
+        }
+
+        hudTextPaint.setColor(0xFFD6DAE6);
+        Paint.FontMetrics fm = hudTextPaint.getFontMetrics();
+        float baseline = L.secondaryCenterY - (fm.ascent + fm.descent) / 2f;
+        float x = L.left + L.padding;
+        for (int i = 0; i < 5; i++) {
+            Bitmap iconBmp = secondaryStatIcon(i);
+            if (iconBmp != null) {
+                float aspect = iconBmp.getWidth() / (float) iconBmp.getHeight();
+                float drawW = icon;
+                float drawH = icon;
+                if (aspect > 1f) {
+                    drawH = icon / aspect;
+                } else {
+                    drawW = icon * aspect;
+                }
+                float left = x + (icon - drawW) / 2f;
+                float top = L.secondaryCenterY - drawH / 2f;
+                spriteDst.set(left, top, left + drawW, top + drawH);
+                canvas.drawBitmap(iconBmp, null, spriteDst, hudIconPaint);
+            }
+            x += icon + iconTextGap;
+            appendSecondaryStat(i, ps);
+            canvas.drawText(hudSb, 0, hudSb.length(), x, baseline, hudTextPaint);
+            x += hudTextPaint.measureText(hudSb, 0, hudSb.length());
+            if (i < 4) {
+                x += gap;
             }
         }
-        return total;
+        hudTextPaint.setColor(Color.WHITE);
     }
 
-    private void drawMessageLog(Canvas canvas, int w) {
+    private void drawMessageLog(Canvas canvas, int w, int h) {
         List<MessageLog.VisibleLine> lines = MessageLog.shared()
                 .getRecentVisibleLines(3, System.currentTimeMillis(), MESSAGE_TTL_MS);
         if (lines.isEmpty()) {
             return;
         }
-        float left = safeLeft + 8f * density;
-        float top = safeTop + 8f * density + hudTotalHeight() + 4f * density;
+        HudLayout L = currentHudLayout(w, h);
+        float left = L.left;
+        float top = L.bottom() + 4f * density;
         float menuLeft = touch.getTopRightLeft();
         float maxW = menuLeft - left - 12f * density;
         if (maxW < 120f * density) {
@@ -3058,6 +3248,7 @@ public final class GameView extends View implements Observer {
         int lvl;
         int dmg;
         int defence;
+        int coins;
         MainModel.Richtung orient;
     }
 

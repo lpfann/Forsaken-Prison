@@ -137,31 +137,44 @@ Gegenstände herum.
 - `ModelLifecycle`: reiner Java-Helfer, der ausstehende Fog-of-War-Berechnung
   und Repaint-Markierungen vor dem Benachrichtigen der Observer abarbeitet.
 - `GameView`: Custom-View, Port von `Fieldpainter` + `Statspanel` (Sprites,
-  Viewport, Fog-of-War-Cache, Entities, Effekte, kompaktes zweizeiliges HUD,
-  Nachrichtenlog, Touch-Steuerung inkl. Licht-/Inventar-/Menü-Buttons oben
-  rechts). Der Dungeon wird beim Generieren einmal in `dungeonBitmap`
-  gecacht (keine Allokationen pro Frame): 2.5D-Wände mit heller Oberkante,
-  dunkler 12-px-Front, Varianten und Rissen/Moos, Boden mit dezenter
-  Tönung, Haarrisse, Pfützen, Moos und Geröll an Wänden, weicher
-  Wurfschatten/Kontakt-AO an Wandkanten. Zeichnet optional die dynamische
-  Beleuchtung: Low-Res-Lightmap (320x200, skaliert) mit tiefem blauschwarzem
-  Schleier (Alpha ~81 %), per `DST_OUT` ausgestanzten, schattenwerfenden
-  Lichtmasken (Spieler ~5,1 Tiles kühl mit Occlusion 0,91,
-  Fackeln ~3,9 Tiles warm mit 0,95 und deterministischem Flackern; glatte
-  192er-Masken mit weicher Penumbra, pro Tile gecacht: Torch- und
-  Player-LRU-Cache je ≤ 32 Einträge), additiver farbiger Lichtschicht
-  + Kern-Bloom, 4-Frame-Fackel-Sprites (`src/resources/torch.png`, 8 fps),
-  weichem Fog-of-War (1 Pixel/Tile, bilinear auf Map-Größe skaliert) danach
-  sowie Screen-Post-FX (Vignette, subtiles Filmkorn, roter Niedrig-HP-Puls)
-  vor dem HUD. Dazwischen liegt die gecachte Atmosphäre (26 Staubmotten,
-  3 Glutfunken + Rauchfahne pro sichtbarer Fackel, 4 Bodennebel-Schleier,
-  Ringpuffer für 6 Laufstaub-Wolken, Loot-Glanz, Trefferfunken und
-  Pfeilschweif; feste Anzahlen, keine Allokationen pro Frame). Einheiten
-  werfen weiche Kontaktschatten (vorgefertigte 64x32-Ellipse, unter allen
-  Sprites) und stehen mit leichtem, deterministischem Atem-Bob. Deaktiviert
-  wird Beleuchtung inkl. Fackel-Sprites, Schleier, Masken, Glow, Atmosphäre,
-  Partikel-Effekten und Post-FX komplett übersprungen; Kontaktschatten/
-  Bodendeko bleiben.
+  randloser dynamischer Viewport, Fog-of-War-Cache, Entities, Effekte,
+  großes HP-HUD mit Sekundärzeile, Nachrichtenlog, Touch-Steuerung inkl.
+  Licht-/Inventar-/Menü-Buttons oben rechts). Der Viewport zeigt immer 10
+  vertikale Tiles (quadratische Pixel, `ViewportMath`), die sichtbare Breite
+  folgt aus dem echten View-Seitenverhältnis (z. B. 20:9 → ~22,2 Tiles,
+  16:10 → 16 Tiles); die Kamera zentriert den Spieler und klemmt an die
+  Kartengrenzen (kleinere Karten werden zentriert), außerhalb der Karte
+  erscheint dunkler Dungeon-Void statt UI-Grau. Das HUD (`HudLayout`) zeigt
+  links oben ein großes Herz (~28–32 dp), große HP-Zeile (~20–23 sp), einen
+  runden roten Gesundheitsbalken (12–13 dp hoch, ~228–240 dp breit, mit
+  Niedrig-HP-Puls unter 35 %) und darunter kompakt XP/LVL/DMG/DEF/Münzen;
+  es bleibt innerhalb der Safe-Insets und kollidiert nicht mit den
+  Top-Right-Buttons. Der Dungeon wird beim Generieren einmal in
+  `dungeonBitmap` gecacht (keine Allokationen pro Frame): 2.5D-Wände mit
+  heller Oberkante, dunkler 12-px-Front, Varianten und Rissen/Moos, Boden
+  mit dezenter Tönung, Haarrisse, Pfützen, Moos und Geröll an Wänden,
+  weicher Wurfschatten/Kontakt-AO an Wandkanten. Basiskacheln und
+  Entity-Sprites laufen durch eine einmalige Kontrast-/Sättigungs-ColorMatrix
+  (Kontrast 1,14, Sättigung 1,08, +4 Helligkeit); Overlays (AO, Schatten,
+  Effekte, HUD) bleiben ungefiltert. Zeichnet optional die dynamische
+  Beleuchtung: Low-Res-Lightmap (Höhe 200, Breite passend zum dynamischen
+  Weltspektrum, z. B. 445 px bei 20:9) mit tiefem blauschwarzem Schleier
+  (Alpha ~65 %), per `DST_OUT` ausgestanzten, schattenwerfenden Lichtmasken
+  (Spieler ~5,5 Tiles kühl mit Occlusion 0,91, Fackeln ~4,2 Tiles warm mit
+  0,95 und deterministischem Flackern; glatte 192er-Masken mit weicher
+  Penumbra, pro Tile gecacht: Torch- und Player-LRU-Cache je ≤ 32 Einträge),
+  additiver farbiger Lichtschicht + Kern-Bloom, 4-Frame-Fackel-Sprites
+  (`src/resources/torch.png`, 8 fps), weichem Fog-of-War (1 Pixel/Tile,
+  bilinear auf Map-Größe skaliert) danach sowie Screen-Post-FX (Vignette,
+  subtiles Filmkorn, roter Niedrig-HP-Puls) vor dem HUD. Dazwischen liegt
+  die gecachte Atmosphäre (26 Staubmotten, 3 Glutfunken + Rauchfahne pro
+  sichtbarer Fackel, 4 Bodennebel-Schleier, Ringpuffer für 6 Laufstaub-Wolken,
+  Loot-Glanz, Trefferfunken und Pfeilschweif; feste Anzahlen, keine
+  Allokationen pro Frame). Einheiten werfen weiche Kontaktschatten
+  (vorgefertigte 64x32-Ellipse, unter allen Sprites) und stehen mit leichtem,
+  deterministischem Atem-Bob. Deaktiviert wird Beleuchtung inkl.
+  Fackel-Sprites, Schleier, Masken, Glow, Atmosphäre, Partikel-Effekten und
+  Post-FX komplett übersprungen; Kontaktschatten/Bodendeko bleiben.
 - `LightOcclusion`: reine Java-Helfer für schattenwerfende Lichtmasken
   (radialer Falloff `(1-(d/r)^2)^1.5` × weicher Sichtbarkeit
   `1 - strength + strength * visibility` mit DDA-Line-of-Sight, zweifach
@@ -201,6 +214,13 @@ Gegenstände herum.
   (unit-testbar); Icons werden gecacht aus `items1.png` und `items/<Typ> (<n>).png`.
 - `InventoryLayout`: reine dp-Metriken für das Inventar (Standard vs. kompakt,
   Split-/Spaltenbreiten- und Höhenbudget, unit-testbar).
+- `ViewportMath`: reine Java-Helfer für den randlosen Viewport (10 feste
+  Zeilen, breitenabhängige Spaltenzahl, quadratischer Tile-Maßstab,
+  Kamera-Zentrierung/Klemmen an Kartengrenzen, Zentrierung kleiner Karten,
+  dynamische Lightmap-Breite mit einheitlichem Pixelmaßstab; unit-testbar).
+- `HudLayout`: reine dp-Metriken für das HP-HUD (Standard vs. kompakt unter
+  700 dp Breite, Herz-/HP-Schrift-/Balkenmaße, Abstand zu den
+  Top-Right-Buttons und Safe-Insets, unit-testbar).
 - `MessageLog`: thread-sicherer Ringpuffer für `System.out` (unit-testbar),
   leitet Zeilen zusätzlich an `android.util.Log`.
 - `StoryLayout`: reine dp-Metriken für den Story-Bildschirm (Zweispalten-Layout
@@ -228,6 +248,12 @@ Gegenstände herum.
 - `LightingLayoutTest`: deterministische Fackelplatzierung/Abstände,
   Wand-/Tür-Regeln, Fog-Sichtbarkeit, Flacker-/Puls-Grenzen, Niedrig-HP-Puls,
   Flammen-Frames.
+- `ViewportMathTest`: 2400x1080/1280x720/1920x1080/1280x800,
+  Tile-Maßstab, alle vier Kameraränder, mittiger Spieler, kleine Karten,
+  winzige/schiefe Größen, Lightmap-Seitenverhältnis.
+- `HudLayoutTest`: HUD-Geometrie für 2400x1080@420, 1280x720@320 (kompakt),
+  1920x1080@420, Safe-Insets, Balken-/Icon-Grenzen und Nicht-Überlappung mit
+  den Top-Right-Buttons.
 - `LightOcclusionTest`: offene Korridore, nahezu blockierende Restlicht-Werte
   hinter Wänden (deutlich unter offenem Licht), Diagonal-Leaks, wandmontierte
   Fackel-Ursprünge, Radius-/Falloff-Monotonie, Penumbra-Zwischenwerte,
