@@ -75,17 +75,28 @@ Touch (Landscape):
   Münze/Herz), radiale Trefferfunken, additiver Pfeilschweif samt
   Spitzenglühen sowie weichere Treffer-Flashs.
 - **Inventar** (oben rechts, links neben Menü): öffnet den Inventar-Bildschirm
-  als zentriertes, deckendes Panel (dunkler Scrim dahinter) und pausiert das Spiel. Links stehen
-  Waffen (Waffe und Bogen mit Schaden/Reichweite), Rüstungsslots, Werte und Trankvorräte fest sichtbar, rechts die
-  scrollbare Item-Liste (Benutzen/Verkaufen pro Zeile); Schließen sitzt im
-  Header. Schließen setzt das Spiel fort; das Spiel bleibt pausiert, solange
-  das Inventar offen ist. Pausenmenü und Inventar stapeln sich nicht.
-  `InventoryLayout` wählt anhand der tatsächlichen Inhaltsgröße in dp das
-  Standard-Layout (breite Screens, z. B. 2400x1080) oder ein kompaktes Layout
-  mit kleineren Schriften/Icons, schmalerer Label-Spalte, 48/52-Split,
-  einzeiligen (bei sehr langen Namen automatisch verkleinerten) Ausrüstungswerten
-  und umbrechenden Itemnamen (z. B. 1920x1080@420 und 1280x720@320); links
-  und rechts scrollen bei Bedarf unabhängig mit sichtbarer Scrollleiste.
+  als zentriertes, deckendes Panel (0.96 der Inhaltsfläche, dunkler Scrim
+  dahinter) im dunklen Leder-/Bronze-Look und pausiert das Spiel. Links zeigt
+  ein Paper-Doll (Spieler-Frame 0 aus `new-player.png`, nearest-neighbour,
+  Rüstungs-Tönung über `ArmorVisual`) auf einem Podest sieben Diablo-artige
+  Ausrüstungs-Sockets: Helm oben, Waffe links, Bogen rechts, Rüstung mittig
+  unter dem Helden, Handschuhe unten links, Schild unten rechts, Stiefel
+  unten mittig. Jeder Socket zeigt Icon bzw. leeren Rahmen, Slot-Label sowie
+  Itemname und Stat/Def (leer z. B. „Kein Helm“); darunter liegt eine
+  Werte-Leiste mit Verteidigung/Schaden/Münzen und den Trankvorräten
+  (Klein/Mittel/Groß mit Icons). Rechts befindet sich der scrollbare
+  Rucksack mit Item-Anzahl im Kopf, Item-Karten (Icon, Name +Stat,
+  Benutzen/Verkaufen) und zentriertem Leerzustand „Inventar ist leer“;
+  Schließen sitzt im Header. Schließen setzt das Spiel fort; das Spiel bleibt
+  pausiert, solange das Inventar offen ist. Pausenmenü und Inventar stapeln
+  sich nicht. `InventoryLayout` wählt anhand der tatsächlichen Inhaltsgröße
+  in dp das Standard-Layout (breite Screens, z. B. 2400x1080, 16sp Itemnamen,
+  15sp Buttons) oder ein kompaktes Layout (z. B. 1920x1080@420 und
+  1280x720@320, kleinere Schriften/Icons, 54dp-Zeilen) mit automatisch
+  verkleinerten langen Namen statt Ellipsen; `InventoryDollLayout` liefert
+  die reine Socket-/Doll-Geometrie, links und rechts scrollen bei Bedarf
+  unabhängig mit sichtbarer Scrollleiste. Der Paper-Doll samt Sockets trägt
+  eine Accessibility-Zusammenfassung der Ausrüstung.
 - **Menü** (oben rechts): Pausenmenü (Weiterspielen, Speichern, Laden, Hilfe,
   Credits, Zum Hauptmenü, Licht: An/Aus, Beenden).
 
@@ -239,9 +250,18 @@ Gegenstände herum.
 - `SoundPlayer`/`SoundRule`: Android-SoundPool-Observer bzw. reine
   Nachbildung der Desktop-Soundlogik (Schrittschritt-Kadenz, unit-testbar).
 - `InventoryText`: reine Textformatierung für den Inventar-Bildschirm
-  (unit-testbar); Icons werden gecacht aus `items1.png` und `items/<Typ> (<n>).png`.
+  (Socket-Namen/-Stats, Zeilenlabels, Werte-Zusammenfassung,
+  Accessibility-Ausrüstungsübersicht; unit-testbar); Icons werden gecacht
+  aus `items1.png` und `items/<Typ> (<n>).png`, der Doll-Sprite aus Frame 0
+  von `new-player.png`.
 - `InventoryLayout`: reine dp-Metriken für das Inventar (Standard vs. kompakt,
-  Split-/Spaltenbreiten- und Höhenbudget, unit-testbar).
+  Panel/Header, Doll-/Socket-Maße, Werte-Leiste, Rucksack-Zeilen und
+  -Buttons, Höhenbudget, unit-testbar).
+- `InventoryDollLayout`: reine Socket-Rechtecke des Paper-Dolls (Helm,
+  Waffe, Bogen, Rüstung, Handschuhe, Schild, Stiefel), Doll- und
+  Werte-Leisten-Fläche, Überlappungs-/Grenzen-Geometrie (unit-testbar).
+- `InventoryDollView`: Canvas-View für den Helden-Sprite mit Podest,
+  Vignette und Rüstungs-Tönung nach `ArmorVisual`-Tier.
 - `ViewportMath`: reine Java-Helfer für den randlosen Viewport (10 feste
   Zeilen, breitenabhängige Spaltenzahl, quadratischer Tile-Maßstab,
   Kamera-Zentrierung/Klemmen an Kartengrenzen, Zentrierung kleiner Karten,
@@ -307,8 +327,15 @@ Gegenstände herum.
   Idle-Bob.
 - `StoryLayoutTest`: Zweispalten-/Scroll-Umschaltung, Höhenbudget für
   2400x1080 und 1920x1080@420, Panelbreite innerhalb des Screens.
-- `InventoryTextTest`: Item-/Waffen-/Rüstungstexte des Inventars.
-- `InventoryLayoutTest`: Standard-/Kompaktwahl und Spalten-/Höhenbudget für
-  2400x1080, 1920x1080@420 und 1280x720@320.
+- `InventoryTextTest`: Item-/Waffen-/Bogen-/Rüstungstexte, Socket-Name/Stat-
+  Trennung und Accessibility-Ausrüstungsübersicht des Inventars.
+- `InventoryLayoutTest`: Standard-/Kompaktwahl, Panel-/Spaltenbreiten,
+  Zeilen-/Button-/Schriftmaße und Höhenbudget für 2400x1080, 1920x1080@420,
+  1280x720@320, 600x340 und winzige Flächen.
+- `InventoryDollLayoutTest`: sieben Socket-Rechtecke plus Doll/Werte-Leiste
+  innerhalb der linken Spalte, keine Überlappungen, Diablo-Anordnung
+  (Helm oben, Waffe links, Bogen rechts, Rüstung mittig, Handschuhe/Schild
+  unten, Stiefel unten mittig), Textbreiten, Doll-Höhe und Scroll-Fallback
+  für 2400x1080, 1920x1080@420, 1280x720@320 und 600x340.
 - `SoundRuleTest`: Event-Zuordnung und Schrittschritt-Kadenz.
 - `MessageLogTest`: Ringpuffer und PrintStream-Zeilenaufteilung.

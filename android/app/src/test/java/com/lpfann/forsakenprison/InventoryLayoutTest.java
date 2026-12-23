@@ -18,94 +18,156 @@ public class InventoryLayoutTest {
 
     @Test
     public void wide2400x1080KeepsStandardLayout() {
-        InventoryLayout layout = InventoryLayout.forContent(914f, 355f);
+        InventoryLayout layout = InventoryLayout.forContent(914f, 411f);
         assertFalse(layout.compact);
-        assertEquals(0.42f, layout.leftWeight, 0.0001f);
-        assertEquals(114, layout.armorLabelWidth);
-        assertEquals(100, layout.itemButtonWidth);
-        int panelH = panelHeight(355f);
+        assertEquals(0.48f, layout.leftWeight, 0.0001f);
+        assertEquals(16f, layout.itemTextSp, 0.0001f);
+        assertEquals(15f, layout.itemButtonTextSp, 0.0001f);
+        assertEquals(14.5f, layout.statsTextSp, 0.0001f);
+        assertEquals(26f, layout.headerTitleSp, 0.0001f);
+        assertEquals(94, layout.itemButtonWidth);
+        assertEquals(50, layout.itemButtonHeight);
+        assertEquals(62, layout.itemRowHeight);
+        assertTrue(layout.closeHeight >= 40);
+        int panelH = panelHeight(411f);
+        // Full 2400x1080 content height: doll + sockets + stats fit without scroll.
+        assertEquals(337, layout.leftContentHeightDp(1));
         assertTrue(layout.leftContentHeightDp(1) <= layout.bodyHeightDp(panelH));
+        assertTrue(layout.rightListHeightDp(panelH) > 0);
     }
 
     @Test
     public void smallerViewportsSelectCompactLayout() {
+        assertFalse(InventoryLayout.forContent(850f, 380f).compact);
         assertTrue(InventoryLayout.forContent(731f, 411f).compact);
         assertTrue(InventoryLayout.forContent(640f, 360f).compact);
         assertTrue(InventoryLayout.forContent(600f, 340f).compact);
+        assertTrue(InventoryLayout.forContent(400f, 300f).compact);
     }
 
     @Test
     public void compactBudgetFits1920x1080AtDensity420() {
         InventoryLayout m = InventoryLayout.forContent(731f, 411f);
+        assertTrue(m.compact);
+        assertEquals(14f, m.itemTextSp, 0.0001f);
+        assertEquals(14f, m.itemButtonTextSp, 0.0001f);
+        assertEquals(13f, m.statsTextSp, 0.0001f);
+        assertEquals(54, m.itemRowHeight);
+        assertEquals(44, m.itemButtonHeight);
+        assertTrue(m.closeHeight >= 40);
         int panelW = panelWidth(731f);
         int left = m.leftPaneWidthDp(panelW);
         int right = m.rightPaneWidthDp(panelW);
         assertEquals(314, left);
-        assertEquals(340, right);
-        // "Lederrüstung 4 Def" (19 chars, 12sp bold serif) needs ~120-132dp.
-        assertTrue(m.armorValueWidthDp(left) >= 180);
-        assertEquals(189, m.armorValueWidthDp(left));
-        // "Flammenschwert +3" (17 chars) needs ~105-120dp; wraps if needed.
-        assertTrue(m.itemLabelWidthDp(right) >= 160);
+        assertEquals(355, right);
+        // "Magisches Schwert +7" (20 chars, 14sp) gets ~149dp; wraps at most 2 lines.
+        assertEquals(149, m.itemLabelWidthDp(right));
+        assertTrue(m.itemLabelWidthDp(right) >= 140);
         int bodyH = m.bodyHeightDp(panelHeight(411f));
-        assertEquals(341, bodyH);
-        assertTrue(m.leftContentHeightDp(2) <= bodyH);
+        assertEquals(348, bodyH);
+        assertEquals(291, m.leftContentHeightDp(1));
+        assertTrue(m.leftContentHeightDp(1) <= bodyH);
+        assertEquals(319, m.rightListHeightDp(panelHeight(411f)));
+        assertTrue(m.rightListHeightDp(panelHeight(411f)) > m.itemRowHeight * 4);
     }
 
     @Test
     public void compactBudgetFits1280x720AtDensity320() {
         InventoryLayout m = InventoryLayout.forContent(640f, 360f);
+        assertTrue(m.compact);
         int panelW = panelWidth(640f);
         int left = m.leftPaneWidthDp(panelW);
         int right = m.rightPaneWidthDp(panelW);
         assertEquals(273, left);
-        assertEquals(296, right);
-        // "Körperrüstung:" 14 chars at 12sp fits the verified 104dp label column;
-        // "Lederrüstung 4 Def" gets 148dp (>= the 144dp verified single-line in Round 5).
-        assertEquals(104, m.armorLabelWidth);
-        assertEquals(148, m.armorValueWidthDp(left));
-        assertTrue(m.armorValueWidthDp(left) >= 144);
-        // "Flammenschwert +3" gets 120dp; 2-line wrap allowed in 44dp row.
-        assertEquals(120, m.itemLabelWidthDp(right));
-        assertTrue(m.itemLabelWidthDp(right) >= 115);
-        // Single-line buttons: "Verkaufen" 9 chars at 12sp + 4dp padding < 68dp.
-        assertTrue(m.itemButtonWidth >= 68);
+        assertEquals(308, right);
+        assertEquals(102, m.itemLabelWidthDp(right));
+        assertTrue(m.itemLabelWidthDp(right) >= 95);
+        assertEquals(76, m.itemButtonWidth);
+        assertEquals(44, m.itemButtonHeight);
+        assertEquals(54, m.itemRowHeight);
+        assertEquals(32, m.itemIconDp);
         int bodyH = m.bodyHeightDp(panelHeight(360f));
-        assertEquals(293, bodyH);
-        // Left stack with wrapped 2-line Werte text stays within the real
-        // ~238dp body height measured on the 640x360dp device viewport.
-        // Compact weapon/bow armor values are single-line (autosized for long
-        // names), so only Werte can take two lines; stack height is 232dp
-        // including the additional Bogen row under the shared "Waffen" header.
-        assertEquals(232, m.leftContentHeightDp(2));
-        assertTrue(m.leftContentHeightDp(2) <= 238);
-        assertTrue(m.leftContentHeightDp(2) <= bodyH);
-        // "Meisterbogen 8 Schaden, Rw 8" passt (kompakt ggf. autosized).
-        int bowTextWidth = left - m.weaponIconDp - m.weaponTextGap;
-        assertTrue(bowTextWidth >= 200);
+        assertEquals(299, bodyH);
+        assertEquals(291, m.leftContentHeightDp(1));
+        assertTrue(m.leftContentHeightDp(1) <= bodyH);
+        assertEquals(270, m.rightListHeightDp(panelHeight(360f)));
+        // Row: padding + icon + gaps + buttons + label fits the right pane exactly.
+        int fixed = 2 * m.itemRowPadH + m.itemIconDp + m.itemLabelGapLeft
+                + m.itemLabelGapRight + 2 * m.itemButtonWidth + m.itemButtonGap;
+        assertEquals(right, fixed + m.itemLabelWidthDp(right));
     }
 
     @Test
-    public void wideLayoutFitsBowRowWithinBody() {
-        InventoryLayout m = InventoryLayout.forContent(914f, 355f);
-        int panelH = panelHeight(355f);
-        assertEquals(272, m.leftContentHeightDp(1));
-        assertTrue(m.leftContentHeightDp(1) <= m.bodyHeightDp(panelH));
-        int bowTextWidth = m.leftPaneWidthDp(panelWidth(914f)) - m.weaponIconDp - m.weaponTextGap;
-        assertTrue(bowTextWidth >= 240);
+    public void wideInsetBudgetStillFitsSocketsWithScrollFallback() {
+        InventoryLayout m = InventoryLayout.forContent(850f, 380f);
+        assertFalse(m.compact);
+        int panelW = panelWidth(850f);
+        int left = m.leftPaneWidthDp(panelW);
+        int right = m.rightPaneWidthDp(panelW);
+        assertEquals(371, left);
+        assertEquals(402, right);
+        assertEquals(142, m.itemLabelWidthDp(right));
+        assertTrue(m.itemLabelWidthDp(right) >= 130);
+        int bodyH = m.bodyHeightDp(panelHeight(380f));
+        assertEquals(308, bodyH);
+        assertTrue(m.rightListHeightDp(panelHeight(380f)) > 0);
+        // Short height: left column scrolls above its content budget.
+        assertEquals(337, m.leftContentHeightDp(1));
+        assertTrue(m.leftContentHeightDp(1) > bodyH);
+        int fixed = 2 * m.itemRowPadH + m.itemIconDp + m.itemLabelGapLeft
+                + m.itemLabelGapRight + 2 * m.itemButtonWidth + m.itemButtonGap;
+        assertTrue(fixed + m.itemLabelWidthDp(right) <= right);
     }
 
     @Test
     public void compactBudgetHasMarginDownTo600x340() {
         InventoryLayout m = InventoryLayout.forContent(600f, 340f);
+        assertTrue(m.compact);
         int panelW = panelWidth(600f);
         int left = m.leftPaneWidthDp(panelW);
         int right = m.rightPaneWidthDp(panelW);
         assertEquals(255, left);
-        assertEquals(276, right);
-        assertEquals(130, m.armorValueWidthDp(left));
-        assertEquals(100, m.itemLabelWidthDp(right));
+        assertEquals(288, right);
+        assertEquals(82, m.itemLabelWidthDp(right));
+        assertTrue(m.itemLabelWidthDp(right) >= 80);
         int bodyH = m.bodyHeightDp(panelHeight(340f));
-        assertTrue(m.leftContentHeightDp(2) <= bodyH);
+        assertEquals(279, bodyH);
+        assertEquals(250, m.rightListHeightDp(panelHeight(340f)));
+        assertTrue(m.rightListHeightDp(panelHeight(340f)) > m.itemRowHeight * 4);
+        // Only 12dp scroll needed on the very short 600x340dp surface.
+        assertTrue(m.leftContentHeightDp(1) <= bodyH + 14);
+    }
+
+    @Test
+    public void tinyViewportStillHasPositiveAreas() {
+        InventoryLayout m = InventoryLayout.forContent(400f, 300f);
+        assertTrue(m.compact);
+        int panelW = panelWidth(400f);
+        int left = m.leftPaneWidthDp(panelW);
+        int right = m.rightPaneWidthDp(panelW);
+        assertTrue(left > 0);
+        assertTrue(right > 0);
+        assertEquals(0, m.itemLabelWidthDp(right));
+        assertTrue(m.bodyHeightDp(panelHeight(300f)) > 0);
+        assertTrue(m.rightListHeightDp(panelHeight(300f)) > 0);
+    }
+
+    @Test
+    public void typographyAndTouchTargetsAreLarger() {
+        InventoryLayout wide = InventoryLayout.forContent(914f, 411f);
+        InventoryLayout compact = InventoryLayout.forContent(640f, 360f);
+        assertTrue(wide.itemTextSp >= 16f);
+        assertTrue(wide.itemButtonTextSp >= 15f);
+        assertTrue(wide.statsTextSp >= 14f);
+        assertTrue(wide.emptyTextSp >= 16f);
+        assertTrue(wide.itemIconDp >= 36);
+        assertTrue(wide.itemButtonHeight >= 48);
+        assertTrue(compact.itemTextSp >= 14f);
+        assertTrue(compact.itemButtonTextSp >= 14f);
+        assertTrue(compact.statsTextSp >= 13f);
+        assertTrue(compact.itemIconDp >= 30);
+        assertTrue(compact.itemButtonHeight >= 40);
+        assertTrue(compact.closeHeight >= 40);
+        assertTrue(compact.closeWidth >= 90);
     }
 }

@@ -7,7 +7,7 @@ package com.lpfann.forsakenprison;
  */
 final class InventoryLayout {
 
-    static final float PANEL_SIZE_FRACTION = 0.94f;
+    static final float PANEL_SIZE_FRACTION = 0.96f;
     private static final float COMPACT_WIDTH_DP = 840f;
     private static final float COMPACT_HEIGHT_DP = 330f;
 
@@ -15,6 +15,9 @@ final class InventoryLayout {
 
     final int panelPaddingH;
     final int panelPaddingV;
+    final int panelCornerDp;
+    final int panelStrokeDp;
+
     final int headerHeight;
     final int headerIconDp;
     final float headerTitleSp;
@@ -29,31 +32,42 @@ final class InventoryLayout {
     final int dividerWidth;
     final int dividerMargin;
 
-    final int sectionHeight;
-    final float sectionTextSp;
-    final float bodyTextSp;
-    final float emptyTextSp;
+    // Linke Spalte: Paper-Doll + Ausrüstungs-Sockets + Werte-Leiste.
+    final int leftPanePaddingH;
+    final int leftPanePaddingV;
+    final int dollColumnGap;
+    final int dollRowGap;
+    final int dollStatsGap;
+    final int dollSocketHeight;
+    final int dollCharacterHeight;
+    final int dollIconDp;
+    final float dollSlotLabelSp;
+    final float dollNameSp;
+    final float dollStatSp;
+    final float dollMinTextSp;
+    final int socketCornerDp;
+    final int socketPaddingH;
+    final int socketPaddingV;
 
-    final int weaponIconDp;
-    final int weaponRowMinHeight;
-    final int weaponTextGap;
-
-    final int armorLabelWidth;
-    final int armorIconDp;
-    final int armorRowMinHeight;
-    final int armorGap;
-
-    final float statsTextSp;
-    final int statsRowMinHeight;
-    final boolean statsSingleLine;
-
-    final int potionIconDp;
+    final int statsStripHeight;
+    final int statsStripPaddingH;
+    final int statsStripPaddingV;
+    final int statsRowHeight;
+    final int statsRowGap;
     final int potionRowHeight;
-    final int potionTextLeftMargin;
-    final int potionTextRightMargin;
+    final int potionIconDp;
+    final float statsTextSp;
+    final float potionTextSp;
 
+    // Rechte Spalte: Rucksack-Liste.
+    final int listHeaderHeight;
+    final int listHeaderIconDp;
+    final int listHeaderDividerHeight;
+    final float listTitleSp;
     final int itemRowHeight;
+    final int itemRowGap;
     final int itemRowPadH;
+    final int itemCornerDp;
     final int itemIconDp;
     final int itemLabelGapLeft;
     final int itemLabelGapRight;
@@ -63,111 +77,142 @@ final class InventoryLayout {
     final int itemButtonPadH;
     final int itemButtonGap;
     final float itemTextSp;
+    final float emptyTextSp;
 
     private InventoryLayout(boolean compact) {
         this.compact = compact;
         if (compact) {
             panelPaddingH = 12;
-            panelPaddingV = 3;
-            headerHeight = 34;
+            panelPaddingV = 2;
+            panelCornerDp = 14;
+            panelStrokeDp = 2;
+
+            headerHeight = 38;
             headerIconDp = 24;
-            headerTitleSp = 17f;
+            headerTitleSp = 20f;
             headerTitleMarginLeft = 8;
-            closeTextSp = 12f;
-            closeWidth = 88;
-            closeHeight = 30;
+            closeTextSp = 13.5f;
+            closeWidth = 96;
+            closeHeight = 40;
+            headerDividerMargin = 2;
+
+            leftWeight = 0.47f;
+            rightWeight = 0.53f;
+            dividerWidth = 1;
+            dividerMargin = 4;
+
+            leftPanePaddingH = 4;
+            leftPanePaddingV = 2;
+            dollColumnGap = 4;
+            dollRowGap = 3;
+            dollStatsGap = 4;
+            dollSocketHeight = 50;
+            dollCharacterHeight = 82;
+            dollIconDp = 16;
+            dollSlotLabelSp = 9.5f;
+            dollNameSp = 12f;
+            dollStatSp = 11f;
+            dollMinTextSp = 9f;
+            socketCornerDp = 7;
+            socketPaddingH = 4;
+            socketPaddingV = 3;
+
+            statsStripPaddingH = 5;
+            statsStripPaddingV = 2;
+            statsRowHeight = 18;
+            statsRowGap = 2;
+            potionRowHeight = 18;
+            potionIconDp = 16;
+            statsTextSp = 13f;
+            potionTextSp = 12f;
+            statsStripHeight = 2 * statsStripPaddingV + statsRowHeight
+                    + statsRowGap + potionRowHeight;
+
+            listHeaderHeight = 28;
+            listHeaderIconDp = 20;
+            listHeaderDividerHeight = 1;
+            listTitleSp = 17f;
+
+            itemRowHeight = 54;
+            itemRowGap = 2;
+            itemRowPadH = 4;
+            itemCornerDp = 7;
+            itemIconDp = 32;
+            itemLabelGapLeft = 6;
+            itemLabelGapRight = 4;
+            itemButtonWidth = 76;
+            itemButtonHeight = 44;
+            itemButtonTextSp = 14f;
+            itemButtonPadH = 2;
+            itemButtonGap = 4;
+            itemTextSp = 14f;
+            emptyTextSp = 14.5f;
+        } else {
+            panelPaddingH = 16;
+            panelPaddingV = 4;
+            panelCornerDp = 18;
+            panelStrokeDp = 2;
+
+            headerHeight = 44;
+            headerIconDp = 28;
+            headerTitleSp = 26f;
+            headerTitleMarginLeft = 10;
+            closeTextSp = 15f;
+            closeWidth = 116;
+            closeHeight = 44;
             headerDividerMargin = 2;
 
             leftWeight = 0.48f;
             rightWeight = 0.52f;
             dividerWidth = 1;
-            dividerMargin = 4;
+            dividerMargin = 5;
 
-            sectionHeight = 14;
-            sectionTextSp = 12f;
-            bodyTextSp = 12f;
-            emptyTextSp = 12f;
+            leftPanePaddingH = 6;
+            leftPanePaddingV = 2;
+            dollColumnGap = 6;
+            dollRowGap = 3;
+            dollStatsGap = 4;
+            dollSocketHeight = 56;
+            dollCharacterHeight = 104;
+            dollIconDp = 18;
+            dollSlotLabelSp = 10.5f;
+            dollNameSp = 13f;
+            dollStatSp = 12f;
+            dollMinTextSp = 9.5f;
+            socketCornerDp = 8;
+            socketPaddingH = 5;
+            socketPaddingV = 3;
 
-            weaponIconDp = 18;
-            weaponRowMinHeight = 18;
-            weaponTextGap = 4;
-
-            armorLabelWidth = 104;
-            armorIconDp = 18;
-            armorRowMinHeight = 18;
-            armorGap = 3;
-
-            statsTextSp = 12f;
-            statsRowMinHeight = 19;
-            statsSingleLine = false;
-
+            statsStripPaddingH = 8;
+            statsStripPaddingV = 3;
+            statsRowHeight = 20;
+            statsRowGap = 2;
+            potionRowHeight = 20;
             potionIconDp = 18;
-            potionRowHeight = 18;
-            potionTextLeftMargin = 1;
-            potionTextRightMargin = 6;
+            statsTextSp = 14.5f;
+            potionTextSp = 13.5f;
+            statsStripHeight = 2 * statsStripPaddingV + statsRowHeight
+                    + statsRowGap + potionRowHeight;
 
-            itemRowHeight = 44;
-            itemRowPadH = 3;
-            itemIconDp = 24;
-            itemLabelGapLeft = 4;
-            itemLabelGapRight = 3;
-            itemButtonWidth = 68;
-            itemButtonHeight = 40;
-            itemButtonTextSp = 12f;
-            itemButtonPadH = 2;
-            itemButtonGap = 3;
-            itemTextSp = 12f;
-        } else {
-            panelPaddingH = 16;
-            panelPaddingV = 6;
-            headerHeight = 40;
-            headerIconDp = 28;
-            headerTitleSp = 22f;
-            headerTitleMarginLeft = 10;
-            closeTextSp = 14f;
-            closeWidth = 120;
-            closeHeight = 40;
-            headerDividerMargin = 2;
+            listHeaderHeight = 32;
+            listHeaderIconDp = 24;
+            listHeaderDividerHeight = 1;
+            listTitleSp = 21f;
 
-            leftWeight = 0.42f;
-            rightWeight = 0.58f;
-            dividerWidth = 1;
-            dividerMargin = 6;
-
-            sectionHeight = 19;
-            sectionTextSp = 15f;
-            bodyTextSp = 14f;
-            emptyTextSp = 14f;
-
-            weaponIconDp = 22;
-            weaponRowMinHeight = 22;
-            weaponTextGap = 6;
-
-            armorLabelWidth = 114;
-            armorIconDp = 20;
-            armorRowMinHeight = 22;
-            armorGap = 6;
-
-            statsTextSp = 14f;
-            statsRowMinHeight = 20;
-            statsSingleLine = true;
-
-            potionIconDp = 20;
-            potionRowHeight = 22;
-            potionTextLeftMargin = 2;
-            potionTextRightMargin = 10;
-
-            itemRowHeight = 46;
-            itemRowPadH = 4;
-            itemIconDp = 32;
-            itemLabelGapLeft = 8;
-            itemLabelGapRight = 4;
-            itemButtonWidth = 100;
-            itemButtonHeight = 44;
-            itemButtonTextSp = 13f;
+            itemRowHeight = 62;
+            itemRowGap = 3;
+            itemRowPadH = 6;
+            itemCornerDp = 9;
+            itemIconDp = 38;
+            itemLabelGapLeft = 10;
+            itemLabelGapRight = 6;
+            itemButtonWidth = 94;
+            itemButtonHeight = 50;
+            itemButtonTextSp = 15f;
             itemButtonPadH = 4;
-            itemButtonGap = 4;
-            itemTextSp = 14f;
+            itemButtonGap = 6;
+            itemTextSp = 16f;
+            emptyTextSp = 17f;
         }
     }
 
@@ -187,10 +232,7 @@ final class InventoryLayout {
         return availableBodyWidthDp(panelWidthDp) - leftPaneWidthDp(panelWidthDp);
     }
 
-    int armorValueWidthDp(int leftPaneWidthDp) {
-        return Math.max(0, leftPaneWidthDp - armorLabelWidth - armorIconDp - armorGap);
-    }
-
+    /** Breite der Item-Beschriftung (Name + Stat) in einer Rucksack-Zeile. */
     int itemLabelWidthDp(int rightPaneWidthDp) {
         return Math.max(0, rightPaneWidthDp - 2 * itemRowPadH - itemIconDp
                 - itemLabelGapLeft - itemLabelGapRight
@@ -203,19 +245,21 @@ final class InventoryLayout {
                 - (1 + 2 * headerDividerMargin));
     }
 
-    /** Mindesthöhe des linken Inhalts bei gegebener Zeilenzahl der Werte. */
+    /** Höhe des scrollbaren Rucksack-Bereichs (ohne Listenkopf) dp. */
+    int rightListHeightDp(int panelHeightDp) {
+        return Math.max(0, bodyHeightDp(panelHeightDp) - listHeaderHeight
+                - listHeaderDividerHeight);
+    }
+
+    /** Höhe des Doll-Rasters (4 Reihen: Helm, Doll/Waffe/Bogen, Handschuhe/Rüstung/Schild, Stiefel). */
+    int dollGridHeightDp() {
+        return 3 * dollSocketHeight + dollCharacterHeight + 3 * dollRowGap;
+    }
+
+    /** Gesamthöhe des linken Spalteninhalts inklusive Werte-Leiste. */
     int leftContentHeightDp(int statsLines) {
-        int lines = Math.max(1, statsLines);
-        int statsHeight = statsSingleLine
-                ? statsRowMinHeight
-                : Math.max(statsRowMinHeight,
-                        (int) Math.ceil(statsTextSp * 1.3f * lines));
-        // "Waffen"-Sektion: Waffe + Bogen; "Rüstung": 5 Slots; "Werte"; "Tränke".
-        return 4 * sectionHeight
-                + 2 * Math.max(weaponRowMinHeight, weaponIconDp)
-                + 5 * Math.max(armorRowMinHeight, armorIconDp)
-                + statsHeight
-                + potionRowHeight;
+        return 2 * leftPanePaddingV + dollGridHeightDp() + dollStatsGap
+                + statsStripHeight;
     }
 
     private int availableBodyWidthDp(int panelWidthDp) {

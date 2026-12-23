@@ -53,4 +53,36 @@ public class InventoryTextTest {
         assertEquals("Verteidigung: 0   Schaden: 0   Münzen: 0",
                 InventoryText.statsSummary(0, null, 0));
     }
+
+    @Test
+    public void socketPartsSeparateNameAndStat() {
+        assertEquals("Keine Waffe", InventoryText.weaponName(null));
+        assertEquals("", InventoryText.weaponStat(null));
+        assertEquals("Schaden: 1", InventoryText.weaponStat(new Schwert.Dolch()));
+
+        assertEquals("Kein Bogen", InventoryText.bowName(null, "Kein Bogen"));
+        assertEquals("", InventoryText.bowStat(null));
+        assertEquals("Meisterbogen", InventoryText.bowName(new Meisterbogen(), "Kein Bogen"));
+        assertEquals("8 Schaden, Rw 8", InventoryText.bowStat(new Meisterbogen()));
+
+        assertEquals("Kein Helm", InventoryText.armorName(null, "Kein Helm"));
+        assertEquals("", InventoryText.armorStat(null));
+        assertEquals("Lederrüstung", InventoryText.armorName(
+                new BodyArmor.Lederruestung(), "Keine Rüstung"));
+        assertEquals("4 Def", InventoryText.armorStat(new BodyArmor.Lederruestung()));
+    }
+
+    @Test
+    public void equipmentSummaryMentionsEverySlot() {
+        String summary = InventoryText.equipmentSummary(new Schwert.Dolch(),
+                new Kurzbogen(), new BodyArmor.Lederruestung(), null, null, null, null);
+        assertEquals("Ausrüstung: Waffe Dolch (Schaden: 1), Bogen Kurzbogen 2 Schaden, Rw 5, "
+                + "Helm Kein Helm, Rüstung Lederrüstung 4 Def, "
+                + "Handschuhe Keine Handschuhe, Schild Kein Schild, "
+                + "Stiefel Keine Schuhe", summary);
+        String empty = InventoryText.equipmentSummary(null, null, null, null, null, null, null);
+        assertEquals("Ausrüstung: Waffe Keine Waffe, Bogen Kein Bogen, Helm Kein Helm, "
+                + "Rüstung Keine Rüstung, Handschuhe Keine Handschuhe, Schild Kein Schild, "
+                + "Stiefel Keine Schuhe", empty);
+    }
 }
