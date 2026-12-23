@@ -32,6 +32,21 @@ public class ModelLifecycleTest {
     }
 
     @Test
+    public void prepareForDisplayResetsStaleSavedClock() {
+        MainModel model = new MainModel();
+        long future = System.nanoTime() + 5L * 24 * 3600 * 1_000_000_000L;
+        model.setLast(future);
+
+        ModelLifecycle.prepareForDisplay(model);
+
+        long now = System.nanoTime();
+        assertTrue(Math.abs(model.getLast() - now) < 1_000_000_000L);
+        model.computeDelta();
+        assertTrue(model.getDelta() >= 0);
+        assertTrue(model.getDelta() < 1_000_000_000L);
+    }
+
+    @Test
     public void prepareForDisplayPreservesAlreadyRevealedFogOnLoadedModel() {
         MainModel model = new MainModel();
         Player player = model.getPlayer();

@@ -99,9 +99,10 @@ public final class GameController {
                 deltaNs = m.getDelta();
                 gameTick = m.GAME_TICK;
             }
-            if (deltaNs / 1e6 < gameTick) {
+            long sleepMs = LoopTiming.sleepMillis(deltaNs, gameTick);
+            if (sleepMs > 0) {
                 try {
-                    Thread.sleep((long) (gameTick - (deltaNs / 1e6)));
+                    Thread.sleep(sleepMs);
                 } catch (InterruptedException e) {
                     if (!running) {
                         return;
