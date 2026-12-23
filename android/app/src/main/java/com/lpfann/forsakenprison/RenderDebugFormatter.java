@@ -39,7 +39,8 @@ public final class RenderDebugFormatter {
         String render = "Render: Shader " + (d.shaderStatus.isEmpty() ? "?" : d.shaderStatus)
                 + " | GLES " + d.glesVersion
                 + " | Pixelgrid " + onOff(d.pixelGrid)
-                + " | Licht " + onOff(d.lighting);
+                + " | Licht " + onOff(d.lighting)
+                + (d.glActive && d.lighting ? " (GPU-Beleuchtung)" : "");
         out.add(clamp(render, limit));
 
         if (!d.shaderFailReason.isEmpty()) {

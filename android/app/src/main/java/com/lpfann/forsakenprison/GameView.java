@@ -206,6 +206,7 @@ public final class GameView extends View implements Observer {
     private List<int[]> torchTiles = Collections.emptyList();
     private Bitmap lightBitmap;
     private Canvas lightCanvas;
+    private final WorldLightingState.Buffer lightingBuffer = new WorldLightingState.Buffer();
     private Bitmap torchGlowBitmap;
     private Bitmap goldGlowBitmap;
     private Bitmap heartGlowBitmap;
@@ -1499,18 +1500,46 @@ public final class GameView extends View implements Observer {
     private void drawWorldLayers(Canvas canvas, char[][] mapRef, boolean[][] fogRef,
                                  int playerX, int playerY, MainModel.Richtung playerOrient,
                                  long nowMillis) {
+        drawWorldBase(canvas, mapRef, fogRef, playerX, playerY, nowMillis, false);
+        if (lightingEnabled) {
+            drawLighting(canvas, mapRef, fogRef, playerX, playerY, playerOrient);
+        }
+        drawWorldOverlay(canvas, mapRef, fogRef, nowMillis);
+    }
+
+    /**
+     * Opake Weltschicht: Dungeon, Fackeln (sofern Beleuchtung aktiv) und
+     * Entities. {@code gpuLighting=true} bereitet nur die GPU-Masken vor,
+     * erzeugt aber kein Software-{@code lightBitmap} und ruft nicht
+     * {@link #drawLighting} auf.
+     */
+    private void drawWorldBase(Canvas canvas, char[][] mapRef, boolean[][] fogRef,
+                               int playerX, int playerY, long nowMillis,
+                               boolean gpuLighting) {
         List<AnimEvent> anims = collectActiveAnimations(nowMillis);
         if (dungeonBitmap != null) {
             canvas.drawBitmap(dungeonBitmap, -viewportx, -viewporty, spritePaint);
         }
         if (lightingEnabled) {
-            ensureLightBitmaps();
+            if (gpuLighting) {
+                ensureGlowBitmaps();
+            } else {
+                ensureLightBitmaps();
+            }
             updateFootstepDust(playerX, playerY, nowMillis);
             drawTorches(canvas, mapRef, fogRef, nowMillis);
         }
         drawEntities(canvas, anims, nowMillis);
+    }
+
+    /**
+     * Transparente Overlayschicht: Atmosphäre (nur bei aktiver Beleuchtung),
+     * Fog-of-War, Effekte, Animationen und Projektil. Im GPU-Pfad wird sie
+     * nach der GL-Beleuchtung premultipliziert über die Szene geblendet.
+     */
+    private void drawWorldOverlay(Canvas canvas, char[][] mapRef, boolean[][] fogRef,
+                                  long nowMillis) {
         if (lightingEnabled) {
-            drawLighting(canvas, mapRef, fogRef, playerX, playerY, playerOrient);
             drawAtmosphere(canvas, mapRef, fogRef, nowMillis);
         }
         if (fogBitmap != null) {
@@ -1520,14 +1549,16 @@ public final class GameView extends View implements Observer {
             canvas.drawBitmap(fogBitmap, null, fogDstRect, fogPaint);
         }
         drawEffects(canvas);
-        drawAnimations(canvas, anims, nowMillis);
+        drawAnimations(canvas, collectActiveAnimations(nowMillis), nowMillis);
         drawProjectile(canvas, System.nanoTime());
     }
 
     /**
-     * Zeichnet die Welt direkt in den HWUI-RenderNode (1 Texel = 1
-     * Weltpixel). HWUI rastersiert die DisplayList auf der GPU in die
-     * external OES SurfaceTexture; der GL-Renderer blendet sie in die Szene
+     * Zeichnet die Welt direkt in die beiden HWUI-RenderNodes (1 Texel = 1
+     * Weltpixel): Basis opak in den Base-Kanal, Overlay transparent in den
+     * Overlay-Kanal. HWUI rastersiert beide DisplayLists auf der GPU in
+     * external-OES-SurfaceTextures; der GL-Renderer blendet die Basis in die
+     * Szene, führt die GPU-Beleuchtung aus, komponiert das Overlay darüber
      * und übernimmt Bloom/Vignette/Korn/Niedrig-HP. Kein Software-Bitmap.
      */
     private void renderLowResWorld(char[][] mapRef, boolean[][] fogRef,
@@ -1539,6 +1570,16 @@ public final class GameView extends View implements Observer {
         float lowHp = ps != null
                 ? ShaderPipelineMath.lowHpAmount(ps.hp, ps.maxHp, nowMillis)
                 : 0f;
+        lightingBuffer.clear();
+        if (lightingEnabled) {
+            ensureGlowBitmaps();
+            buildLightingBuffer(mapRef, fogRef, playerX, playerY, playerOrient);
+        }
+        int lmW = ViewportMath.lightmapWidth(worldW, worldH, LIGHTMAP_H);
+        if (!shaderFrame.getLightingState().publish(lightingEnabled,
+                DARK_OVERLAY_COLOR, lmW, LIGHTMAP_H, lowW, lowH, lightingBuffer)) {
+            return;
+        }
         Canvas frameCanvas = shaderFrame.beginFrame(lowW, lowH, lowHp,
                 lightingEnabled, pixelGridEnabled, nowMillis);
         if (frameCanvas == null) {
@@ -1548,14 +1589,30 @@ public final class GameView extends View implements Observer {
             frameCanvas.drawColor(VOID_COLOR);
             frameCanvas.save();
             frameCanvas.clipRect(0f, 0f, worldW, worldH);
-            drawWorldLayers(frameCanvas, mapRef, fogRef, playerX, playerY,
-                    playerOrient, nowMillis);
+            drawWorldBase(frameCanvas, mapRef, fogRef, playerX, playerY,
+                    nowMillis, true);
             frameCanvas.restore();
         } catch (RuntimeException e) {
             shaderFrame.cancelFrame();
             throw e;
         }
         shaderFrame.endFrame();
+
+        Canvas overlayCanvas = shaderFrame.beginOverlayFrame(lowW, lowH);
+        if (overlayCanvas == null) {
+            return;
+        }
+        try {
+            overlayCanvas.drawColor(0, PorterDuff.Mode.CLEAR);
+            overlayCanvas.save();
+            overlayCanvas.clipRect(0f, 0f, worldW, worldH);
+            drawWorldOverlay(overlayCanvas, mapRef, fogRef, nowMillis);
+            overlayCanvas.restore();
+        } catch (RuntimeException e) {
+            shaderFrame.cancelFrame();
+            throw e;
+        }
+        shaderFrame.endOverlayFrame();
     }
 
     /**
@@ -2215,18 +2272,14 @@ public final class GameView extends View implements Observer {
         if (bmp == null) {
             return;
         }
-        Bitmap old = torchMaskCache.put(key, bmp);
-        if (old != null && old != bmp && !old.isRecycled()) {
-            old.recycle();
-        }
+        torchMaskCache.put(key, bmp);
+        // Alte Masken nicht recyclen: der GL-Thread kann noch einen
+        // veröffentlichten Snapshot mit dieser Bitmap hochladen; GC sammelt
+        // sie ein, sobald weder Cache noch Snapshot sie referenzieren.
         while (torchMaskCache.size() > MAX_TORCH_MASKS) {
             Iterator<Map.Entry<Long, Bitmap>> it = torchMaskCache.entrySet().iterator();
-            Map.Entry<Long, Bitmap> eldest = it.next();
+            it.next();
             it.remove();
-            Bitmap b = eldest.getValue();
-            if (b != null && b != bmp && !b.isRecycled()) {
-                b.recycle();
-            }
         }
     }
 
@@ -2240,9 +2293,6 @@ public final class GameView extends View implements Observer {
                 playerMaskBitmap = null;
                 playerMaskKey = Long.MIN_VALUE;
             }
-            if (!old.isRecycled()) {
-                old.recycle();
-            }
         }
         while (playerMaskCache.size() > MAX_PLAYER_MASKS) {
             Iterator<Map.Entry<Long, Bitmap>> it = playerMaskCache.entrySet().iterator();
@@ -2253,9 +2303,6 @@ public final class GameView extends View implements Observer {
                 playerMaskBitmap = null;
                 playerMaskKey = Long.MIN_VALUE;
             }
-            if (b != null && b != bmp && !b.isRecycled()) {
-                b.recycle();
-            }
         }
     }
 
@@ -2264,22 +2311,10 @@ public final class GameView extends View implements Observer {
         torchMaskPending.clear();
         playerMaskPending.clear();
         maskMapSnapshot = null;
-        // Fallback-Masken sind kartenunabhaengig und bleiben erhalten.
-        for (Bitmap b : torchMaskCache.values()) {
-            if (b != null && !b.isRecycled()) {
-                b.recycle();
-            }
-        }
+        // Masken nicht recyclen (GL-Snapshot/Texture-Upload kann noch
+        // referenzieren); GC uebernimmt. Fallback-Masken bleiben erhalten.
         torchMaskCache.clear();
-        for (Bitmap b : playerMaskCache.values()) {
-            if (b != null && !b.isRecycled()) {
-                b.recycle();
-            }
-        }
         playerMaskCache.clear();
-        if (playerMaskBitmap != null && !playerMaskBitmap.isRecycled()) {
-            playerMaskBitmap.recycle();
-        }
         playerMaskBitmap = null;
         playerMaskKey = Long.MIN_VALUE;
     }
@@ -2308,6 +2343,82 @@ public final class GameView extends View implements Observer {
         lightDstRect.set(rx - rrX, ry - rrY, rx + rrX, ry + rrY);
         maskPaint.setAlpha(clampAlpha(255f * intensity));
         lightCanvas.drawBitmap(mask, null, lightDstRect, maskPaint);
+    }
+
+    /**
+     * Baut die GPU-Beleuchtungsquellen für den aktuellen Frame in den
+     * wiederverwendeten {@link #lightingBuffer}: Cutouts (Spielermaske +
+     * sichtbare, beleuchtete Fackeln) in Lightmap-Koordinaten sowie additive
+     * Quellen (Fackelmasken, Kern-Glows, Spielermaske) in Welt-Low-Res-
+     * Koordinaten. Spiegelt die Reihenfolge/Culling-Regeln von
+     * {@link #drawLighting}, ohne ein Software-{@code lightBitmap} anzulegen.
+     */
+    private void buildLightingBuffer(char[][] mapRef, boolean[][] fogRef,
+                                     int playerX, int playerY,
+                                     MainModel.Richtung playerOrient) {
+        float lightScale = WorldLightingState.lightmapScale(LIGHTMAP_H, worldH);
+        if (!(lightScale > 0f)) {
+            return;
+        }
+        float pcx = playerX - viewportx + FIELDSIZE / 2f;
+        float pcy = playerY - viewporty + FIELDSIZE / 2f;
+        Bitmap pMask = getPlayerMask(mapRef, playerX, playerY, playerOrient);
+        boolean fallbackMask = isPlayerFallbackMask(pMask);
+        float playerR = (fallbackMask ? PLAYER_FALLBACK_RADIUS_TILES
+                : PLAYER_CONE_RADIUS_TILES) * FIELDSIZE;
+        boolean playerUsable = pMask != null && !pMask.isRecycled();
+        if (playerUsable) {
+            lightingBuffer.addScaledCutout(pMask, pcx, pcy, playerR,
+                    255f, lightScale);
+        }
+
+        boolean torchesVisible = fogRef != null && !torchTiles.isEmpty();
+        float maxTorchR = TORCH_LIGHT_RADIUS_TILES * FIELDSIZE;
+        if (torchesVisible) {
+            for (int i = 0; i < torchTiles.size(); i++) {
+                int[] t = torchTiles.get(i);
+                float tcx = t[0] * FIELDSIZE - viewportx + FIELDSIZE / 2f;
+                float tcy = t[1] * FIELDSIZE - viewporty + 12f;
+                if (tcx < -maxTorchR || tcx > worldW + maxTorchR
+                        || tcy < -maxTorchR || tcy > worldH + maxTorchR) {
+                    continue;
+                }
+                if (!LightingLayout.isTorchLit(t[0], t[1], mapRef, fogRef)) {
+                    continue;
+                }
+                Bitmap tm = getTorchMask(mapRef, t[0], t[1]);
+                if (tm != null && !tm.isRecycled()) {
+                    lightingBuffer.addScaledCutout(tm, tcx, tcy, maxTorchR,
+                            TORCH_OVERLAY_INTENSITY * 255f, lightScale);
+                }
+            }
+
+            for (int i = 0; i < torchTiles.size(); i++) {
+                int[] t = torchTiles.get(i);
+                float tcx = t[0] * FIELDSIZE - viewportx + FIELDSIZE / 2f;
+                float tcy = t[1] * FIELDSIZE - viewporty + 12f;
+                if (tcx < -maxTorchR || tcx > worldW + maxTorchR
+                        || tcy < -maxTorchR || tcy > worldH + maxTorchR) {
+                    continue;
+                }
+                if (!LightingLayout.isTorchLit(t[0], t[1], mapRef, fogRef)) {
+                    continue;
+                }
+                Bitmap tm = getTorchMask(mapRef, t[0], t[1]);
+                if (tm != null && !tm.isRecycled()) {
+                    lightingBuffer.addAdditive(tm, tcx, tcy, maxTorchR,
+                            TORCH_ADD_ALPHA);
+                }
+                if (torchGlowBitmap != null && !torchGlowBitmap.isRecycled()) {
+                    float coreR = TORCH_CORE_GLOW_RADIUS_TILES * FIELDSIZE;
+                    lightingBuffer.addAdditive(torchGlowBitmap, tcx, tcy, coreR,
+                            TORCH_CORE_GLOW_ALPHA);
+                }
+            }
+        }
+        if (playerUsable) {
+            lightingBuffer.addAdditive(pMask, pcx, pcy, playerR, PLAYER_ADD_ALPHA);
+        }
     }
 
     private void drawLighting(Canvas canvas, char[][] mapRef, boolean[][] fogRef,
@@ -2905,7 +3016,7 @@ public final class GameView extends View implements Observer {
         if (anims.isEmpty()) {
             return;
         }
-        ensureLightBitmaps();
+        ensureGlowBitmaps();
         for (int i = 0; i < anims.size(); i++) {
             AnimEvent ev = anims.get(i);
             long elapsed = now - ev.start;

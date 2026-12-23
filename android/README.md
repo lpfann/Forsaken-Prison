@@ -7,14 +7,15 @@ die Ressourcen unter `../src/resources` werden als Assets unter
 `resources/...` verpackt. Es gibt keine AndroidX- oder Drittanbieter-Abhängigkeiten
 (nur JUnit für Unit-Tests).
 
-## Version 1.7.0 – Funktionen im Überblick
+## Version 1.8.0 – Funktionen im Überblick
 
 - **Render-Debug-Overlay**: im Pausenmenü per `Render-Debug: An/Aus`
   (`render_debug_enabled`, Standard aus, persistiert) zuschaltbar. Zeigt als
   halbtransparentes Monospace-Panel über dem Spiel (alle ~4 Hz aktualisiert,
   Touch bleibt unberührt, Größe/Schrift an kleine Screens angepasst):
   Gerät/Android/ABIs, Display-Auflösung/Refresh/dpi, Renderpfad (Shader-Status
-  inkl. Fehlergrund, GLES-Anforderung, Pixelgrid, Licht), interne Weltgröße →
+  inkl. Fehlergrund, GLES-Anforderung, Pixelgrid, Licht, im GPU-Pfad
+  `GPU-Beleuchtung` / `HWUI RenderNode + GLES3 lighting`), interne Weltgröße →
   Viewgröße samt Nearest-Faktor, GPU/GL-Strings (Vendor, Renderer, Version,
   GLSL, MaxTex, Kontextversion), UI-/GL-FPS sowie rollierende CPU-Timings
   (UI, Welt, HUD, GL-CPU, Upload, Post, Upscale; 60-Frame-Fenster). GPU-Daten
@@ -24,9 +25,10 @@ die Ressourcen unter `../src/resources` werden als Assets unter
   `RenderDebug:`-Zeile im Logcat (`ForsakenPrison`). Bei ausgeschaltetem
   Debug-Overlay entsteht kein Zeichenaufwand und nur ein trivialer
   `if`-Check pro Frame. Im GPU-Weltpfad misst `Welt` den kombinierten
-  HWUI-Record+Submit auf dem UI-Thread und `Upload` den external-OES-
-  `updateTexImage`+Blit auf dem GL-Thread (`lastSubmitMs()` an der Bridge
-  verfügbar).
+  HWUI-Record+Submit beider Kanäle auf dem UI-Thread und `Upload` das
+  `updateTexImage` beider external-OES-Texturen samt GPU-Beleuchtung
+  (Lightmap/Cutouts/Additiv) und Overlay-Blitt auf dem GL-Thread
+  (`lastSubmitMs()` an der Bridge verfügbar).
 
 - **GPU-Welt-Pixel-Pipeline (API 29+, OpenGL ES 3.0)**: standardmäßig aktiv,
   wo `Build.VERSION.SDK_INT >= 29` und `reqGlEsVersion >= 0x30000` gemeldet
@@ -34,43 +36,61 @@ die Ressourcen unter `../src/resources` werden als Assets unter
   An/Aus`, persistiert). Auf API < 29 oder ohne ES 3 bleibt der klassische
   Canvas-Pfad aktiv (`Shader: Nicht unterstützt`). Die Low-Res-Welt (1 Texel =
   1 logischer Weltpixel, z. B. 964×400 bei 2400×996 bzw. 712×400 bei 1280×720)
-  wird **nicht mehr in ein Software-Bitmap gerastert**, sondern GameView
-  zeichnet die bestehenden `drawWorldLayers(...)` direkt per Canvas in einen
-  HWUI-`RenderNode`; `HardwareRenderer` (RenderThread/GPU, `setWaitForPresent
-  (false)`, `syncAndDraw()`) rastersiert ihn in eine `SurfaceTexture`
+  wird **nicht mehr in Software-Bitmaps gerastert**: GameView zeichnet die
+  aufgeteilten Weltschichten (`drawWorldBase` / `drawWorldOverlay`) direkt per
+  Canvas in zwei HWUI-`RenderNode`-Kanäle — **Basis opak** (Void, Dungeon,
+  Fackeln, Entities) und **Overlay transparent** (Atmosphäre, Fog, Effekte,
+  Animationen, Projektil). Je Kanal rastersiert ein eigener
+  `HardwareRenderer` (RenderThread/GPU, `setOpaque(true/false)`,
+  `setWaitForPresent(false)`, `syncAndDraw()`) in eine eigene `SurfaceTexture`
   (external OES, detached-Subklasse als GC-Workaround). Der GL-Thread bindet
-  die Texture per `attachToGLContext` ein, liest `updateTexImage()` samt
-  Transformationsmatrix und blittet sie in die Low-Res-Szenentextur. GL
-  rendert dann Bright-Pass (halbe Auflösung), separablen 5-Tap-Gauß-Blur
-  (2 Iterationen), Composite in **Szenen-/Low-Res-Auflösung** (Farb-Grade:
-  Kontrast 1,04, Sättigung 1,06, additiver Bloom mit Stärke 0,40 und
-  Schwellen 0,55–0,90, Vignette ~28 %, roter Niedrig-HP-Rand ≤ 35 % HP mit
-  klassischem Puls) und einen finalen Vollbild-Upscale-Pass (Nearest-Sampling,
-  optionales Pixelgrid ~10 % Kantenabdunklung, bei aktiver Beleuchtung
-  günstiges Filmkorn ~0,04 ohne `sin()` pro Pixel). Bei ausgeschalteter
-  Beleuchtung wird der Composite-Pass komplett übersprungen und die Szene
+  beide Texturen per `attachToGLContext` ein, konsumiert beide neuen Frames
+  gemeinsam (`updateTexImage` + Transformationsmatrix), blittet die Basis in
+  die Low-Res-Szenentextur und führt bei aktiver Beleuchtung die
+  **GPU-Beleuchtung** aus: dedizierter Lightmap-FBO (`lmW × 200`) mit
+  Ambient-Dunkelfarbe, DST_OUT-Cutouts für Spieler-/Fackelmasken (aus
+  gecachten Masken-Bitmaps einmalig hochgeladene Texturen, LRU ≤ 96),
+  premultipliziertes Lightmap-Composite über die Szene und additive
+  Masken/Kern-Glows (`GL_ONE, GL_ONE`) direkt auf die Szene — exakt in der
+  Blend-/Alpha-Semantik des klassischen `drawLighting` (inkl. Fallback-Radius,
+  Culling, Alpha-Klemmen 0..255). Danach wird das transparente Overlay
+  premultipliziert (`GL_ONE, GL_ONE_MINUS_SRC_ALPHA`) über die beleuchtete
+  Szene geblendet; Fog/Atmosphäre/Effekte bleiben dadurch unbeeinflusst von
+  der Beleuchtung. Kein Software-`lightBitmap`/`lightCanvas` im GPU-Pfad
+  (Masken werden nicht mehr recycelt, damit der GL-Thread keine recycelten
+  Bitmaps hochlädt; GC übernimmt alte Masken). GL rendert dann Bright-Pass
+  (halbe Auflösung), separablen 5-Tap-Gauß-Blur (2 Iterationen), Composite in
+  **Szenen-/Low-Res-Auflösung** (Farb-Grade: Kontrast 1,04, Sättigung 1,06,
+  additiver Bloom mit Stärke 0,40 und Schwellen 0,55–0,90, Vignette ~28 %,
+  roter Niedrig-HP-Rand ≤ 35 % HP mit klassischem Puls) und einen finalen
+  Vollbild-Upscale-Pass (Nearest-Sampling, optionales Pixelgrid ~10 %
+  Kantenabdunklung, bei aktiver Beleuchtung günstiges Filmkorn ~0,04 ohne
+  `sin()` pro Pixel). Bei ausgeschalteter Beleuchtung werden GPU-Beleuchtung
+  und Composite-Pass komplett übersprungen und die Szene (Basis + Overlay)
   direkt per Nearest-Upscale (plus optional Pixelgrid) präsentiert.
   HUD/Nachrichtenlog/Touch-Steuerung bleiben native-res Canvas-Overlays über
   der GL-Surface; bei fehlender API 29/ES 3/external-OES-Erweiterung oder
   Shader-/FBO-/SurfaceTexture-Fehlern (Log + automatischer Fallback) zeichnet
   GameView wieder komplett opak auf Canvas. Die Architektur ist damit
-  GPU-nativ für die Welt (HWUI-RenderNode → external Texture → GLES3-Post)
-  mit unverändertem Canvas-Weltlayer-Code und ohne GL-Sprite-Batching.
+  GPU-nativ für die Welt (HWUI RenderNode + GLES3 lighting/Post) mit
+  unverändertem Canvas-Weltlayer-Code (klassischer Pfad unverändert) und ohne
+  GL-Sprite-Batching.
   Performance: `GLSurfaceView` läuft mit **`RENDERMODE_WHEN_DIRTY`** statt
   kontinuierlich – GL zeichnet nur bei neuem GPU-Frame (`OnFrameAvailable` →
   `requestRender`), Shader-Toggle/Visibility/Resume, `onSurfaceChanged` und
-  Retry; pausiert/idle entstehen keine GL-Draws. Der HWUI-Submit läuft
-  asynchron mit `setWaitForPresent(false)`; der Scene-Blitt ersetzt den
-  früheren CPU-Bitmap-Upload (`Upload`-Timing misst jetzt `updateTexImage` +
-  Blit). Die teuren Post-FX-Operationen (Grade, Bloom-Sampling, Vignette,
-  Niedrig-HP) laufen nur auf 964×400 statt 2400×1080, der Vollbild-Pass ist
-  ein einziger Nearest-Upscale mit optionalem Grid/Korn (Farbmathe mediump;
-  Koordinaten, Pixelgrid und Korn-Hash highp, Korn-Bucket 0..22 auf der CPU
-  berechnet, `fract`/Multiplikations-Hash statt `sin()` pro Pixel). Bloom
-  halb aufgelöst (482×200) und ohne Beleuchtung komplett übersprungen,
-  Post-FBO in Szenenauflösung (nur bei Größenwechsel neu angelegt),
-  Scene-/Blit-Pfad ohne Reallokation bei gleicher Größe und ohne eigene
-  Allokationen pro Frame auf dem GL-Thread; HUD bleibt voll aufgelöst.
+  Retry; pausiert/idle entstehen keine GL-Draws. Die HWUI-Submits laufen
+  asynchron mit `setWaitForPresent(false)`; die Scene-Blitze ersetzen den
+  früheren CPU-Bitmap-Upload (`Upload`-Timing misst `updateTexImage` beider
+  Kanäle + GPU-Beleuchtung + Overlay-Blitt). Die teuren Post-FX-Operationen
+  (Grade, Bloom-Sampling, Vignette, Niedrig-HP) laufen nur auf 964×400 statt
+  2400×1080, der Vollbild-Pass ist ein einziger Nearest-Upscale mit optionalem
+  Grid/Korn (Farbmathe mediump; Koordinaten, Pixelgrid und Korn-Hash highp,
+  Korn-Bucket 0..22 auf der CPU berechnet, `fract`/Multiplikations-Hash statt
+  `sin()` pro Pixel). Bloom halb aufgelöst (482×200) und ohne Beleuchtung
+  komplett übersprungen, Post-FBO in Szenenauflösung (nur bei Größenwechsel
+  neu angelegt), Scene-/Blit-Pfad ohne Reallokation bei gleicher Größe und
+  ohne eigene Allokationen pro Frame auf dem GL-Thread (Lightmap-/Masken-
+  Texturen und FBOs werden gecacht); HUD bleibt voll aufgelöst.
 - Ruhiges Licht ohne Flacker-/Pulsmodulation: Fackel- und Spielerlichtmasken
   haben konstante Helligkeit/Radius (Flammensprites animieren weiter);
   der Held wirft zusätzlich einen weichen Tropfen-Glow (Fokus 1,8 Tiles voraus,
@@ -432,37 +452,53 @@ Gegenstände herum.
   ==false` (API < 29 oder kein ES 3) oder gemeldetem HWUI-/GL-Fehler fällt sie
   automatisch auf den klassischen Canvas-Pfad zurück; erneutes Einschalten
   startet Renderer und Bridge per `retry()` neu.
-- `HardwareWorldFrame` / `WorldFrameState`: API-29-Bridge (RenderNode +
+- `HardwareWorldFrame` / `WorldFrameState` / `WorldLightingState`: API-29-Bridge
+  mit zwei RenderNode-Kanälen (Basis opak, Overlay transparent, jeweils eigener
   HardwareRenderer + detached `SurfaceTexture`-Subklasse + Surface, `start()`,
   frischer `createRenderRequest().setWaitForPresent(false).syncAndDraw()` pro
-  Frame mit Bitmask-Auswertung (`SYNC_FRAME_DROPPED`/`SYNC_REDRAW_REQUESTED`
-  unkritisch, nur `SYNC_LOST_SURFACE`/`SYNC_CONTEXT_IS_STOPPED` fatal); beginnt pro
-  Frame die Aufnahme und veröffentlicht synchronisiert die Metadaten
-  (`lowHp`, `postFx`, `pixelGrid`, `timeMs`, `width`, `height`, monotone
-  Sequenz, Latest-Wins, ungültige Maße abgelehnt) in `WorldFrameState`;
-  `OnFrameAvailableListener` (Main-Handler) setzt die atomare
-  Frame-Verfügbarkeit und fordert einen GL-Draw an; `onHidden()` verwirft
-  wartende Frames, `retry()`/`release()` räumen in AndroidX-Reihenfolge auf;
-  Fehler werden geloggt und per Listener an den Main-Thread gemeldet.
+  Kanal mit Bitmask-Auswertung (`SYNC_FRAME_DROPPED`/`SYNC_REDRAW_REQUESTED`
+  unkritisch, nur `SYNC_LOST_SURFACE`/`SYNC_CONTEXT_IS_STOPPED` fatal)).
+  `beginFrame`/`endFrame` zeichnen die Basis, `beginOverlayFrame`/
+  `endOverlayFrame` das transparente Overlay; `WorldFrameState` veröffentlicht
+  synchronisiert die Metadaten (`lowHp`, `postFx`, `pixelGrid`, `timeMs`,
+  `width`, `height`, monotone Sequenz, Latest-Wins, ungültige Maße abgelehnt),
+  `WorldLightingState` die Beleuchtung (enabled, premultiplizierte
+  Dunkelfarbe, Lightmap-/Szenenmaße, Cutout-Quellen in Lightmap-Pixeln,
+  additive Quellen in Welt-Low-Res-Pixeln, jeweils gekappt auf 48/96,
+  Alpha 0..255 geklemmt/normiert, Sequenz, Latest-Wins, ohne Quellen bei
+  disabled). `OnFrameAvailableListener` (Main-Handler) markiert die
+  Frame-Verfügbarkeit je Kanal und fordert einen GL-Draw an; GL konsumiert
+  beide Flaggen nur gemeinsam. `onHidden()` verwirft wartende Frames,
+  `retry()`/`release()` räumen beide Kanäle in AndroidX-Reihenfolge auf;
+  Fehler werden geloggt und per Listener an den Main-Thread gemeldet
+  (klassischer Fallback).
 - `ShaderRenderView` / `PixelShaderRenderer`: GLSurfaceView (EGL 8/8/8/8,
   GLES-3-Kontext, `RENDERMODE_WHEN_DIRTY`, EGL-Kontext bei Pause erhalten)
-  und der Renderer mit fünf GLSL-ES-3.0-Programmen: Blit (`#extension
+  und der Renderer mit sechs GLSL-ES-3.0-Programmen: Blit (`#extension
   GL_OES_EGL_image_external_essl3 : require`, `samplerExternalOES`,
-  `uTexMatrix` aus `SurfaceTexture.getTransformMatrix`), Bright, Blur,
-  Composite in Szenenauflösung, Upscale auf Vollbild (Farbmathe mediump,
-  Koordinaten/Pixelgrid/Korn highp),
-  Fullscreen-Quad-VAO/VBO, external-OES-Texture (`GL_LINEAR`/`CLAMP`,
+  `uTexMatrix` aus `SurfaceTexture.getTransformMatrix`, `uOpaque` für
+  Basis/Overlay), Sprite (Masken/Glows mit `uRect`/`uTarget`/`uFlipY`/
+  `uAlpha`), Lightmap-Composite, Bright, Blur, Composite in Szenenauflösung,
+  Upscale auf Vollbild (Farbmathe mediump, Koordinaten/Pixelgrid/Korn highp),
+  Fullscreen-Quad-VAO/VBO, zwei external-OES-Texturen (`GL_LINEAR`/`CLAMP`,
   `attachToGLContext`/`detachFromGLContext` inkl. sauberem Reattach nach
   Kontextverlust/Retry), Scene-Textur (`GL_NEAREST`, `GL_CLAMP_TO_EDGE`) mit
-  Scene-FBO als Blit-Ziel (Reallokation nur bei Größenwechsel), zwei
-  halb-aufgelösten Bloom-FBOs (linear) und einem Post-FBO samt Textur in
-  Szenenauflösung (Nearest, vollständigkeitsgeprüft), gecachten Uniform-
-  Locations sowie Request-Render-Callback für `onSurfaceChanged`/Retry;
-  Shader-/Link-/FBO-/Attach-Fehler werden geloggt und per Main-Thread-Callback
-  gemeldet. Die Szene bleibt top-origin (Texture-Zeile 0 = obere Bildzeile);
-  der OES-Blitt schreibt die Quelle mit Standard-Quad-UVs + SurfaceTexture-
-  Matrix in den Scene-FBO, sodass Sampling/Composite/Upscale exakt der
-  früheren Bitmap-Upload-Orientierung entsprechen; FBO-Texturen werden in
+  Scene-FBO als Blit-Ziel (Reallokation nur bei Größenwechsel), Lightmap-FBO
+  (RGBA8, linear, Größe aus dem Beleuchtungs-Snapshot, nur bei Änderung neu
+  angelegt), Masken-Textur-Cache (Bitmap-Identität, LRU ≤ 96, Upload einmalig
+  per `GLUtils.texImage2D`, LINEAR/CLAMP_TO_EDGE, recycelte/ungültige Bitmaps
+  werden übersprungen), zwei halb-aufgelösten Bloom-FBOs (linear) und einem
+  Post-FBO samt Textur in Szenenauflösung (Nearest, vollständigkeitsgeprüft),
+  gecachten Uniform-Locations sowie Request-Render-Callback für
+  `onSurfaceChanged`/Retry; Shader-/Link-/FBO-/Attach-/GL-Fehler werden
+  geloggt und per Main-Thread-Callback gemeldet. Die Szene bleibt top-origin
+  (Texture-Zeile 0 = obere Bildzeile); der OES-Blitt schreibt die Quelle mit
+  Standard-Quad-UVs + SurfaceTexture-Matrix in den Scene-FBO, sodass
+  Sampling/Composite/Upscale exakt der früheren Bitmap-Upload-Orientierung
+  entsprechen; die GPU-Beleuchtung spiegelt `drawLighting` (Lightmap-Clear
+  premultipliziert, DST_OUT-Cutouts, Premult-Composite, additives
+  `GL_ONE, GL_ONE` für Masken/Glows); das Overlay wird premultipliziert
+  (`GL_ONE, GL_ONE_MINUS_SRC_ALPHA`) darübergelegt. FBO-Texturen werden in
   Blur/Composite mit gespiegeltem V gelesen, die gespiegelte Post-Textur im
   Upscale ebenfalls mit gespiegeltem V, damit das Bild aufrecht bleibt.
 - `ShaderPipelineMath` + Legacy `ShaderFrameRing` / `ShaderFrameBuffers`:
@@ -567,3 +603,8 @@ Gegenstände herum.
 - `WorldFrameStateTest`: Metadaten-Übernahme (lowHp/Zeit geklemmt),
   Latest-Wins, Ablehnung ungültiger/zu großer Dimensionen ohne Sequenz-
   fortschritt, monotone Sequenz sowie `discard()`/`read()`-Verhalten.
+- `WorldLightingStateTest`: premultiplizierte Dunkelfarbe (0xA6070A14),
+  Kappen von Cutout-/Additiv-Listen (48/96) mit sicherer Trunkierung,
+  Alpha-Klemmen/Runden (0..255, NaN/Inf), Lightmap-Skalierung, deaktiviertes
+  Publish ohne Quellen, Ablehnung ungültiger Maße ohne Sequenzfortschritt
+  sowie Latest-Wins/`discard()`.

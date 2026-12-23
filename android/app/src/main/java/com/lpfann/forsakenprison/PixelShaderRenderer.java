@@ -1,30 +1,39 @@
 package com.lpfann.forsakenprison;
 
+import android.graphics.Bitmap;
 import android.graphics.SurfaceTexture;
 import android.opengl.GLES11Ext;
 import android.opengl.GLES30;
 import android.opengl.GLSurfaceView;
+import android.opengl.GLUtils;
 import android.util.Log;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 import javax.microedition.khronos.egl.EGLConfig;
 import javax.microedition.khronos.opengles.GL10;
 
 /**
  * OpenGL-ES-3.0-Renderer für die GPU-Pixel-Pipeline:
- * HWUI-RenderNode-Welt (GameView-Canvas, 1 Texel = 1 Weltpixel) -> external
- * OES SurfaceTexture -> Blit in die Low-Res-Szenentextur -> Bright-Pass
- * (halbe Auflösung) -> separabler 5-Tap-Gauß-Blur (2 Iterationen) ->
- * Composite in Szenenauflösung -> Default-Framebuffer mit Nearest-Upscale,
- * optionalem Post-FX (Farb-Grade, Bloom, Vignette, Filmkorn, Niedrig-HP-Rand)
- * und Pixelgrid. Kein Software-Bitmap-Upload mehr.
+ * HWUI-RenderNode-Welt in zwei Kanälen (Basis opak + Overlay transparent) ->
+ * zwei external-OES SurfaceTextures -> Basis-Blitt in die Low-Res-Szene ->
+ * GPU-Beleuchtung (Lightmap-FBO mit DST_OUT-Cutouts, premultipliziertes
+ * Composite, additive Masken/Glows) -> Overlay-Blitt premultipliziert über
+ * die beleuchtete Szene -> Bright-Pass (halbe Auflösung) -> separabler
+ * 5-Tap-Gauß-Blur (2 Iterationen) -> Composite in Szenenauflösung ->
+ * Default-Framebuffer mit Nearest-Upscale, optionalem Post-FX (Farb-Grade,
+ * Bloom, Vignette, Filmkorn, Niedrig-HP-Rand) und Pixelgrid. Kein
+ * Software-Welt-Bitmap-Upload mehr; Masken werden einmalig als Texturen
+ * gecacht (LRU, Bitmap-Identität).
  *
- * <p>Bei ausgeschalteter Beleuchtung (postFx=false) werden weder Grade noch
- * Bloom/Vignette/Korn/Niedrig-HP angewandt; nur Nearest-Upscale und optional
- * das Pixelgrid.
+ * <p>Bei ausgeschalteter Beleuchtung (postFx=false) werden weder GPU-Licht
+ * noch Grade/Bloom/Vignette/Korn/Niedrig-HP angewandt; nur Basis+Overlay,
+ * Nearest-Upscale und optional das Pixelgrid.
  */
 public final class PixelShaderRenderer implements GLSurfaceView.Renderer {
 
@@ -38,6 +47,7 @@ public final class PixelShaderRenderer implements GLSurfaceView.Renderer {
     static final float BLOOM_KNEE = 0.90f;
     static final float BLOOM_STRENGTH = 0.40f;
     static final int BLUR_ITERATIONS = 2;
+    static final int MAX_BITMAP_TEXTURES = 96;
 
     private static final float[] QUAD = {
             // x, y, u, v  (v=0 = obere Bitmap-Zeile / NDC oben)
@@ -171,25 +181,80 @@ public final class PixelShaderRenderer implements GLSurfaceView.Renderer {
     // Konvention folgt: Texture-Zeile 0 (FBO-Unterseite) enthält die obere
     // Bildzeile, weshalb die Standard-Quad-UVs (v=0 an NDC oben) zusammen
     // mit der SurfaceTexture-Transformationsmatrix das Bild genau so in den
-    // FBO schreiben, wie es zuvor der Bitmap-Upload tat.
+    // FBO schreiben, wie es zuvor der Bitmap-Upload tat. uOpaque=1 für den
+    // opaken Basiskannal, uOpaque=0 für das transparente Overlay (premult.
+    // RGBA wird unverändert an den Blend weitergegeben).
     private static final String BLIT_FRAG_SRC =
             "#version 300 es\n"
                     + "#extension GL_OES_EGL_image_external_essl3 : require\n"
                     + "precision mediump float;\n"
                     + "uniform samplerExternalOES uTex;\n"
                     + "uniform mat4 uTexMatrix;\n"
+                    + "uniform float uOpaque;\n"
                     + "in highp vec2 vUv;\n"
                     + "out vec4 fragColor;\n"
                     + "void main() {\n"
                     + "    highp vec2 uv = (uTexMatrix * vec4(vUv, 0.0, 1.0)).xy;\n"
-                    + "    fragColor = vec4(texture(uTex, uv).rgb, 1.0);\n"
+                    + "    vec4 c = texture(uTex, uv);\n"
+                    + "    fragColor = vec4(c.rgb, mix(c.a, 1.0, uOpaque));\n"
+                    + "}\n";
+
+    // Masken-/Glow-Sprite: uRect ist (cx, cy, halfW, halfH) in Zielpixeln
+    // (y nach unten), uTarget die Ziel-FBO-Größe. uFlipY=+1 schreibt in einen
+    // normalen FBO (Lightmap, obere Bildzeile oben), uFlipY=-1 in die
+    // gespiegelte Szenen-Textur (Zeile 0 = obere Bildzeile).
+    private static final String SPRITE_VERTEX_SRC =
+            "#version 300 es\n"
+                    + "layout(location = 0) in vec2 aPos;\n"
+                    + "layout(location = 1) in vec2 aUv;\n"
+                    + "uniform highp vec4 uRect;\n"
+                    + "uniform highp vec2 uTarget;\n"
+                    + "uniform highp float uFlipY;\n"
+                    + "out highp vec2 vUv;\n"
+                    + "void main() {\n"
+                    + "    vUv = aUv;\n"
+                    + "    highp float x = 2.0 * (uRect.x + aPos.x * uRect.z)\n"
+                    + "        / max(1.0, uTarget.x) - 1.0;\n"
+                    + "    highp float yNorm = 1.0 - 2.0 * (uRect.y - aPos.y * uRect.w)\n"
+                    + "        / max(1.0, uTarget.y);\n"
+                    + "    gl_Position = vec4(x, yNorm * uFlipY, 0.0, 1.0);\n"
+                    + "}\n";
+
+    private static final String SPRITE_FRAG_SRC =
+            "#version 300 es\n"
+                    + "precision mediump float;\n"
+                    + "uniform sampler2D uTex;\n"
+                    + "uniform float uAlpha;\n"
+                    + "in highp vec2 vUv;\n"
+                    + "out vec4 fragColor;\n"
+                    + "void main() {\n"
+                    + "    vec4 c = texture(uTex, vUv);\n"
+                    + "    fragColor = vec4(c.rgb * uAlpha, c.a * uAlpha);\n"
+                    + "}\n";
+
+    // Lightmap (normale FBO-Orientierung) über die gespiegelte Szene legen:
+    // das Standard-Quad (v=0 an NDC oben) trifft damit Zeile für Zeile die
+    // passende Bildzeile der Szene.
+    private static final String LIGHTMAP_COMPOSITE_FRAG_SRC =
+            "#version 300 es\n"
+                    + "precision mediump float;\n"
+                    + "uniform sampler2D uLightmap;\n"
+                    + "in highp vec2 vUv;\n"
+                    + "out vec4 fragColor;\n"
+                    + "void main() {\n"
+                    + "    fragColor = texture(uLightmap, vUv);\n"
                     + "}\n";
 
     private static final int EXTERNAL_OES = GLES11Ext.GL_TEXTURE_EXTERNAL_OES;
 
     private final HardwareWorldFrame worldFrame;
     private final WorldFrameState.Snapshot frameSnap = new WorldFrameState.Snapshot();
+    private final WorldLightingState.Snapshot lightingSnap =
+            new WorldLightingState.Snapshot();
     private final float[] texMatrix = new float[16];
+    private final float[] overlayTexMatrix = new float[16];
+    private final LinkedHashMap<Bitmap, Integer> bitmapTextures =
+            new LinkedHashMap<>(64, 0.75f, true);
     private final FailureListener failureListener;
     private final FloatBuffer quadBuffer;
 
@@ -212,6 +277,11 @@ public final class PixelShaderRenderer implements GLSurfaceView.Renderer {
     private int sceneTex;
     private int sceneFbo;
     private int externalTex;
+    private int overlayExternalTex;
+    private int lightmapTex;
+    private int lightmapFbo;
+    private int lightmapW = -1;
+    private int lightmapH = -1;
     private int bloomTexA;
     private int bloomTexB;
     private int bloomFboA;
@@ -222,8 +292,20 @@ public final class PixelShaderRenderer implements GLSurfaceView.Renderer {
     private int blitProg;
     private int uBlitTex;
     private int uBlitMatrix;
+    private int uBlitOpaque;
     private SurfaceTexture attachedSurface;
     private int attachedTex;
+    private SurfaceTexture overlayAttachedSurface;
+    private int overlayAttachedTex;
+
+    private int spriteProg;
+    private int uSpriteTex;
+    private int uSpriteRect;
+    private int uSpriteTarget;
+    private int uSpriteFlipY;
+    private int uSpriteAlpha;
+    private int lightmapProg;
+    private int uLightmapTex;
 
     private int brightProg;
     private int blurProg;
@@ -325,11 +407,28 @@ public final class PixelShaderRenderer implements GLSurfaceView.Renderer {
         sceneTex = 0;
         sceneFbo = 0;
         externalTex = 0;
+        overlayExternalTex = 0;
+        lightmapTex = 0;
+        lightmapFbo = 0;
+        lightmapW = -1;
+        lightmapH = -1;
         attachedSurface = null;
         attachedTex = 0;
+        overlayAttachedSurface = null;
+        overlayAttachedTex = 0;
+        bitmapTextures.clear();
         blitProg = 0;
         uBlitTex = -1;
         uBlitMatrix = -1;
+        uBlitOpaque = -1;
+        spriteProg = 0;
+        uSpriteTex = -1;
+        uSpriteRect = -1;
+        uSpriteTarget = -1;
+        uSpriteFlipY = -1;
+        uSpriteAlpha = -1;
+        lightmapProg = 0;
+        uLightmapTex = -1;
         bloomTexA = 0;
         bloomTexB = 0;
         bloomFboA = 0;
@@ -358,37 +457,77 @@ public final class PixelShaderRenderer implements GLSurfaceView.Renderer {
         if (vs == 0) {
             return false;
         }
+        int spriteVs = compileShader(GLES30.GL_VERTEX_SHADER, SPRITE_VERTEX_SRC,
+                "sprite-vertex");
+        if (spriteVs == 0) {
+            GLES30.glDeleteShader(vs);
+            return false;
+        }
         blitProg = linkProgram(vs, BLIT_FRAG_SRC, "blit-oes");
         if (blitProg == 0) {
             GLES30.glDeleteShader(vs);
+            GLES30.glDeleteShader(spriteVs);
             return false;
         }
         brightProg = linkProgram(vs, BRIGHT_FRAG_SRC, "bright");
         blurProg = linkProgram(vs, BLUR_FRAG_SRC, "blur");
         compositeProg = linkProgram(vs, COMPOSITE_FRAG_SRC, "composite");
         upscaleProg = linkProgram(vs, UPSCALE_FRAG_SRC, "upscale");
+        spriteProg = linkProgram(spriteVs, SPRITE_FRAG_SRC, "sprite");
+        lightmapProg = linkProgram(vs, LIGHTMAP_COMPOSITE_FRAG_SRC,
+                "lightmap-composite");
         GLES30.glDeleteShader(vs);
-        if (brightProg == 0 || blurProg == 0 || compositeProg == 0 || upscaleProg == 0) {
+        GLES30.glDeleteShader(spriteVs);
+        if (brightProg == 0 || blurProg == 0 || compositeProg == 0
+                || upscaleProg == 0 || spriteProg == 0 || lightmapProg == 0) {
             fail("shader program link failed");
             return false;
         }
         setupQuad();
 
+        float[] identity = {1f, 0f, 0f, 0f, 0f, 1f, 0f, 0f,
+                0f, 0f, 1f, 0f, 0f, 0f, 0f, 1f};
+        System.arraycopy(identity, 0, texMatrix, 0, 16);
+        System.arraycopy(identity, 0, overlayTexMatrix, 0, 16);
+
         uBlitTex = GLES30.glGetUniformLocation(blitProg, "uTex");
         uBlitMatrix = GLES30.glGetUniformLocation(blitProg, "uTexMatrix");
+        uBlitOpaque = GLES30.glGetUniformLocation(blitProg, "uOpaque");
         GLES30.glUseProgram(blitProg);
         if (uBlitTex >= 0) {
             GLES30.glUniform1i(uBlitTex, 0);
         }
         if (uBlitMatrix >= 0) {
-            float[] identity = {1f, 0f, 0f, 0f, 0f, 1f, 0f, 0f,
-                    0f, 0f, 1f, 0f, 0f, 0f, 0f, 1f};
             GLES30.glUniformMatrix4fv(uBlitMatrix, 1, false, identity, 0);
+        }
+        if (uBlitOpaque >= 0) {
+            GLES30.glUniform1f(uBlitOpaque, 1f);
         }
         externalTex = createExternalTexture();
         if (externalTex == 0) {
             fail("external OES texture creation failed");
             return false;
+        }
+        overlayExternalTex = createExternalTexture();
+        if (overlayExternalTex == 0) {
+            fail("overlay external OES texture creation failed");
+            return false;
+        }
+
+        uSpriteTex = GLES30.glGetUniformLocation(spriteProg, "uTex");
+        uSpriteRect = GLES30.glGetUniformLocation(spriteProg, "uRect");
+        uSpriteTarget = GLES30.glGetUniformLocation(spriteProg, "uTarget");
+        uSpriteFlipY = GLES30.glGetUniformLocation(spriteProg, "uFlipY");
+        uSpriteAlpha = GLES30.glGetUniformLocation(spriteProg, "uAlpha");
+        GLES30.glUseProgram(spriteProg);
+        if (uSpriteTex >= 0) {
+            GLES30.glUniform1i(uSpriteTex, 0);
+        }
+
+        uLightmapTex = GLES30.glGetUniformLocation(lightmapProg, "uLightmap");
+        GLES30.glUseProgram(lightmapProg);
+        if (uLightmapTex >= 0) {
+            GLES30.glUniform1i(uLightmapTex, 0);
         }
 
         uBrightScene = GLES30.glGetUniformLocation(brightProg, "uScene");
@@ -574,15 +713,28 @@ public final class PixelShaderRenderer implements GLSurfaceView.Renderer {
         try {
             boolean newFrame = false;
             SurfaceTexture source = worldFrame != null ? worldFrame.getSurfaceTexture() : null;
-            if (source != null && externalTex != 0 && !ensureSurfaceAttached(source)) {
-                clearBlack();
-                return;
+            SurfaceTexture overlaySource = worldFrame != null
+                    ? worldFrame.getOverlaySurfaceTexture() : null;
+            if (source != null && overlaySource != null
+                    && externalTex != 0 && overlayExternalTex != 0) {
+                if (!ensureSurfaceAttached(source)) {
+                    clearBlack();
+                    return;
+                }
+                if (!ensureOverlaySurfaceAttached(overlaySource)) {
+                    clearBlack();
+                    return;
+                }
             }
-            if (source != null && externalTex != 0 && worldFrame.consumeFrameAvailable()) {
+            if (source != null && overlaySource != null
+                    && externalTex != 0 && overlayExternalTex != 0
+                    && worldFrame.consumeFrameAvailable()) {
                 long uploadStartNs = debug ? System.nanoTime() : 0L;
                 try {
                     source.updateTexImage();
                     source.getTransformMatrix(texMatrix);
+                    overlaySource.updateTexImage();
+                    overlaySource.getTransformMatrix(overlayTexMatrix);
                 } catch (Throwable t) {
                     fail("updateTexImage exception: " + t);
                     clearBlack();
@@ -596,7 +748,20 @@ public final class PixelShaderRenderer implements GLSurfaceView.Renderer {
                             return;
                         }
                     }
+                    boolean lightingValid = worldFrame.getLightingState().read(lightingSnap);
                     blitExternalToScene();
+                    if (failed) {
+                        clearBlack();
+                        return;
+                    }
+                    if (frameSnap.postFx && lightingValid && lightingSnap.enabled) {
+                        renderLighting();
+                        if (failed) {
+                            clearBlack();
+                            return;
+                        }
+                    }
+                    blitOverlayToScene();
                     if (failed) {
                         clearBlack();
                         return;
@@ -684,6 +849,33 @@ public final class PixelShaderRenderer implements GLSurfaceView.Renderer {
         }
     }
 
+    private boolean ensureOverlaySurfaceAttached(SurfaceTexture source) {
+        if (overlayAttachedSurface == source && overlayAttachedTex == overlayExternalTex) {
+            return true;
+        }
+        if (overlayAttachedSurface != null) {
+            try {
+                overlayAttachedSurface.detachFromGLContext();
+            } catch (Throwable ignored) {
+            }
+            overlayAttachedSurface = null;
+            overlayAttachedTex = 0;
+        }
+        try {
+            source.detachFromGLContext();
+        } catch (Throwable ignored) {
+        }
+        try {
+            source.attachToGLContext(overlayExternalTex);
+            overlayAttachedSurface = source;
+            overlayAttachedTex = overlayExternalTex;
+            return true;
+        } catch (Throwable t) {
+            fail("Overlay SurfaceTexture attach failed: " + t);
+            return false;
+        }
+    }
+
     private void blitExternalToScene() {
         if (failed || blitProg == 0 || sceneFbo == 0 || externalTex == 0) {
             return;
@@ -704,8 +896,47 @@ public final class PixelShaderRenderer implements GLSurfaceView.Renderer {
         if (uBlitMatrix >= 0) {
             GLES30.glUniformMatrix4fv(uBlitMatrix, 1, false, texMatrix, 0);
         }
+        if (uBlitOpaque >= 0) {
+            GLES30.glUniform1f(uBlitOpaque, 1f);
+        }
         drawQuad();
         GLES30.glBindTexture(EXTERNAL_OES, 0);
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0);
+    }
+
+    /**
+     * Blittet das transparente Overlay (external OES, premultipliziertes
+     * RGBA) mit SRC_OVER über die bereits beleuchtete Szene.
+     */
+    private void blitOverlayToScene() {
+        if (failed || blitProg == 0 || sceneFbo == 0 || overlayExternalTex == 0) {
+            return;
+        }
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, sceneFbo);
+        GLES30.glViewport(0, 0, sceneW, sceneH);
+        GLES30.glEnable(GLES30.GL_BLEND);
+        GLES30.glBlendEquation(GLES30.GL_FUNC_ADD);
+        GLES30.glBlendFuncSeparate(GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA,
+                GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA);
+        GLES30.glDisable(GLES30.GL_DEPTH_TEST);
+        GLES30.glDisable(GLES30.GL_CULL_FACE);
+        GLES30.glDisable(GLES30.GL_SCISSOR_TEST);
+        GLES30.glColorMask(true, true, true, true);
+        GLES30.glUseProgram(blitProg);
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0);
+        GLES30.glBindTexture(EXTERNAL_OES, overlayExternalTex);
+        if (uBlitTex >= 0) {
+            GLES30.glUniform1i(uBlitTex, 0);
+        }
+        if (uBlitMatrix >= 0) {
+            GLES30.glUniformMatrix4fv(uBlitMatrix, 1, false, overlayTexMatrix, 0);
+        }
+        if (uBlitOpaque >= 0) {
+            GLES30.glUniform1f(uBlitOpaque, 0f);
+        }
+        drawQuad();
+        GLES30.glBindTexture(EXTERNAL_OES, 0);
+        GLES30.glDisable(GLES30.GL_BLEND);
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0);
     }
 
@@ -729,16 +960,45 @@ public final class PixelShaderRenderer implements GLSurfaceView.Renderer {
             attachedSurface = null;
             attachedTex = 0;
         }
+        if (overlayAttachedSurface != null) {
+            try {
+                overlayAttachedSurface.detachFromGLContext();
+            } catch (Throwable ignored) {
+            }
+            overlayAttachedSurface = null;
+            overlayAttachedTex = 0;
+        }
         if (externalTex != 0) {
             GLES30.glDeleteTextures(1, new int[]{externalTex}, 0);
             externalTex = 0;
         }
+        if (overlayExternalTex != 0) {
+            GLES30.glDeleteTextures(1, new int[]{overlayExternalTex}, 0);
+            overlayExternalTex = 0;
+        }
+        deleteLightmapResources();
+        deleteBitmapTextures();
         if (blitProg != 0) {
             GLES30.glDeleteProgram(blitProg);
             blitProg = 0;
         }
         uBlitTex = -1;
         uBlitMatrix = -1;
+        uBlitOpaque = -1;
+        if (spriteProg != 0) {
+            GLES30.glDeleteProgram(spriteProg);
+            spriteProg = 0;
+        }
+        uSpriteTex = -1;
+        uSpriteRect = -1;
+        uSpriteTarget = -1;
+        uSpriteFlipY = -1;
+        uSpriteAlpha = -1;
+        if (lightmapProg != 0) {
+            GLES30.glDeleteProgram(lightmapProg);
+            lightmapProg = 0;
+        }
+        uLightmapTex = -1;
         if (brightProg != 0) {
             GLES30.glDeleteProgram(brightProg);
             brightProg = 0;
@@ -903,6 +1163,250 @@ public final class PixelShaderRenderer implements GLSurfaceView.Renderer {
         GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGBA8, w, h, 0,
                 GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, null);
         return tex[0];
+    }
+
+    private void ensureLightmapSize(int w, int h) {
+        if (w <= 0 || h <= 0) {
+            return;
+        }
+        if (w == lightmapW && h == lightmapH
+                && lightmapTex != 0 && lightmapFbo != 0) {
+            return;
+        }
+        deleteLightmapResources();
+        lightmapW = w;
+        lightmapH = h;
+        lightmapTex = createTexture(w, h, false);
+        int[] ids = new int[1];
+        GLES30.glGenFramebuffers(1, ids, 0);
+        lightmapFbo = ids[0];
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, lightmapFbo);
+        GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0,
+                GLES30.GL_TEXTURE_2D, lightmapTex, 0);
+        if (GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER)
+                != GLES30.GL_FRAMEBUFFER_COMPLETE) {
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0);
+            fail("lightmap FBO incomplete");
+            return;
+        }
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0);
+    }
+
+    private void deleteLightmapResources() {
+        if (lightmapTex != 0) {
+            GLES30.glDeleteTextures(1, new int[]{lightmapTex}, 0);
+            lightmapTex = 0;
+        }
+        if (lightmapFbo != 0) {
+            GLES30.glDeleteFramebuffers(1, new int[]{lightmapFbo}, 0);
+            lightmapFbo = 0;
+        }
+        lightmapW = -1;
+        lightmapH = -1;
+    }
+
+    private void deleteBitmapTextures() {
+        if (!bitmapTextures.isEmpty()) {
+            for (Integer tex : bitmapTextures.values()) {
+                if (tex != null && tex != 0) {
+                    GLES30.glDeleteTextures(1, new int[]{tex}, 0);
+                }
+            }
+            bitmapTextures.clear();
+        }
+    }
+
+    /**
+     * Liefert die gecachte GL-Textur einer Android-Bitmap (Identität als
+     * Schlüssel, LRU). Neue Masken werden genau einmal hochgeladen;
+     * recycelte/ungültige Bitmaps werden still übersprungen.
+     */
+    private int getBitmapTexture(Bitmap bitmap) {
+        if (bitmap == null) {
+            return 0;
+        }
+        int created = 0;
+        try {
+            if (bitmap.isRecycled()) {
+                Integer stale = bitmapTextures.remove(bitmap);
+                if (stale != null) {
+                    GLES30.glDeleteTextures(1, new int[]{stale}, 0);
+                }
+                return 0;
+            }
+            Integer cached = bitmapTextures.get(bitmap);
+            if (cached != null) {
+                return cached;
+            }
+            int[] ids = new int[1];
+            GLES30.glGenTextures(1, ids, 0);
+            if (ids[0] == 0) {
+                return 0;
+            }
+            created = ids[0];
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, created);
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER,
+                    GLES30.GL_LINEAR);
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER,
+                    GLES30.GL_LINEAR);
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S,
+                    GLES30.GL_CLAMP_TO_EDGE);
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T,
+                    GLES30.GL_CLAMP_TO_EDGE);
+            GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, bitmap, 0);
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0);
+            int err = GLES30.glGetError();
+            if (err != GLES30.GL_NO_ERROR) {
+                GLES30.glDeleteTextures(1, new int[]{created}, 0);
+                return 0;
+            }
+            bitmapTextures.put(bitmap, created);
+            while (bitmapTextures.size() > MAX_BITMAP_TEXTURES) {
+                Iterator<Map.Entry<Bitmap, Integer>> it =
+                        bitmapTextures.entrySet().iterator();
+                Map.Entry<Bitmap, Integer> eldest = it.next();
+                it.remove();
+                int evicted = eldest.getValue();
+                GLES30.glDeleteTextures(1, new int[]{evicted}, 0);
+            }
+            return created;
+        } catch (Throwable t) {
+            Log.w(TAG, "Mask texture upload skipped", t);
+            if (created != 0) {
+                try {
+                    GLES30.glDeleteTextures(1, new int[]{created}, 0);
+                } catch (Throwable ignored) {
+                }
+            }
+            return 0;
+        }
+    }
+
+    private void bindTexture2D(int tex) {
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0);
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, tex);
+    }
+
+    /**
+     * GPU-Beleuchtung: Lightmap-FBO mit Ambient-Dunkelfarbe clearen, Cutouts
+     * per DST_OUT ausstanzen, Lightmap premultipliziert über die Szene legen
+     * und additive Masken/Glows addieren. Spiegelt die Canvas-Lichtschicht
+     * (drawLighting) inklusive Alpha-/Blend-Semantik.
+     */
+    private void renderLighting() {
+        if (failed || spriteProg == 0 || lightmapProg == 0 || sceneFbo == 0) {
+            return;
+        }
+        WorldLightingState.Snapshot ls = lightingSnap;
+        ensureLightmapSize(ls.lightmapW, ls.lightmapH);
+        if (failed) {
+            return;
+        }
+
+        // 1) Lightmap: Ambient + Cutouts (DST_OUT)
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, lightmapFbo);
+        GLES30.glViewport(0, 0, lightmapW, lightmapH);
+        GLES30.glDisable(GLES30.GL_BLEND);
+        GLES30.glDisable(GLES30.GL_DEPTH_TEST);
+        GLES30.glDisable(GLES30.GL_CULL_FACE);
+        GLES30.glDisable(GLES30.GL_SCISSOR_TEST);
+        GLES30.glColorMask(true, true, true, true);
+        GLES30.glClearColor(ls.darkR, ls.darkG, ls.darkB, ls.darkA);
+        GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT);
+
+        if (ls.cutoutCount > 0) {
+            GLES30.glEnable(GLES30.GL_BLEND);
+            GLES30.glBlendEquation(GLES30.GL_FUNC_ADD);
+            GLES30.glBlendFuncSeparate(GLES30.GL_ZERO, GLES30.GL_ONE_MINUS_SRC_ALPHA,
+                    GLES30.GL_ZERO, GLES30.GL_ONE_MINUS_SRC_ALPHA);
+            GLES30.glUseProgram(spriteProg);
+            if (uSpriteTex >= 0) {
+                GLES30.glUniform1i(uSpriteTex, 0);
+            }
+            if (uSpriteTarget >= 0) {
+                GLES30.glUniform2f(uSpriteTarget, lightmapW, lightmapH);
+            }
+            if (uSpriteFlipY >= 0) {
+                GLES30.glUniform1f(uSpriteFlipY, 1f);
+            }
+            for (int i = 0; i < ls.cutoutCount; i++) {
+                float half = ls.cutoutHalf[i];
+                if (!(half > 0f)) {
+                    continue;
+                }
+                int tex = getBitmapTexture(ls.cutoutBitmap[i]);
+                if (tex == 0) {
+                    continue;
+                }
+                bindTexture2D(tex);
+                if (uSpriteRect >= 0) {
+                    GLES30.glUniform4f(uSpriteRect, ls.cutoutCx[i],
+                            ls.cutoutCy[i], half, half);
+                }
+                if (uSpriteAlpha >= 0) {
+                    GLES30.glUniform1f(uSpriteAlpha, ls.cutoutAlpha[i]);
+                }
+                drawQuad();
+            }
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0);
+        }
+
+        // 2) Lightmap premultipliziert über die Szene
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, sceneFbo);
+        GLES30.glViewport(0, 0, sceneW, sceneH);
+        GLES30.glEnable(GLES30.GL_BLEND);
+        GLES30.glBlendEquation(GLES30.GL_FUNC_ADD);
+        GLES30.glBlendFuncSeparate(GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA,
+                GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA);
+        GLES30.glUseProgram(lightmapProg);
+        if (uLightmapTex >= 0) {
+            GLES30.glUniform1i(uLightmapTex, 0);
+        }
+        bindTexture2D(lightmapTex);
+        drawQuad();
+
+        // 3) Additive Masken/Glows auf die Szene (ADD)
+        if (ls.additiveCount > 0) {
+            GLES30.glBlendFuncSeparate(GLES30.GL_ONE, GLES30.GL_ONE,
+                    GLES30.GL_ZERO, GLES30.GL_ONE);
+            GLES30.glUseProgram(spriteProg);
+            if (uSpriteTex >= 0) {
+                GLES30.glUniform1i(uSpriteTex, 0);
+            }
+            if (uSpriteTarget >= 0) {
+                GLES30.glUniform2f(uSpriteTarget, sceneW, sceneH);
+            }
+            if (uSpriteFlipY >= 0) {
+                GLES30.glUniform1f(uSpriteFlipY, -1f);
+            }
+            for (int i = 0; i < ls.additiveCount; i++) {
+                float half = ls.additiveHalf[i];
+                if (!(half > 0f)) {
+                    continue;
+                }
+                int tex = getBitmapTexture(ls.additiveBitmap[i]);
+                if (tex == 0) {
+                    continue;
+                }
+                bindTexture2D(tex);
+                if (uSpriteRect >= 0) {
+                    GLES30.glUniform4f(uSpriteRect, ls.additiveCx[i],
+                            ls.additiveCy[i], half, half);
+                }
+                if (uSpriteAlpha >= 0) {
+                    GLES30.glUniform1f(uSpriteAlpha, ls.additiveAlpha[i]);
+                }
+                drawQuad();
+            }
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0);
+        }
+
+        GLES30.glDisable(GLES30.GL_BLEND);
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0);
+        int err = GLES30.glGetError();
+        if (err != GLES30.GL_NO_ERROR) {
+            fail("lighting GL error 0x" + Integer.toHexString(err));
+        }
     }
 
     private void renderBloom() {

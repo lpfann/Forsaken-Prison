@@ -91,7 +91,7 @@ public class MainActivity extends Activity implements GameView.Listener {
                     + "Menü - Pausenmenü\n"
                     + "Inventar - Ausrüstung und Items verwalten\n"
                     + "Licht - Beleuchtung an/aus\n"
-                    + "Pausenmenü - Shader (GPU-Welt: HWUI RenderNode -> GLES3 Post, API 29+) und Pixelgrid ein-/ausschalten\n"
+                    + "Pausenmenü - Shader (GPU-Welt: HWUI RenderNode + GLES3 lighting/Post, API 29+) und Pixelgrid ein-/ausschalten\n"
                     + "Pausenmenü - Render-Debug: Gerät, Display, GPU/GL, Renderpfad und Live-Timings (FPS/ms) als Overlay\n"
                     + "Tastatur: WASD/Pfeile - Bewegung, Leertaste - Angriff, B - Schuss, E - Aktion, R - Trank, I - Inventar, L - Licht\n\n"
                     + "Ziel: \n"

@@ -12,22 +12,27 @@ import android.view.Surface;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * GPU-nativer Welt-Bridge (API 29+): GameView zeichnet die bestehenden
- * World-Layer direkt in den {@link RenderNode} eines {@link HardwareRenderer};
- * HWUI rastersiert das DisplayList auf der RenderThread/GPU in eine
- * {@link SurfaceTexture} (external OES). {@link PixelShaderRenderer} bindet
- * diese Texture auf dem GL-Thread über {@code attachToGLContext} ein.
+ * GPU-native Welt-Bridge (API 29+): GameView zeichnet die bestehenden
+ * World-Layer in zwei {@link RenderNode}s – Basis (opak: Void, Dungeon,
+ * Fackeln, Entities) und Overlay (transparent: Atmosphäre, Fog, Effekte,
+ * Animationen, Projektil). Jeder Kanal besitzt einen eigenen
+ * {@link HardwareRenderer} und eine eigene external-OES
+ * {@link SurfaceTexture}; {@link PixelShaderRenderer} bindet beide Texturen
+ * auf dem GL-Thread ein, rendert dazwischen die GPU-Beleuchtung und
+ * komponiert das Overlay premultipliziert über die beleuchtete Szene.
  *
  * <p>Analog zum offiziellen AndroidX-{@code SurfaceTextureRenderer}-Muster:
  * {@code SurfaceTexture(false)} als Subklasse (GC-Workaround), Surface auf
  * den SurfaceTexture, {@code HardwareRenderer.setSurface}/{@code
  * setContentRoot}/{@code start}, pro Frame {@code syncAndDraw()} mit
- * {@code setWaitForPresent(false)}. Kein Software-Bitmap mehr im Pfad.
+ * {@code setWaitForPresent(false)}. Kein Software-Welt-Bitmap mehr im Pfad.
  *
  * <p>Der UI-Thread besitzt alle Ressourcen und ruft {@link #beginFrame},
- * {@link #endFrame}, {@link #cancelFrame}, {@link #release} und
- * {@link #retry}. Der GL-Thread liest nur {@link #getSurfaceTexture()},
- * {@link #getFrameState()} und die atomare Frame-Verfügbarkeits-Flagge.
+ * {@link #endFrame}, {@link #beginOverlayFrame}, {@link #endOverlayFrame},
+ * {@link #cancelFrame}, {@link #release} und {@link #retry}. Der GL-Thread
+ * liest nur die beiden SurfaceTextures, die synchronisierten Metadaten
+ * ({@link WorldFrameState}, {@link WorldLightingState}) und konsumiert beide
+ * Frame-Verfügbarkeits-Flaggen gemeinsam.
  */
 public final class HardwareWorldFrame {
 
@@ -36,7 +41,8 @@ public final class HardwareWorldFrame {
     }
 
     private static final String TAG = "ForsakenPrison";
-    private static final String NODE_NAME = "ForsakenWorld";
+    private static final String NODE_NAME_BASE = "ForsakenWorldBase";
+    private static final String NODE_NAME_OVERLAY = "ForsakenWorldOverlay";
 
     // Subklasse als Workaround (b/272751501): detached SurfaceTexture-
     // Instanzen der Basisklasse können nach längerer Idle-Zeit vorzeitig
@@ -47,21 +53,28 @@ public final class HardwareWorldFrame {
         }
     }
 
+    private static final class Channel {
+        final String name;
+        final boolean opaque;
+        final AtomicBoolean frameAvailable = new AtomicBoolean(false);
+        RenderNode renderNode;
+        HardwareRenderer hardwareRenderer;
+        DetachedSurfaceTexture surfaceTexture;
+        Surface surface;
+        int width;
+        int height;
+        boolean recording;
+
+        Channel(String name, boolean opaque) {
+            this.name = name;
+            this.opaque = opaque;
+        }
+    }
+
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final WorldFrameState frameState = new WorldFrameState();
-    private final AtomicBoolean frameAvailable = new AtomicBoolean(false);
-
-    private final SurfaceTexture.OnFrameAvailableListener frameListener =
-            new SurfaceTexture.OnFrameAvailableListener() {
-                @Override
-                public void onFrameAvailable(SurfaceTexture surfaceTexture) {
-                    markFrameAvailable();
-                    Runnable callback = requestRenderCallback;
-                    if (callback != null) {
-                        callback.run();
-                    }
-                }
-            };
+    private final WorldLightingState lightingState = new WorldLightingState();
+    private final Object frameLock = new Object();
 
     private volatile Runnable requestRenderCallback;
     private volatile FailureListener failureListener;
@@ -70,13 +83,9 @@ public final class HardwareWorldFrame {
     private volatile boolean failureDelivered;
     private volatile float lastSubmitMs = -1f;
 
-    private RenderNode renderNode;
-    private HardwareRenderer hardwareRenderer;
-    private volatile DetachedSurfaceTexture surfaceTexture;
-    private Surface surface;
-    private int bufferWidth;
-    private int bufferHeight;
-    private boolean recording;
+    private Channel baseChannel;
+    private Channel overlayChannel;
+    private float frameSubmitMs;
 
     public void setRequestRenderCallback(Runnable callback) {
         requestRenderCallback = callback;
@@ -100,7 +109,7 @@ public final class HardwareWorldFrame {
         return failureReason;
     }
 
-    /** Letzte reine syncAndDraw()-Dauer auf dem UI-Thread in ms (oder -1). */
+    /** Letzte kombinierte reine syncAndDraw()-Dauer beider Kanäle in ms (oder -1). */
     public float lastSubmitMs() {
         return lastSubmitMs;
     }
@@ -109,9 +118,20 @@ public final class HardwareWorldFrame {
         return frameState;
     }
 
-    /** Aktuelle external-OES-Quelle für den GL-Thread (null vor erstem Frame). */
+    public WorldLightingState getLightingState() {
+        return lightingState;
+    }
+
+    /** Aktuelle external-OES-Quelle der Basisschicht (null vor erstem Frame). */
     public SurfaceTexture getSurfaceTexture() {
-        return surfaceTexture;
+        Channel channel = baseChannel;
+        return channel != null ? channel.surfaceTexture : null;
+    }
+
+    /** Aktuelle external-OES-Quelle der transparenten Overlayschicht. */
+    public SurfaceTexture getOverlaySurfaceTexture() {
+        Channel channel = overlayChannel;
+        return channel != null ? channel.surfaceTexture : null;
     }
 
     /** true, sobald mindestens ein gültiger Frame veröffentlicht wurde. */
@@ -119,18 +139,43 @@ public final class HardwareWorldFrame {
         return !failed && frameState.isValid();
     }
 
-    public void markFrameAvailable() {
-        frameAvailable.set(true);
-    }
-
-    public boolean consumeFrameAvailable() {
-        return frameAvailable.getAndSet(false);
+    private void markFrameAvailable(Channel channel) {
+        if (channel == null) {
+            return;
+        }
+        synchronized (frameLock) {
+            channel.frameAvailable.set(true);
+        }
+        Runnable callback = requestRenderCallback;
+        if (callback != null) {
+            callback.run();
+        }
     }
 
     /**
-     * Beginnt die Aufnahme eines Weltframes in den RenderNode. Liefert
-     * {@code null}, wenn deaktiviert/fehlgeschlagen/ungültige Größe; in dem
-     * Fall überspringt GameView den Frame.
+     * Konsumiert beide Frame-Flaggen nur gemeinsam: solange einer der
+     * Kanäle noch keinen neuen Frame gemeldet hat, bleibt alles stehen und
+     * der nächste OnFrameAvailable-Callback fordert einen neuen Draw an.
+     */
+    public boolean consumeFrameAvailable() {
+        Channel base = baseChannel;
+        Channel overlay = overlayChannel;
+        if (failed || base == null || overlay == null) {
+            return false;
+        }
+        synchronized (frameLock) {
+            if (!base.frameAvailable.get() || !overlay.frameAvailable.get()) {
+                return false;
+            }
+            base.frameAvailable.set(false);
+            overlay.frameAvailable.set(false);
+            return true;
+        }
+    }
+
+    /**
+     * Beginnt die Aufnahme der opaken Basisschicht in deren RenderNode.
+     * Liefert {@code null}, wenn deaktiviert/fehlgeschlagen/ungültige Größe.
      */
     public Canvas beginFrame(int width, int height, float lowHp, boolean postFx,
                              boolean pixelGrid, long timeMs) {
@@ -138,28 +183,32 @@ public final class HardwareWorldFrame {
             return null;
         }
         try {
-            if (renderNode == null || hardwareRenderer == null
-                    || surfaceTexture == null || surface == null) {
+            if (baseChannel == null || overlayChannel == null
+                    || baseChannel.renderNode == null
+                    || baseChannel.hardwareRenderer == null
+                    || baseChannel.surfaceTexture == null
+                    || baseChannel.surface == null
+                    || overlayChannel.renderNode == null
+                    || overlayChannel.hardwareRenderer == null
+                    || overlayChannel.surfaceTexture == null
+                    || overlayChannel.surface == null) {
                 ensureCreated(width, height);
             }
-            if (width != bufferWidth || height != bufferHeight) {
-                surfaceTexture.setDefaultBufferSize(width, height);
-                renderNode.setPosition(0, 0, width, height);
-                bufferWidth = width;
-                bufferHeight = height;
-            }
+            applySize(baseChannel, width, height);
+            applySize(overlayChannel, width, height);
             if (!frameState.publish(lowHp, postFx, pixelGrid, timeMs, width, height)) {
                 return null;
             }
-            if (recording) {
+            frameSubmitMs = 0f;
+            if (baseChannel.recording) {
                 try {
-                    renderNode.endRecording();
+                    baseChannel.renderNode.endRecording();
                 } catch (Throwable ignored) {
                 }
-                recording = false;
+                baseChannel.recording = false;
             }
-            Canvas canvas = renderNode.beginRecording(width, height);
-            recording = true;
+            Canvas canvas = baseChannel.renderNode.beginRecording(width, height);
+            baseChannel.recording = true;
             return canvas;
         } catch (Throwable t) {
             fail("HWUI beginFrame: " + t);
@@ -167,54 +216,125 @@ public final class HardwareWorldFrame {
         }
     }
 
-    /** Beendet die Aufnahme und reicht den GPU-Frame an den RenderThread. */
+    /** Beendet die Aufnahme der Basisschicht und reicht sie an den RenderThread. */
     public void endFrame() {
-        if (failed || !recording) {
-            recording = false;
+        Channel base = baseChannel;
+        if (failed || base == null || !base.recording) {
+            if (base != null) {
+                base.recording = false;
+            }
             return;
         }
-        recording = false;
+        base.recording = false;
+        float ms = submitChannel(base, "base");
+        if (ms >= 0f) {
+            frameSubmitMs += ms;
+            lastSubmitMs = frameSubmitMs;
+        }
+    }
+
+    /**
+     * Beginnt die Aufnahme der transparenten Overlayschicht. Die Oberfläche
+     * muss vor dem Zeichnen transparent geleert werden (CLEAR).
+     */
+    public Canvas beginOverlayFrame(int width, int height) {
+        Channel overlay = overlayChannel;
+        Channel base = baseChannel;
+        if (failed || overlay == null || base == null
+                || width <= 0 || height <= 0) {
+            return null;
+        }
+        if (width != base.width || height != base.height) {
+            fail("HWUI overlay size mismatch " + width + "x" + height
+                    + " vs " + base.width + "x" + base.height);
+            return null;
+        }
         try {
-            renderNode.endRecording();
+            applySize(overlay, width, height);
+            if (overlay.recording) {
+                try {
+                    overlay.renderNode.endRecording();
+                } catch (Throwable ignored) {
+                }
+                overlay.recording = false;
+            }
+            Canvas canvas = overlay.renderNode.beginRecording(width, height);
+            overlay.recording = true;
+            return canvas;
+        } catch (Throwable t) {
+            fail("HWUI beginOverlayFrame: " + t);
+            return null;
+        }
+    }
+
+    /** Beendet die Overlay-Aufnahme und reicht sie an den RenderThread. */
+    public void endOverlayFrame() {
+        Channel overlay = overlayChannel;
+        if (failed || overlay == null || !overlay.recording) {
+            if (overlay != null) {
+                overlay.recording = false;
+            }
+            return;
+        }
+        overlay.recording = false;
+        float ms = submitChannel(overlay, "overlay");
+        if (ms >= 0f) {
+            frameSubmitMs += ms;
+            lastSubmitMs = frameSubmitMs;
+        }
+    }
+
+    private float submitChannel(Channel channel, String label) {
+        try {
+            channel.renderNode.endRecording();
             long startNs = System.nanoTime();
-            int status = hardwareRenderer.createRenderRequest()
+            int status = channel.hardwareRenderer.createRenderRequest()
                     .setWaitForPresent(false)
                     .syncAndDraw();
-            lastSubmitMs = (System.nanoTime() - startNs) / 1_000_000f;
+            float ms = (System.nanoTime() - startNs) / 1_000_000f;
             int fatal = status & (HardwareRenderer.SYNC_LOST_SURFACE_REWARD_IF_FOUND
                     | HardwareRenderer.SYNC_CONTEXT_IS_STOPPED);
             if (fatal != 0) {
-                fail("HWUI syncAndDraw status " + status);
+                fail("HWUI " + label + " syncAndDraw status " + status);
+                return -1f;
             } else if ((status & HardwareRenderer.SYNC_REDRAW_REQUESTED) != 0) {
                 Runnable callback = requestRenderCallback;
                 if (callback != null) {
                     callback.run();
                 }
             }
+            return ms;
         } catch (Throwable t) {
-            fail("HWUI endFrame: " + t);
+            fail("HWUI " + label + " endFrame: " + t);
+            return -1f;
         }
     }
 
-    /** Bricht eine laufende Aufnahme ab, ohne einen Frame zu submitten. */
+    /** Bricht laufende Aufnahmen ab, ohne einen Frame zu submitten. */
     public void cancelFrame() {
-        if (!recording) {
+        endRecordingQuietly(baseChannel);
+        endRecordingQuietly(overlayChannel);
+    }
+
+    private static void endRecordingQuietly(Channel channel) {
+        if (channel == null || !channel.recording) {
             return;
         }
-        recording = false;
+        channel.recording = false;
         try {
-            if (renderNode != null) {
-                renderNode.endRecording();
+            if (channel.renderNode != null) {
+                channel.renderNode.endRecording();
             }
         } catch (Throwable ignored) {
         }
     }
 
-    /** Beim Ausblenden: wartenden Frame verwerfen (Ressourcen bleiben). */
+    /** Beim Ausblenden: wartende Frames verwerfen (Ressourcen bleiben). */
     public void onHidden() {
         cancelFrame();
-        frameAvailable.set(false);
+        clearFrameFlags();
         frameState.discard();
+        lightingState.discard();
     }
 
     /** Setzt den Fehlerzustand zurück; der nächste beginFrame baut neu auf. */
@@ -224,69 +344,140 @@ public final class HardwareWorldFrame {
         failureReason = "";
         failureDelivered = false;
         lastSubmitMs = -1f;
-        frameAvailable.set(false);
+        frameSubmitMs = 0f;
+        clearFrameFlags();
         frameState.discard();
+        lightingState.discard();
     }
 
-    /** Gibt alle GPU-/Surface-Ressourcen frei (idempotent, UI-Thread). */
+    /** Gibt alle GPU-/Surface-Ressourcen beider Kanäle frei (idempotent, UI-Thread). */
     public void release() {
         cancelFrame();
         releaseResources();
-        frameAvailable.set(false);
+        clearFrameFlags();
         frameState.discard();
+        lightingState.discard();
         lastSubmitMs = -1f;
+        frameSubmitMs = 0f;
+    }
+
+    private void clearFrameFlags() {
+        synchronized (frameLock) {
+            Channel base = baseChannel;
+            Channel overlay = overlayChannel;
+            if (base != null) {
+                base.frameAvailable.set(false);
+            }
+            if (overlay != null) {
+                overlay.frameAvailable.set(false);
+            }
+        }
     }
 
     private void ensureCreated(int width, int height) {
         releaseResources();
-        renderNode = new RenderNode(NODE_NAME);
-        renderNode.setPosition(0, 0, width, height);
-        hardwareRenderer = new HardwareRenderer();
-        hardwareRenderer.setName(NODE_NAME);
-        hardwareRenderer.setOpaque(true);
-        surfaceTexture = new DetachedSurfaceTexture();
-        surfaceTexture.setDefaultBufferSize(width, height);
-        surface = new Surface(surfaceTexture);
-        hardwareRenderer.setSurface(surface);
-        hardwareRenderer.setContentRoot(renderNode);
-        surfaceTexture.setOnFrameAvailableListener(frameListener, mainHandler);
-        hardwareRenderer.start();
-        bufferWidth = width;
-        bufferHeight = height;
-        recording = false;
+        Channel base = null;
+        Channel overlay = null;
+        try {
+            base = createChannel(NODE_NAME_BASE, true, width, height);
+            overlay = createChannel(NODE_NAME_OVERLAY, false, width, height);
+        } catch (Throwable t) {
+            releaseChannel(base);
+            releaseChannel(overlay);
+            throw t instanceof RuntimeException
+                    ? (RuntimeException) t
+                    : new RuntimeException(t);
+        }
+        synchronized (frameLock) {
+            baseChannel = base;
+            overlayChannel = overlay;
+            base.frameAvailable.set(false);
+            overlay.frameAvailable.set(false);
+        }
+    }
+
+    private Channel createChannel(String name, boolean opaque, int width, int height) {
+        final Channel channel = new Channel(name, opaque);
+        channel.renderNode = new RenderNode(name);
+        channel.renderNode.setPosition(0, 0, width, height);
+        channel.hardwareRenderer = new HardwareRenderer();
+        channel.hardwareRenderer.setName(name);
+        channel.hardwareRenderer.setOpaque(opaque);
+        channel.surfaceTexture = new DetachedSurfaceTexture();
+        channel.surfaceTexture.setDefaultBufferSize(width, height);
+        channel.surface = new Surface(channel.surfaceTexture);
+        channel.hardwareRenderer.setSurface(channel.surface);
+        channel.hardwareRenderer.setContentRoot(channel.renderNode);
+        channel.surfaceTexture.setOnFrameAvailableListener(
+                new SurfaceTexture.OnFrameAvailableListener() {
+                    @Override
+                    public void onFrameAvailable(SurfaceTexture surfaceTexture) {
+                        markFrameAvailable(channel);
+                    }
+                }, mainHandler);
+        channel.hardwareRenderer.start();
+        channel.width = width;
+        channel.height = height;
+        channel.recording = false;
+        return channel;
+    }
+
+    private static void applySize(Channel channel, int width, int height) {
+        if (channel.width == width && channel.height == height) {
+            return;
+        }
+        channel.surfaceTexture.setDefaultBufferSize(width, height);
+        channel.renderNode.setPosition(0, 0, width, height);
+        channel.width = width;
+        channel.height = height;
     }
 
     private void releaseResources() {
-        HardwareRenderer renderer = hardwareRenderer;
-        RenderNode node = renderNode;
-        Surface target = surface;
-        DetachedSurfaceTexture texture = surfaceTexture;
-        hardwareRenderer = null;
-        renderNode = null;
-        surface = null;
-        surfaceTexture = null;
-        bufferWidth = 0;
-        bufferHeight = 0;
-        recording = false;
+        Channel base;
+        Channel overlay;
+        synchronized (frameLock) {
+            base = baseChannel;
+            overlay = overlayChannel;
+            baseChannel = null;
+            overlayChannel = null;
+        }
+        releaseChannel(base);
+        releaseChannel(overlay);
+        frameSubmitMs = 0f;
+    }
+
+    private void releaseChannel(Channel channel) {
+        if (channel == null) {
+            return;
+        }
+        HardwareRenderer renderer = channel.hardwareRenderer;
+        RenderNode node = channel.renderNode;
+        Surface target = channel.surface;
+        DetachedSurfaceTexture texture = channel.surfaceTexture;
+        channel.hardwareRenderer = null;
+        channel.renderNode = null;
+        channel.surface = null;
+        channel.surfaceTexture = null;
+        channel.recording = false;
         // Reihenfolge: Renderer zuerst stoppen/zerstören, dann Surface und
         // SurfaceTexture freigeben (wie AndroidX SurfaceTextureRenderer).
         if (renderer != null) {
             try {
                 renderer.stop();
             } catch (Throwable t) {
-                Log.w(TAG, "HardwareRenderer.stop failed", t);
+                Log.w(TAG, "HardwareRenderer.stop failed (" + channel.name + ")", t);
             }
             try {
                 renderer.destroy();
             } catch (Throwable t) {
-                Log.w(TAG, "HardwareRenderer.destroy failed", t);
+                Log.w(TAG, "HardwareRenderer.destroy failed (" + channel.name + ")", t);
             }
         }
         if (target != null) {
             try {
                 target.release();
             } catch (Throwable t) {
-                Log.w(TAG, "World Surface release failed", t);
+                Log.w(TAG, "World Surface release failed (" + channel.name + ")", t);
             }
         }
         if (texture != null) {
@@ -295,7 +486,7 @@ public final class HardwareWorldFrame {
                     texture.release();
                 }
             } catch (Throwable t) {
-                Log.w(TAG, "World SurfaceTexture release failed", t);
+                Log.w(TAG, "World SurfaceTexture release failed (" + channel.name + ")", t);
             }
         }
         if (node != null) {
@@ -311,9 +502,12 @@ public final class HardwareWorldFrame {
         boolean wasFailed = failed;
         failed = true;
         failureReason = safeReason;
+        cancelFrame();
         releaseResources();
-        frameAvailable.set(false);
+        clearFrameFlags();
         frameState.discard();
+        lightingState.discard();
+        lastSubmitMs = -1f;
         if (!wasFailed) {
             Log.e(TAG, "GPU world path disabled: " + safeReason);
         }
