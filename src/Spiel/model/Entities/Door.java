@@ -36,6 +36,7 @@ public class Door extends NPC implements Usable {
             this.open=true;
             setIcon(' ');
         }
+        MainModel.fogofwarrepaint = true;
         getMain().notifyObserver(Observer.sounds.dooropen);
     }
          @Override

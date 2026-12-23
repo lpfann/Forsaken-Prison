@@ -74,10 +74,26 @@ public class SkeletonArcherTest {
     public void skeletonIsLowHpArcherAtLevelOne() {
         MainModel model = openModel();
         Skelett skeleton = new Skelett(3, 2, 1, 1, model);
-        assertTrue("Skelett muss deutlich schwächer sein", skeleton.getHp() <= 15);
-        assertTrue(skeleton.getHp() >= 8);
+        assertTrue("Skelett muss deutlich schwächer sein", skeleton.getHp() <= 8);
+        assertTrue(skeleton.getHp() >= 6);
         assertTrue(skeleton.getDmg() <= 4);
         assertEquals(10, skeleton.getXp());
+    }
+
+    @Test
+    public void skeletonSeesPlayerPastEntityIcons() {
+        MainModel model = openModel();
+        placePlayer(model, 7, 2);
+        model.map[2][5] = 'C';
+        model.map[2][4] = 'M';
+        Skelett skeleton = new Skelett(3, 2, 1, 1, model);
+        model.getEntities().add(skeleton);
+        model.getEntities().add(model.getPlayer());
+
+        skeleton.doLogic(1_900_000_000L);
+
+        assertTrue(skeleton.isAttacking());
+        assertEquals(1, model.getTempEntities().size());
     }
 
     @Test

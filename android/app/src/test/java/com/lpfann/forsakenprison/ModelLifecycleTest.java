@@ -11,15 +11,15 @@ import static org.junit.Assert.assertTrue;
 public class ModelLifecycleTest {
 
     @Test
-    public void prepareForDisplayRevealsStartingRoomAndDrainsVisitedRooms() {
+    public void prepareForDisplayComputesVisibilityAndMarksRepaint() {
         MainModel model = new MainModel();
         Player player = model.getPlayer();
         int tx = player.getX() / model.getFIELDSIZE();
         int ty = player.getY() / model.getFIELDSIZE();
 
-        // Neues Modell: Fog ist überall schwarz, der Startraum wartet in visitedRooms.
-        assertTrue(model.getFogofwar()[ty][tx]);
-        assertFalse(model.getVisitedRooms().isEmpty());
+        // Neues Modell: Sicht des Spielers ist bereits berechnet, visitedRooms geleert.
+        assertFalse(model.getFogofwar()[ty][tx]);
+        assertTrue(model.getVisitedRooms().isEmpty());
 
         MainModel.dungeonrepaint = false;
         MainModel.fogofwarrepaint = false;

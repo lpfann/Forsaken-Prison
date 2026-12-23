@@ -13,6 +13,11 @@ die Ressourcen unter `../src/resources` werden als Assets unter
   einsammeln; auf dem Boden liegende Items werden mit Glanz hervorgehoben.
 - Skelett-Bogenschützen mit Pfeilgeschossen samt Flugbahn, Trefferfeedback
   und Gegner-Kollisionen; Leichen bleiben als Bodendekoration liegen.
+- Dynamischer Fog-of-War aus Sichtlinie/Sichtradius (16 Kacheln): nur Wände
+  und geschlossene Türen blockieren, Entities nicht; Türen öffnen/schließen
+  zeigt bzw. verdeckt Räume sofort, keine dauerhafte Raumaufdeckung.
+- Schwächere Startmonster (Basis-HP vor Levelskalierung: Ork 14, Troll 8,
+  Skelett 6, Besessener Mönch/Ritter 22).
 - Originale Story-Texte mit überarbeiteter Absatzformatierung und
   lesbarem Zweispalten-/Scroll-Layout.
 - Vollflächiger, randloser Bildschirm mit dynamischem Viewport, großem
@@ -313,6 +318,11 @@ Gegenstände herum.
 - `RGBTest`: Konstanten, Equals/HashCode, Serialisierung.
 - `MainModelSerializationTest`: Save/Load-Roundtrip des echten Spielmodells.
 - `ModelLifecycleTest`: Fog-of-War wird vor dem Anzeigen frisch berechnet.
+- `FogOfWarTest`: dynamische Sichtlinie über offene/geschlossene Türen und
+  Wände, Wanddiagonalen, transparente Entity-Icons, Bewegung ohne dauerhafte
+  Aufdeckung, Sichtradius und Fog-Neuberechnung nach altem Spielstand.
+- `MonsterHpTest`: gesenkte Level-1-Basis-HP und weiterhin steigende HP mit
+  der Dungeonebene.
 - `TouchControlsStateTest`: D-Pad, Sliden, Release, Multi-Touch, Hit-Regionen,
   Licht-/Inventar-/Menü-Buttons oben rechts, Gehalten-Zustand von Angriff/Schuss.
 - `HoldAttackTest`: Auto-Wiederholen von Angriff/Schuss respektiert den

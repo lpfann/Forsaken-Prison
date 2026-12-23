@@ -24,7 +24,7 @@ public class Skelett extends Monster {
    private static final int MAX_RANGE_TILES = 6;
 
    public Skelett(int x1, int y1, int w, int h, MainModel main) {
-      super(0, 0, 8, 3, "Skelett", 'S', main);
+      super(0, 0, 6, 3, "Skelett", 'S', main);
       this.setstartposition(x1, y1, w, h);
       setXp(10);
    }
@@ -51,7 +51,7 @@ public class Skelett extends Monster {
       int sy = getY() / getFIELDSIZE();
       int px = pl.getX() / pl.getFIELDSIZE();
       int py = pl.getY() / pl.getFIELDSIZE();
-      if (!PathFinder.hasLineOfSight(getMain().map, sx, sy, px, py)) {
+      if (!PathFinder.hasSightLine(getMain().map, sx, sy, px, py)) {
          return;
       }
       setWalking(false);

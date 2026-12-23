@@ -141,6 +141,17 @@ public final class PathFinder {
       return true;
    }
 
+   /**
+    * Sichtlinie für Wesen und Schützen: nur Wände ({@code '*'}) und
+    * geschlossene Türen ({@code 'D'}) blockieren. Entity-Icons, Truhen,
+    * Gegenstände und offene Türen sind transparent; die Zielkachel selbst
+    * darf ein Blocker sein.
+    */
+   public static boolean hasSightLine(char[][] map, int fromX, int fromY,
+                                      int toX, int toY) {
+      return Vision.hasLineOfSight(map, fromX, fromY, toX, toY);
+   }
+
    private static boolean inBounds(char[][] map, int x, int y) {
       return map != null && y >= 0 && y < map.length && map[y] != null
               && x >= 0 && x < map[y].length;

@@ -48,6 +48,10 @@ public class MainModel implements Subject, Serializable, Cloneable {
     public static boolean dungeonrepaint = true;
     private int currentDungeonLevel = 1;
     private transient Thread thread;
+    private transient int lastFogPlayerX;
+    private transient int lastFogPlayerY;
+    private transient boolean fogPositionKnown;
+    private transient boolean[][] fogScratch;
     boolean wait = true;
     public final int MAXFPS = 60;
     public final int GAME_TICK = 1000 / MAXFPS;
@@ -93,6 +97,7 @@ public class MainModel implements Subject, Serializable, Cloneable {
 
                 //Fog of War
                 initFogofwar();
+                updateFogofWar();
                 setLast(System.nanoTime());
 
 
@@ -138,24 +143,68 @@ public class MainModel implements Subject, Serializable, Cloneable {
 
         }
     public void updateFogofWar() {
-        while ( !visitedRooms.isEmpty()){
+        if (visitedRooms != null) {
+            visitedRooms.clear();
+        }
+        if (player == null || map == null || map.length == 0) {
+            return;
+        }
+        int height = map.length;
+        boolean[][] scratch = fogScratch;
+        if (scratch == null || scratch.length != height) {
+            scratch = new boolean[height][];
+            fogScratch = scratch;
+        }
+        for (int y = 0; y < height; y++) {
+            int rowWidth = map[y] == null ? 0 : map[y].length;
+            if (scratch[y] == null || scratch[y].length != rowWidth) {
+                scratch[y] = new boolean[rowWidth];
+            }
+        }
+        int px = player.getX() / FIELDSIZE;
+        int py = player.getY() / FIELDSIZE;
+        Vision.computeFog(map, px, py, scratch);
 
-            Room r = visitedRooms.pop();
-            for (int i = r.getY1(); i <= r.getY1() + r.getHoehe(); i++) {
-                for (int j = r.getX1(); j <= r.getX1() + r.getBreite(); j++) {
-                    fogofwar[i][j] = false;
+        boolean sameShape = fogofwar != null && fogofwar.length == height;
+        if (sameShape) {
+            for (int y = 0; y < height; y++) {
+                if (fogofwar[y] == null || fogofwar[y].length != scratch[y].length) {
+                    sameShape = false;
+                    break;
                 }
             }
         }
-
-
-
-
-
-
-
-
-
+        boolean changed = false;
+        if (!sameShape) {
+            boolean[][] replacement = new boolean[height][];
+            for (int y = 0; y < height; y++) {
+                replacement[y] = scratch[y].clone();
+            }
+            fogofwar = replacement;
+            changed = true;
+        } else {
+            for (int y = 0; y < height && !changed; y++) {
+                boolean[] oldRow = fogofwar[y];
+                boolean[] newRow = scratch[y];
+                for (int x = 0; x < newRow.length; x++) {
+                    if (oldRow[x] != newRow[x]) {
+                        changed = true;
+                        break;
+                    }
+                }
+            }
+            if (changed) {
+                for (int y = 0; y < height; y++) {
+                    System.arraycopy(scratch[y], 0, fogofwar[y], 0, scratch[y].length);
+                }
+            }
+        }
+        if (changed) {
+            fogofwarrepaint = true;
+        }
+        lastFogPlayerX = px;
+        lastFogPlayerY = py;
+        fogPositionKnown = true;
     }
 
         /**
@@ -210,10 +259,14 @@ public class MainModel implements Subject, Serializable, Cloneable {
             }
          }
          entities.addAll(spawnedCorpses);
-         //Neuzeichnen des Fog-of-War wenn Flag auf True gesetzt ist
-         if (fogofwarrepaint) {
-            updateFogofWar();
-
+         //Fog-of-War bei Kachelwechsel oder gesetztem Repaint-Flag neu berechnen
+         if (player != null) {
+            int px = player.getX() / FIELDSIZE;
+            int py = player.getY() / FIELDSIZE;
+            if (!fogPositionKnown || px != lastFogPlayerX || py != lastFogPlayerY
+                    || fogofwarrepaint) {
+               updateFogofWar();
+            }
          }
 
          //Benachrichtigen aller Observer
@@ -429,7 +482,9 @@ public class MainModel implements Subject, Serializable, Cloneable {
         }
         /**
          *
-         * @return Ein Array welches Festlegt wo er FogofWar noch ist, bzw wo der Spieler noch nicht war.
+         * @return Ein Array, das den aktuellen Fog-of-War markiert:
+         *         {@code true} = für den Spieler nicht sichtbar,
+         *         {@code false} = aktuell in Sichtlinie/Sichtradius.
          */
         public boolean[][] getFogofwar() {
                 return fogofwar;
