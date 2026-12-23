@@ -181,4 +181,10 @@ public final class LightingLayout {
                 + 0.4 * Math.sin(t * TAU * 1.9 + 1.3);
         return 1.0f + 0.04f * (float) v;
     }
+
+    /** Weicher 0..1-Puls (~1,6 Hz) für den roten Niedrig-HP-Rand. */
+    public static float lowHpPulse(long timeMillis) {
+        double t = timeMillis / 1000.0;
+        return (float) (0.5 - 0.5 * Math.cos(t * TAU * 1.6));
+    }
 }

@@ -61,7 +61,12 @@ Touch (Landscape):
 - **Licht** (oben rechts, links neben Inventar): schaltet die dynamische
   Beleuchtung ein/aus (Standard: an; Zustand wird persistiert). Bei
   ausgeschalteter Beleuchtung ist der Button abgedunkelt und das Spiel zeigt
-  wieder den klassischen hellen Look (Fog-of-War bleibt).
+  wieder den klassischen hellen Look (Fog-of-War bleibt, inklusive weich
+  gefeathertem Nebel). Bei aktiver Beleuchtung: tiefes kühles Ambient,
+  schattenwerfende Lichtmasken für Fackeln (warm) und Spieler (kühl) via
+  DDA-Sichtbarkeit, additive Lichtschicht/Bloom, weicher bilinear skalierter
+  Fog-of-War (1 Pixel pro Tile), dezente Vignette, animiertes Filmkorn und
+  ein pulsierender roter Rand bei ≤ 35 % HP.
 - **Inventar** (oben rechts, links neben Menü): öffnet den Inventar-Bildschirm
   als zentriertes, deckendes Panel (dunkler Scrim dahinter) und pausiert das Spiel. Links stehen
   Waffen (Waffe und Bogen mit Schaden/Reichweite), Rüstungsslots, Werte und Trankvorräte fest sichtbar, rechts die
@@ -125,14 +130,22 @@ Gegenstände herum.
   Viewport, Fog-of-War-Cache, Entities, Effekte, kompaktes zweizeiliges HUD,
   Nachrichtenlog, Touch-Steuerung inkl. Licht-/Inventar-/Menü-Buttons oben
   rechts). Zeichnet optional die dynamische Beleuchtung: Low-Res-Lightmap
-  (320x200, skaliert) mit dunkelblauem Schleier, per `DST_OUT` ausgestanzten
-  Lichtkreisen (Spieler ~4,5 Tiles mit leichtem Atmen, Fackeln ~3,5 Tiles mit
-  deterministischem Flackern), warmen Glow-Bitmaps, 4-Frame-Fackel-Sprites
-  (`src/resources/torch.png`, 8 fps) und Fog-of-War danach. Deaktiviert wird
-  Fackel-Sprite, Schleier und Glow komplett übersprungen.
+  (320x200, skaliert) mit tiefem blauschwarzem Schleier, per `DST_OUT`
+  ausgestanzten, schattenwerfenden Lichtmasken (Spieler ~4,5 Tiles kühl mit
+  leichtem Atmen, Fackeln ~3,6 Tiles warm mit deterministischem Flackern;
+  Masken pro Tile gecacht, Torch-Cache ≤ 64 Einträge), additiver farbiger
+  Lichtschicht + Kern-Bloom, 4-Frame-Fackel-Sprites (`src/resources/torch.png`,
+  8 fps), weichem Fog-of-War (1 Pixel/Tile, bilinear auf Map-Größe skaliert)
+  danach sowie Screen-Post-FX (Vignette, Filmkorn, roter Niedrig-HP-Puls) vor
+  dem HUD. Deaktiviert wird Fackel-Sprite, Schleier, Masken, Glow und Post-FX
+  komplett übersprungen.
+- `LightOcclusion`: reine Java-Helfer für schattenwerfende Lichtmasken
+  (radialer Falloff `1-(d/r)^2` × DDA-Line-of-Sight; Zellen `!= ' '` blockieren,
+  der Ursprung darf seine eigene Zelle verlassen, konservative Eckprüfung
+  gegen Diagonal-Leaks, unit-testbar).
 - `LightingLayout`: reine Java-Helfer für deterministische Fackelpositionen
   (Wand-Tiles an Boden, Abstand ≥ 4 Tiles, nicht an Türen), Sichtbarkeit über
-  Fog-of-War, Flacker-/Puls-Kurven und Flammen-Frame (unit-testbar).
+  Fog-of-War, Flacker-/Puls-/Niedrig-HP-Kurven und Flammen-Frame (unit-testbar).
 - Visuelle Animationen (`GameView` + `AnimationMath`): rein aus Snapshots
   abgeleitet, ohne Spielzustand zu ändern — Truhen-Pop mit goldenem Flash und
   Funken (~650 ms), Tür-Dunst/Warm-Flash (~350 ms), grüner Heil-Ring mit
@@ -173,7 +186,11 @@ Gegenstände herum.
 - `HoldAttackTest`: Auto-Wiederholen von Angriff/Schuss respektiert den
   Modell-Cooldown (mehrere Treffer, schnelleres Polling umgeht ihn nicht).
 - `LightingLayoutTest`: deterministische Fackelplatzierung/Abstände,
-  Wand-/Tür-Regeln, Fog-Sichtbarkeit, Flacker-/Puls-Grenzen, Flammen-Frames.
+  Wand-/Tür-Regeln, Fog-Sichtbarkeit, Flacker-/Puls-Grenzen, Niedrig-HP-Puls,
+  Flammen-Frames.
+- `LightOcclusionTest`: offene Korridore, Wandblockade, Diagonal-Leaks,
+  wandmontierte Fackel-Ursprünge, Radius-/Falloff-Monotonie, Determinismus,
+  null/leere Karten.
 - `AnimationMathTest`: Übergangserkennung (Truhe/Tür/HP), Fortschritts- und
   Partikelkurven, deterministische Partikel-Hashes, Todes-Puff nur bei
   verschwundenen (nicht laufenden) Monstern.

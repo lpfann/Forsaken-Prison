@@ -146,6 +146,21 @@ public class LightingLayoutTest {
     }
 
     @Test
+    public void lowHpPulseStaysBetweenZeroAndOneAndAnimates() {
+        float min = Float.MAX_VALUE;
+        float max = Float.MIN_VALUE;
+        for (long t = 0; t < 4000; t += 13) {
+            float v = LightingLayout.lowHpPulse(t);
+            assertTrue("Puls außerhalb 0..1: " + v, v >= 0f && v <= 1f);
+            min = Math.min(min, v);
+            max = Math.max(max, v);
+        }
+        assertTrue(min < 0.05f);
+        assertTrue(max > 0.95f);
+        assertTrue(LightingLayout.lowHpPulse(0L) != LightingLayout.lowHpPulse(310L));
+    }
+
+    @Test
     public void flameFrameCyclesThroughFourFramesAtEightFps() {
         assertEquals(0, LightingLayout.flameFrame(0L, 8f));
         assertEquals(0, LightingLayout.flameFrame(120L, 8f));
