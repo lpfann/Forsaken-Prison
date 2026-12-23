@@ -23,7 +23,8 @@ public class InventoryDollLayoutTest {
                                                InventoryLayout layout) {
         int panelWidthDp = Math.round(contentWidthDp * InventoryLayout.PANEL_SIZE_FRACTION);
         int leftPaneWidthDp = layout.leftPaneWidthDp(panelWidthDp);
-        return InventoryDollLayout.compute(layout, leftPaneWidthDp);
+        int leftContentWidthDp = Math.max(0, leftPaneWidthDp - layout.scrollbarInsetDp);
+        return InventoryDollLayout.compute(layout, leftContentWidthDp);
     }
 
     @Test
@@ -32,7 +33,8 @@ public class InventoryDollLayoutTest {
             InventoryLayout layout = InventoryLayout.forContent(vp[0], vp[1]);
             InventoryDollLayout geo = compute(vp[0], vp[1], layout);
             int panelWidthDp = Math.round(vp[0] * InventoryLayout.PANEL_SIZE_FRACTION);
-            int paneWidth = layout.leftPaneWidthDp(panelWidthDp);
+            int paneWidth = layout.leftPaneWidthDp(panelWidthDp) - layout.scrollbarInsetDp;
+            assertEquals(7, layout.scrollbarInsetDp);
             assertEquals("pane width", paneWidth, geo.paneWidthDp);
             assertEquals("content height", layout.leftContentHeightDp(1),
                     geo.contentHeightDp);
@@ -107,13 +109,65 @@ public class InventoryDollLayoutTest {
         for (float[] vp : VIEWPORTS) {
             InventoryLayout layout = InventoryLayout.forContent(vp[0], vp[1]);
             InventoryDollLayout geo = compute(vp[0], vp[1], layout);
-            assertTrue("socket width " + vp[0] + "x" + vp[1], geo.socketWidthDp >= 79);
+            assertTrue("socket width " + vp[0] + "x" + vp[1], geo.socketWidthDp >= 77);
             assertTrue("center width " + vp[0] + "x" + vp[1],
                     geo.centerWidthDp >= geo.socketWidthDp);
             assertTrue("text width " + vp[0] + "x" + vp[1],
                     geo.socketTextWidthDp() >= 70);
             assertEquals(geo.socketWidthDp - 2 * layout.socketPaddingH,
                     geo.socketTextWidthDp());
+        }
+    }
+
+    @Test
+    public void longSocketNamesFitAtMinimumSizeWithTwoReservedLines() {
+        // Regression: "Nieten-Handschuhe" und "RundesEisenschild" dürfen bei
+        // 7sp in normalen und kompakten Sockets weder geclippt noch zu eng sein.
+        // Konservative Breitenschätzung (0,65 * sp pro Zeichen) für die langen
+        // Namen, die zuvor abgeschnitten wurden.
+        String[] names = {"Nieten-Handschuhe", "RundesEisenschild",
+                "Eisenplatten-Handschuhe", "Gehärtetes Rundes Eisenschild"};
+        float[][] viewports = {{914f, 411f}, {640f, 360f}};
+        for (float[] vp : viewports) {
+            InventoryLayout layout = InventoryLayout.forContent(vp[0], vp[1]);
+            InventoryDollLayout geo = compute(vp[0], vp[1], layout);
+            float minSp = layout.dollMinTextSp;
+            assertEquals(7f, minSp, 0.0001f);
+            // "RundesEisenschild" ist das längste unteilbare Wort (17 Zeichen).
+            int needed = (int) Math.ceil(17f * 0.65f * minSp);
+            assertTrue("socket text width " + vp[0] + "x" + vp[1]
+                    + " needs " + needed + " has " + geo.socketTextWidthDp(),
+                    geo.socketTextWidthDp() >= needed);
+            // Zwei Zeilen bei Mindestschriftgröße sind reserviert, längere
+            // Namen mit Leerzeichen/Bindestrich dürfen umbrechen.
+            assertTrue("two-line name height at " + vp[0] + "x" + vp[1],
+                    layout.dollNameHeight >= Math.ceil(2f * minSp * 1.2f));
+            for (String name : names) {
+                String[] segments = name.split("[\\s-]+");
+                String longest = "";
+                for (String segment : segments) {
+                    if (segment.length() > longest.length()) {
+                        longest = segment;
+                    }
+                }
+                int lineWidth = (int) Math.ceil(longest.length() * 0.65f * minSp);
+                assertTrue("segment '" + longest + "' at " + vp[0] + "x" + vp[1],
+                        lineWidth <= geo.socketTextWidthDp());
+                // Längere Namen passen bei Mindestschriftgröße in zwei Zeilen.
+                int totalWidth = (int) Math.ceil(name.length() * 0.65f * minSp);
+                assertTrue("two lines for '" + name + "' at " + vp[0] + "x" + vp[1],
+                        totalWidth <= 2 * geo.socketTextWidthDp());
+            }
+            // Maximale Schriftgrößen der Sockets bleiben unverändert lesbar.
+            if (layout.compact) {
+                assertEquals(12f, layout.dollNameSp, 0.0001f);
+                assertEquals(11f, layout.dollStatSp, 0.0001f);
+                assertEquals(9f, layout.dollSlotLabelSp, 0.0001f);
+            } else {
+                assertEquals(13f, layout.dollNameSp, 0.0001f);
+                assertEquals(12f, layout.dollStatSp, 0.0001f);
+                assertEquals(10.5f, layout.dollSlotLabelSp, 0.0001f);
+            }
         }
     }
 

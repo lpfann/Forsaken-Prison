@@ -957,6 +957,14 @@ public class MainActivity extends Activity implements GameView.Listener {
         return iv;
     }
 
+    private ScrollView createInventoryScroll() {
+        ScrollView scroll = new ScrollView(this, null, 0, R.style.InventoryScrollbar);
+        scroll.setVerticalScrollBarEnabled(true);
+        scroll.setScrollbarFadingEnabled(false);
+        scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        return scroll;
+    }
+
     private void enableAutoSize(TextView tv, float minSp, float maxSp) {
         int min = Math.max(1, Math.round(minSp));
         int max = Math.max(min, Math.round(maxSp));
@@ -1077,10 +1085,7 @@ public class MainActivity extends Activity implements GameView.Listener {
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.HORIZONTAL);
 
-        inventoryEquipmentScroll = new ScrollView(this);
-        inventoryEquipmentScroll.setVerticalScrollBarEnabled(true);
-        inventoryEquipmentScroll.setScrollbarFadingEnabled(false);
-        inventoryEquipmentScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        inventoryEquipmentScroll = createInventoryScroll();
         inventoryEquipmentContent = new FrameLayout(this);
         inventoryEquipmentScroll.addView(inventoryEquipmentContent,
                 new ScrollView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
@@ -1124,13 +1129,10 @@ public class MainActivity extends Activity implements GameView.Listener {
         rightPane.addView(listDivider, ldlp);
 
         FrameLayout listArea = new FrameLayout(this);
-        inventoryItemsScroll = new ScrollView(this);
-        inventoryItemsScroll.setVerticalScrollBarEnabled(true);
-        inventoryItemsScroll.setScrollbarFadingEnabled(false);
-        inventoryItemsScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        inventoryItemsScroll = createInventoryScroll();
         inventoryItemsList = new LinearLayout(this);
         inventoryItemsList.setOrientation(LinearLayout.VERTICAL);
-        inventoryItemsList.setPadding(0, dp(3), 0, dp(3));
+        inventoryItemsList.setPadding(0, dp(4), 0, dp(m.itemListBottomPadding));
         inventoryItemsScroll.addView(inventoryItemsList, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         listArea.addView(inventoryItemsScroll, new FrameLayout.LayoutParams(
@@ -1216,7 +1218,8 @@ public class MainActivity extends Activity implements GameView.Listener {
         float contentWidthDp = inventoryContentWidthDp > 0f ? inventoryContentWidthDp : 914f;
         int panelWidthDp = Math.round(contentWidthDp * InventoryLayout.PANEL_SIZE_FRACTION);
         int leftPaneWidthDp = m.leftPaneWidthDp(panelWidthDp);
-        InventoryDollLayout geo = InventoryDollLayout.compute(m, leftPaneWidthDp);
+        int leftContentWidthDp = Math.max(0, leftPaneWidthDp - m.scrollbarInsetDp);
+        InventoryDollLayout geo = InventoryDollLayout.compute(m, leftContentWidthDp);
         inventoryEquipmentContent.setLayoutParams(new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(geo.contentHeightDp)));
 
@@ -1320,7 +1323,7 @@ public class MainActivity extends Activity implements GameView.Listener {
         slot.setSingleLine(true);
         slot.setEllipsize(null);
         slot.setGravity(Gravity.CENTER_VERTICAL);
-        enableAutoSize(slot, 7.5f, m.dollSlotLabelSp);
+        enableAutoSize(slot, m.dollMinTextSp, m.dollSlotLabelSp);
         LinearLayout.LayoutParams slotLp = new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         slotLp.leftMargin = dp(3);
@@ -1331,12 +1334,13 @@ public class MainActivity extends Activity implements GameView.Listener {
         TextView nameView = createText(name, m.dollNameSp,
                 empty ? COLOR_INV_MUTED : COLOR_INV_CREAM, true, !empty);
         nameView.setIncludeFontPadding(false);
-        nameView.setSingleLine(true);
+        nameView.setSingleLine(false);
+        nameView.setMaxLines(2);
         nameView.setEllipsize(null);
         nameView.setGravity(Gravity.CENTER_VERTICAL);
         enableAutoSize(nameView, m.dollMinTextSp, m.dollNameSp);
         card.addView(nameView, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(m.dollNameHeight)));
 
         if (stat != null && !stat.isEmpty()) {
             TextView statView = createText(stat, m.dollStatSp,
@@ -1443,6 +1447,11 @@ public class MainActivity extends Activity implements GameView.Listener {
         row.setBackground(makeItemRowBackground(index));
 
         row.addView(iconView(itemIcon(item), m.itemIconDp));
+
+        LinearLayout labelColumn = new LinearLayout(this);
+        labelColumn.setOrientation(LinearLayout.VERTICAL);
+        labelColumn.setGravity(Gravity.CENTER_VERTICAL);
+
         TextView label = createText(InventoryText.rowLabel(item),
                 m.itemTextSp, COLOR_INV_CREAM, true, true);
         label.setIncludeFontPadding(false);
@@ -1450,12 +1459,29 @@ public class MainActivity extends Activity implements GameView.Listener {
         label.setSingleLine(false);
         label.setMaxLines(2);
         label.setEllipsize(null);
-        enableAutoSize(label, Math.max(9.5f, m.itemTextSp - 4f), m.itemTextSp);
+        enableAutoSize(label, 9f, m.itemTextSp);
+        labelColumn.addView(label, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(m.itemLabelHeight)));
+
+        String detailText = InventoryText.rowDetail(item);
+        if (detailText != null && !detailText.isEmpty()) {
+            TextView detail = createText(detailText, m.itemDetailTextSp,
+                    COLOR_INV_GOLD_BRIGHT, true, false);
+            detail.setIncludeFontPadding(false);
+            detail.setGravity(Gravity.CENTER_VERTICAL);
+            detail.setSingleLine(true);
+            detail.setEllipsize(null);
+            enableAutoSize(detail, 9f, m.itemDetailTextSp);
+            labelColumn.addView(detail, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
+
         LinearLayout.LayoutParams labelLp = new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
         labelLp.leftMargin = dp(m.itemLabelGapLeft);
         labelLp.rightMargin = dp(m.itemLabelGapRight);
-        row.addView(label, labelLp);
+        row.addView(labelColumn, labelLp);
 
         Button use = createInventoryButton("Benutzen");
         styleInventoryRowButton(use);

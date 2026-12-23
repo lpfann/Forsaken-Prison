@@ -3,11 +3,15 @@ package com.lpfann.forsakenprison;
 import org.junit.Test;
 
 import Spiel.model.Entities.Items.Armor.BodyArmor;
+import Spiel.model.Entities.Items.Heiltrank;
 import Spiel.model.Entities.Items.Kurzbogen;
+import Spiel.model.Entities.Items.Manatrank;
 import Spiel.model.Entities.Items.Meisterbogen;
 import Spiel.model.Entities.Items.Schwert;
+import Spiel.model.Entities.Items.Trank;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 
 public class InventoryTextTest {
 
@@ -16,6 +20,27 @@ public class InventoryTextTest {
         assertEquals("Dolch +1", InventoryText.rowLabel(new Schwert.Dolch()));
         assertEquals("Leichtes Hemd +1", InventoryText.rowLabel(new BodyArmor.LHemd()));
         assertEquals("Lederrüstung +4", InventoryText.rowLabel(new BodyArmor.Lederruestung()));
+        assertEquals("Kurzschwert +2", InventoryText.rowLabel(new Schwert.Kurzschwert()));
+        assertEquals("Kleiner Heiltrank", InventoryText.rowLabel(
+                new Heiltrank(Trank.Size.KLEIN, null)));
+        assertFalse(InventoryText.rowLabel(new Heiltrank(Trank.Size.KLEIN, null))
+                .contains("null"));
+    }
+
+    @Test
+    public void rowDetailShowsConsistentStatLineForEveryItemKind() {
+        assertEquals("Schaden: 2", InventoryText.rowDetail(new Schwert.Kurzschwert()));
+        assertEquals("Schaden: 8, Rw: 8", InventoryText.rowDetail(new Meisterbogen()));
+        assertEquals("4 Def", InventoryText.rowDetail(new BodyArmor.Lederruestung()));
+        assertEquals("Heilung: 20 HP", InventoryText.rowDetail(
+                new Heiltrank(Trank.Size.KLEIN, null)));
+        assertEquals("Heilung: 100 HP", InventoryText.rowDetail(
+                new Heiltrank(Trank.Size.GROß, null)));
+        assertEquals("Mana: 50 MP", InventoryText.rowDetail(
+                new Manatrank(Trank.Size.MITTEL)));
+        // Kurzschwert +2 hat eine eigene zweite Zeile.
+        assertEquals("Kurzschwert +2", InventoryText.rowLabel(new Schwert.Kurzschwert()));
+        assertEquals("Schaden: 2", InventoryText.rowDetail(new Schwert.Kurzschwert()));
     }
 
     @Test
@@ -34,8 +59,9 @@ public class InventoryTextTest {
                 InventoryText.bowLabel(new Kurzbogen(), "Kein Bogen"));
         assertEquals("Meisterbogen 8 Schaden, Rw 8",
                 InventoryText.bowLabel(new Meisterbogen(), "Kein Bogen"));
-        assertEquals("Meisterbogen +8 Schaden, Rw 8",
+        assertEquals("Meisterbogen +8",
                 InventoryText.rowLabel(new Meisterbogen()));
+        assertEquals("Schaden: 8, Rw: 8", InventoryText.rowDetail(new Meisterbogen()));
     }
 
     @Test
@@ -63,7 +89,7 @@ public class InventoryTextTest {
         assertEquals("Kein Bogen", InventoryText.bowName(null, "Kein Bogen"));
         assertEquals("", InventoryText.bowStat(null));
         assertEquals("Meisterbogen", InventoryText.bowName(new Meisterbogen(), "Kein Bogen"));
-        assertEquals("8 Schaden, Rw 8", InventoryText.bowStat(new Meisterbogen()));
+        assertEquals("Schaden: 8, Rw: 8", InventoryText.bowStat(new Meisterbogen()));
 
         assertEquals("Kein Helm", InventoryText.armorName(null, "Kein Helm"));
         assertEquals("", InventoryText.armorStat(null));

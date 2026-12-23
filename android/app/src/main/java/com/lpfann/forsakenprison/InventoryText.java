@@ -2,7 +2,10 @@ package com.lpfann.forsakenprison;
 
 import Spiel.model.Entities.Items.Armor.Armor;
 import Spiel.model.Entities.Items.Bogen;
+import Spiel.model.Entities.Items.Heiltrank;
 import Spiel.model.Entities.Items.Item;
+import Spiel.model.Entities.Items.Manatrank;
+import Spiel.model.Entities.Items.Trank;
 import Spiel.model.Entities.Items.Waffe;
 
 /**
@@ -13,9 +16,74 @@ public final class InventoryText {
     private InventoryText() {
     }
 
-    /** Zeilenbeschriftung wie im Desktop-ItemListRenderer: "Name +Stat". */
+    /**
+     * Erste Zeile einer Rucksack-Karte: "Name +Stat", bei Tränken nur der
+     * Name (deren showStat() ist null) und bei Bögen "Name +Schaden".
+     */
     public static String rowLabel(Item item) {
-        return item.getName() + " +" + item.showStat();
+        if (item == null) {
+            return "";
+        }
+        String name = item.getName() == null ? "" : item.getName();
+        if (item instanceof Bogen) {
+            return name + " +" + ((Bogen) item).getDamage();
+        }
+        String stat = item.showStat();
+        if (stat == null || stat.isEmpty()) {
+            return name;
+        }
+        return name + " +" + stat;
+    }
+
+    /**
+     * Zweite, konsistente Stat-/Beschreibungszeile einer Rucksack-Karte:
+     * Waffen "Schaden: X", Bögen "Schaden: X, Rw: Y", Rüstung "X Def",
+     * Tränke mit Heil-/Manawirkung.
+     */
+    public static String rowDetail(Item item) {
+        if (item == null) {
+            return "";
+        }
+        if (item instanceof Waffe) {
+            return weaponStat((Waffe) item);
+        }
+        if (item instanceof Bogen) {
+            return bowStat((Bogen) item);
+        }
+        if (item instanceof Armor) {
+            return armorStat((Armor) item);
+        }
+        if (item instanceof Trank) {
+            return potionDetail((Trank) item);
+        }
+        String stat = item.showStat();
+        return stat == null || stat.isEmpty() ? "Gegenstand" : stat;
+    }
+
+    static String potionDetail(Trank potion) {
+        if (potion == null) {
+            return "";
+        }
+        int amount;
+        switch (potion.getSize()) {
+            case MITTEL:
+                amount = 50;
+                break;
+            case GROß:
+                amount = 100;
+                break;
+            case KLEIN:
+            default:
+                amount = 20;
+                break;
+        }
+        if (potion instanceof Heiltrank) {
+            return "Heilung: " + amount + " HP";
+        }
+        if (potion instanceof Manatrank) {
+            return "Mana: " + amount + " MP";
+        }
+        return "Trank";
     }
 
     public static String weaponName(Waffe weapon) {
@@ -46,7 +114,10 @@ public final class InventoryText {
     }
 
     public static String bowStat(Bogen bogen) {
-        return bogen == null ? "" : bogen.showStat();
+        if (bogen == null) {
+            return "";
+        }
+        return "Schaden: " + bogen.getDamage() + ", Rw: " + bogen.getRange();
     }
 
     public static String armorLabel(Armor armor, String emptyText) {

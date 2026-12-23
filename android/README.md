@@ -7,6 +7,24 @@ die Ressourcen unter `../src/resources` werden als Assets unter
 `resources/...` verpackt. Es gibt keine AndroidX- oder Drittanbieter-Abhängigkeiten
 (nur JUnit für Unit-Tests).
 
+## Version 1.4.0 – Funktionen im Überblick
+
+- Aufhebbare Gegenstände (Schlüssel, Münzen, Herzen, Tränke) per Überlaufen
+  einsammeln; auf dem Boden liegende Items werden mit Glanz hervorgehoben.
+- Skelett-Bogenschützen mit Pfeilgeschossen samt Flugbahn, Trefferfeedback
+  und Gegner-Kollisionen; Leichen bleiben als Bodendekoration liegen.
+- Originale Story-Texte mit überarbeiteter Absatzformatierung und
+  lesbarem Zweispalten-/Scroll-Layout.
+- Vollflächiger, randloser Bildschirm mit dynamischem Viewport, großem
+  HP-HUD, Safe-Insets und dunklem Dungeon-Void außerhalb der Karte; der
+  Spieler bleibt auch an Kartenecken mittig im Viewport.
+- Dynamische Beleuchtung (schattenwerfende Fackeln/Spielerlicht),
+  Atmosphäre, Partikel, Wetter-/Boden-Prozedurdeko sowie Dungeon-/Gefängnis-Props.
+- Sichtbare Rüstung am Spieler-Sprite (Helm, Torso, Handschuhe, Stiefel,
+  Schild) mit Tier-Tönung; Diablo-artiges Paper-Doll-Inventar mit sieben
+  Ausrüstungs-Sockets, Werte-Leiste, Item-Karten mit konsistenter
+  Stat-Zeile, sichtbarer Scrollleiste und dauerhaft lesbaren Socket-Namen.
+
 ## Build
 
 Voraussetzungen:
@@ -85,17 +103,23 @@ Touch (Landscape):
   Itemname und Stat/Def (leer z. B. „Kein Helm“); darunter liegt eine
   Werte-Leiste mit Verteidigung/Schaden/Münzen und den Trankvorräten
   (Klein/Mittel/Groß mit Icons). Rechts befindet sich der scrollbare
-  Rucksack mit Item-Anzahl im Kopf, Item-Karten (Icon, Name +Stat,
-  Benutzen/Verkaufen) und zentriertem Leerzustand „Inventar ist leer“;
-  Schließen sitzt im Header. Schließen setzt das Spiel fort; das Spiel bleibt
-  pausiert, solange das Inventar offen ist. Pausenmenü und Inventar stapeln
-  sich nicht. `InventoryLayout` wählt anhand der tatsächlichen Inhaltsgröße
-  in dp das Standard-Layout (breite Screens, z. B. 2400x1080, 16sp Itemnamen,
-  15sp Buttons) oder ein kompaktes Layout (z. B. 1920x1080@420 und
-  1280x720@320, kleinere Schriften/Icons, 54dp-Zeilen) mit automatisch
-  verkleinerten langen Namen statt Ellipsen; `InventoryDollLayout` liefert
-  die reine Socket-/Doll-Geometrie, links und rechts scrollen bei Bedarf
-  unabhängig mit sichtbarer Scrollleiste. Der Paper-Doll samt Sockets trägt
+  Rucksack mit Item-Anzahl im Kopf, Item-Karten (Icon, Name +Stat sowie
+  konsistenter zweiter Zeile: Waffen „Schaden: X“, Bögen „Schaden: X, Rw: Y“,
+  Rüstung „X Def“, Tränke mit Heil-/Manawirkung; Benutzen/Verkaufen) und
+  zentriertem Leerzustand „Inventar ist leer“; Schließen sitzt im Header.
+  Schließen setzt das Spiel fort; das Spiel bleibt pausiert, solange das
+  Inventar offen ist. Pausenmenü und Inventar stapeln sich nicht.
+  `InventoryLayout` wählt anhand der tatsächlichen Inhaltsgröße in dp das
+  Standard-Layout (breite Screens, z. B. 2400x1080, 16sp Itemnamen,
+  15sp Buttons, 66dp-Zeilen) oder ein kompaktes Layout (z. B. 1920x1080@420
+  und 1280x720@320, kleinere Schriften/Icons, 56dp-Zeilen) mit automatisch
+  verkleinerten langen Namen statt Ellipsen; Socket-Namen dürfen bei
+  Bedarf auf zwei Zeilen umbrechen und schrumpfen bis auf 7sp statt zu
+  clippen. Der Rucksack hat unten 10–12dp Puffer und beide Spalten nutzen
+  eine 7dp breite, goldene Scrollleiste mit dunklem Track; der
+  Scrollleisten-Inset ist in `InventoryLayout.scrollbarInsetDp` eingerechnet.
+  `InventoryDollLayout` liefert die reine Socket-/Doll-Geometrie, links und
+  rechts scrollen bei Bedarf unabhängig. Der Paper-Doll samt Sockets trägt
   eine Accessibility-Zusammenfassung der Ausrüstung.
 - **Menü** (oben rechts): Pausenmenü (Weiterspielen, Speichern, Laden, Hilfe,
   Credits, Zum Hauptmenü, Licht: An/Aus, Beenden).
@@ -153,8 +177,8 @@ Gegenstände herum.
   Licht-/Inventar-/Menü-Buttons oben rechts). Der Viewport zeigt immer 10
   vertikale Tiles (quadratische Pixel, `ViewportMath`), die sichtbare Breite
   folgt aus dem echten View-Seitenverhältnis (z. B. 20:9 → ~22,2 Tiles,
-  16:10 → 16 Tiles); die Kamera zentriert den Spieler und klemmt an die
-  Kartengrenzen (kleinere Karten werden zentriert), außerhalb der Karte
+  16:10 → 16 Tiles); die Kamera zentriert den Spieler immer exakt im
+  Viewport (auch an Kartenecken, ohne Klemmen), außerhalb der Karte
   erscheint dunkler Dungeon-Void statt UI-Grau. Das HUD (`HudLayout`) zeigt
   links oben ein großes Herz (~28–32 dp), große HP-Zeile (~20–23 sp), einen
   runden roten Gesundheitsbalken (12–13 dp hoch, ~228–240 dp breit, mit
@@ -250,10 +274,10 @@ Gegenstände herum.
 - `SoundPlayer`/`SoundRule`: Android-SoundPool-Observer bzw. reine
   Nachbildung der Desktop-Soundlogik (Schrittschritt-Kadenz, unit-testbar).
 - `InventoryText`: reine Textformatierung für den Inventar-Bildschirm
-  (Socket-Namen/-Stats, Zeilenlabels, Werte-Zusammenfassung,
-  Accessibility-Ausrüstungsübersicht; unit-testbar); Icons werden gecacht
-  aus `items1.png` und `items/<Typ> (<n>).png`, der Doll-Sprite aus Frame 0
-  von `new-player.png`.
+  (Socket-Namen/-Stats, Zeilenlabels plus konsistente zweite Stat-/
+  Beschreibungszeile, Werte-Zusammenfassung, Accessibility-Ausrüstungsübersicht;
+  unit-testbar); Icons werden gecacht aus `items1.png` und
+  `items/<Typ> (<n>).png`, der Doll-Sprite aus Frame 0 von `new-player.png`.
 - `InventoryLayout`: reine dp-Metriken für das Inventar (Standard vs. kompakt,
   Panel/Header, Doll-/Socket-Maße, Werte-Leiste, Rucksack-Zeilen und
   -Buttons, Höhenbudget, unit-testbar).
@@ -264,7 +288,7 @@ Gegenstände herum.
   Vignette und Rüstungs-Tönung nach `ArmorVisual`-Tier.
 - `ViewportMath`: reine Java-Helfer für den randlosen Viewport (10 feste
   Zeilen, breitenabhängige Spaltenzahl, quadratischer Tile-Maßstab,
-  Kamera-Zentrierung/Klemmen an Kartengrenzen, Zentrierung kleiner Karten,
+  Kamera-Zentrierung des Spielers ohne Klemmen an Kartengrenzen,
   dynamische Lightmap-Breite mit einheitlichem Pixelmaßstab; unit-testbar).
 - `HudLayout`: reine dp-Metriken für das HP-HUD (Standard vs. kompakt unter
   700 dp Breite, Herz-/HP-Schrift-/Balkenmaße, Abstand zu den
@@ -297,8 +321,8 @@ Gegenstände herum.
   Wand-/Tür-Regeln, Fog-Sichtbarkeit, Flacker-/Puls-Grenzen, Niedrig-HP-Puls,
   Flammen-Frames.
 - `ViewportMathTest`: 2400x1080/1280x720/1920x1080/1280x800,
-  Tile-Maßstab, alle vier Kameraränder, mittiger Spieler, kleine Karten,
-  winzige/schiefe Größen, Lightmap-Seitenverhältnis.
+  Tile-Maßstab, Spieler mittig an allen vier Kamerarändern ohne Klemmen,
+  kleine Karten, winzige/schiefe Größen, Lightmap-Seitenverhältnis.
 - `HudLayoutTest`: HUD-Geometrie für 2400x1080@420, 1280x720@320 (kompakt),
   1920x1080@420, Safe-Insets, Balken-/Icon-Grenzen und Nicht-Überlappung mit
   den Top-Right-Buttons.
@@ -327,8 +351,9 @@ Gegenstände herum.
   Idle-Bob.
 - `StoryLayoutTest`: Zweispalten-/Scroll-Umschaltung, Höhenbudget für
   2400x1080 und 1920x1080@420, Panelbreite innerhalb des Screens.
-- `InventoryTextTest`: Item-/Waffen-/Bogen-/Rüstungstexte, Socket-Name/Stat-
-  Trennung und Accessibility-Ausrüstungsübersicht des Inventars.
+- `InventoryTextTest`: Item-/Waffen-/Bogen-/Rüstungstexte, konsistente
+  zweite Stat-/Beschreibungszeile (inkl. Tränke), Socket-Name/Stat-Trennung
+  und Accessibility-Ausrüstungsübersicht des Inventars.
 - `InventoryLayoutTest`: Standard-/Kompaktwahl, Panel-/Spaltenbreiten,
   Zeilen-/Button-/Schriftmaße und Höhenbudget für 2400x1080, 1920x1080@420,
   1280x720@320, 600x340 und winzige Flächen.

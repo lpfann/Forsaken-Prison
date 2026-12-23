@@ -7,4 +7,13 @@
         <item name="android:windowActionBar">false</item>
         <item name="android:windowNoTitle">true</item>
     </style>
+
+    <style name="InventoryScrollbar">
+        <item name="android:scrollbarSize">7dp</item>
+        <item name="android:scrollbarStyle">insideInset</item>
+        <item name="android:scrollbarFadeDuration">0</item>
+        <item name="android:scrollbarDefaultDelayBeforeFade">0</item>
+        <item name="android:scrollbarThumbVertical">@drawable/inventory_scrollbar_thumb</item>
+        <item name="android:scrollbarTrackVertical">@drawable/inventory_scrollbar_track</item>
+    </style>
 </resources>

@@ -44,45 +44,29 @@ public final class ViewportMath {
     }
 
     /**
-     * Kamera-X (linke Weltkante) für eine Spielermitte. Kleiner als die Welt:
-     * an die Kartenränder geklemmt. Ist die Karte schmaler als der Viewport,
-     * wird sie mittig zentriert (negativer Offset).
+     * Kamera-X (linke Weltkante) für eine Spielermitte. Der Spieler bleibt
+     * immer exakt in der Mitte des Viewports, auch an oder nahe den
+     * Kartengrenzen; außerhalb der Karte zeigt der View den dunklen Void.
      */
-    public static float viewportX(float playerCenterX, float mapWidthLogical, float worldW) {
-        if (worldW <= 0f) {
+    public static float viewportX(float playerCenterX, float worldW) {
+        if (worldW <= 0f || !Float.isFinite(worldW)) {
             return 0f;
         }
-        if (mapWidthLogical <= worldW) {
-            return (mapWidthLogical - worldW) / 2f;
-        }
-        float max = mapWidthLogical - worldW;
-        float v = playerCenterX - worldW / 2f;
-        if (v < 0f) {
+        if (!Float.isFinite(playerCenterX)) {
             return 0f;
         }
-        if (v > max) {
-            return max;
-        }
-        return v;
+        return playerCenterX - worldW / 2f;
     }
 
     /** Kamera-Y (obere Weltkante), analog zu {@link #viewportX}. */
-    public static float viewportY(float playerCenterY, float mapHeightLogical, float worldH) {
-        if (worldH <= 0f) {
+    public static float viewportY(float playerCenterY, float worldH) {
+        if (worldH <= 0f || !Float.isFinite(worldH)) {
             return 0f;
         }
-        if (mapHeightLogical <= worldH) {
-            return (mapHeightLogical - worldH) / 2f;
-        }
-        float max = mapHeightLogical - worldH;
-        float v = playerCenterY - worldH / 2f;
-        if (v < 0f) {
+        if (!Float.isFinite(playerCenterY)) {
             return 0f;
         }
-        if (v > max) {
-            return max;
-        }
-        return v;
+        return playerCenterY - worldH / 2f;
     }
 
     /**

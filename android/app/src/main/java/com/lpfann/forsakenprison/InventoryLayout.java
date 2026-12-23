@@ -31,6 +31,8 @@ final class InventoryLayout {
     final float rightWeight;
     final int dividerWidth;
     final int dividerMargin;
+    /** Breite der Inside-Inset-Scrollleiste (muss zu InventoryScrollbar passen). */
+    final int scrollbarInsetDp;
 
     // Linke Spalte: Paper-Doll + Ausrüstungs-Sockets + Werte-Leiste.
     final int leftPanePaddingH;
@@ -45,6 +47,7 @@ final class InventoryLayout {
     final float dollNameSp;
     final float dollStatSp;
     final float dollMinTextSp;
+    final int dollNameHeight;
     final int socketCornerDp;
     final int socketPaddingH;
     final int socketPaddingV;
@@ -71,12 +74,15 @@ final class InventoryLayout {
     final int itemIconDp;
     final int itemLabelGapLeft;
     final int itemLabelGapRight;
+    final int itemLabelHeight;
+    final int itemListBottomPadding;
     final int itemButtonWidth;
     final int itemButtonHeight;
     final float itemButtonTextSp;
     final int itemButtonPadH;
     final int itemButtonGap;
     final float itemTextSp;
+    final float itemDetailTextSp;
     final float emptyTextSp;
 
     private InventoryLayout(boolean compact) {
@@ -100,6 +106,7 @@ final class InventoryLayout {
             rightWeight = 0.53f;
             dividerWidth = 1;
             dividerMargin = 4;
+            scrollbarInsetDp = 7;
 
             leftPanePaddingH = 4;
             leftPanePaddingV = 2;
@@ -112,10 +119,11 @@ final class InventoryLayout {
             dollSlotLabelSp = 9f;
             dollNameSp = 12f;
             dollStatSp = 11f;
-            dollMinTextSp = 9f;
+            dollMinTextSp = 7f;
+            dollNameHeight = 17;
             socketCornerDp = 7;
-            socketPaddingH = 4;
-            socketPaddingV = 3;
+            socketPaddingH = 2;
+            socketPaddingV = 1;
 
             statsStripPaddingH = 5;
             statsStripPaddingV = 2;
@@ -133,19 +141,22 @@ final class InventoryLayout {
             listHeaderDividerHeight = 1;
             listTitleSp = 17f;
 
-            itemRowHeight = 54;
-            itemRowGap = 2;
+            itemRowHeight = 56;
+            itemRowGap = 3;
             itemRowPadH = 4;
             itemCornerDp = 7;
             itemIconDp = 32;
             itemLabelGapLeft = 6;
             itemLabelGapRight = 4;
+            itemLabelHeight = 34;
+            itemListBottomPadding = 10;
             itemButtonWidth = 76;
             itemButtonHeight = 44;
             itemButtonTextSp = 14f;
             itemButtonPadH = 2;
             itemButtonGap = 4;
             itemTextSp = 14f;
+            itemDetailTextSp = 12.5f;
             emptyTextSp = 14.5f;
         } else {
             panelPaddingH = 16;
@@ -166,6 +177,7 @@ final class InventoryLayout {
             rightWeight = 0.52f;
             dividerWidth = 1;
             dividerMargin = 5;
+            scrollbarInsetDp = 7;
 
             leftPanePaddingH = 6;
             leftPanePaddingV = 2;
@@ -178,10 +190,11 @@ final class InventoryLayout {
             dollSlotLabelSp = 10.5f;
             dollNameSp = 13f;
             dollStatSp = 12f;
-            dollMinTextSp = 9.5f;
+            dollMinTextSp = 7f;
+            dollNameHeight = 19;
             socketCornerDp = 8;
-            socketPaddingH = 5;
-            socketPaddingV = 3;
+            socketPaddingH = 3;
+            socketPaddingV = 2;
 
             statsStripPaddingH = 8;
             statsStripPaddingV = 3;
@@ -199,19 +212,22 @@ final class InventoryLayout {
             listHeaderDividerHeight = 1;
             listTitleSp = 21f;
 
-            itemRowHeight = 62;
-            itemRowGap = 3;
+            itemRowHeight = 66;
+            itemRowGap = 4;
             itemRowPadH = 6;
             itemCornerDp = 9;
             itemIconDp = 38;
             itemLabelGapLeft = 10;
             itemLabelGapRight = 6;
+            itemLabelHeight = 39;
+            itemListBottomPadding = 12;
             itemButtonWidth = 94;
             itemButtonHeight = 50;
             itemButtonTextSp = 15f;
             itemButtonPadH = 4;
             itemButtonGap = 6;
             itemTextSp = 16f;
+            itemDetailTextSp = 14f;
             emptyTextSp = 17f;
         }
     }
@@ -234,7 +250,8 @@ final class InventoryLayout {
 
     /** Breite der Item-Beschriftung (Name + Stat) in einer Rucksack-Zeile. */
     int itemLabelWidthDp(int rightPaneWidthDp) {
-        return Math.max(0, rightPaneWidthDp - 2 * itemRowPadH - itemIconDp
+        int contentWidthDp = Math.max(0, rightPaneWidthDp - scrollbarInsetDp);
+        return Math.max(0, contentWidthDp - 2 * itemRowPadH - itemIconDp
                 - itemLabelGapLeft - itemLabelGapRight
                 - 2 * itemButtonWidth - itemButtonGap);
     }

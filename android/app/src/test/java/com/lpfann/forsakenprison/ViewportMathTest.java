@@ -68,32 +68,55 @@ public class ViewportMathTest {
     }
 
     @Test
-    public void cameraCentersPlayerAndClampsAtAllFourEdges() {
-        float worldW = 800f;
-        float worldH = 400f;
-        float mapW = 1600f;
-        float mapH = 800f;
-        // Links/oben geklemmt
-        assertEquals(0f, ViewportMath.viewportX(100f, mapW, worldW), EPS);
-        assertEquals(0f, ViewportMath.viewportY(80f, mapH, worldH), EPS);
-        // mittig: Spieler exakt im Viewport-Zentrum
-        float vx = ViewportMath.viewportX(800f, mapW, worldW);
-        float vy = ViewportMath.viewportY(400f, mapH, worldH);
-        assertEquals(400f, vx, EPS);
-        assertEquals(200f, vy, EPS);
-        assertEquals(800f, vx + worldW / 2f, EPS);
-        assertEquals(400f, vy + worldH / 2f, EPS);
-        // Rechts/unten geklemmt
-        assertEquals(800f, ViewportMath.viewportX(1550f, mapW, worldW), EPS);
-        assertEquals(400f, ViewportMath.viewportY(760f, mapH, worldH), EPS);
+    public void cameraKeepsPlayerCenteredAtAllEdgesWithoutClamping() {
+        int[][] viewports = {{2400, 1080}, {1280, 720}};
+        for (int[] vp : viewports) {
+            float worldW = ViewportMath.worldWidth(vp[0], vp[1]);
+            float worldH = ViewportMath.worldHeight(vp[0], vp[1]);
+            float field = ViewportMath.FIELDSIZE;
+            // Spieler in der linken oberen Ecke (Tile 0,0, Mitte 20,20).
+            float cornerX = field / 2f;
+            float cornerY = field / 2f;
+            float vx = ViewportMath.viewportX(cornerX, worldW);
+            float vy = ViewportMath.viewportY(cornerY, worldH);
+            assertEquals("corner player viewport x " + vp[0],
+                    cornerX - worldW / 2f, vx, EPS);
+            assertEquals("corner player viewport y " + vp[0],
+                    cornerY - worldH / 2f, vy, EPS);
+            // Sichtbare Welt ragt negativ über die Karte hinaus.
+            assertTrue(vx < 0f);
+            assertTrue(vy < 0f);
+            // Spielermitte bleibt exakt in der Viewport-Mitte.
+            assertEquals(worldW / 2f, cornerX - vx, EPS);
+            assertEquals(worldH / 2f, cornerY - vy, EPS);
+            // Rechte untere Ecke einer 40x40-Karte (letztes Tile bei 1560..1600).
+            float farX = 39 * field + field / 2f;
+            float farY = 39 * field + field / 2f;
+            float mapW = 40 * field;
+            float mapH = 40 * field;
+            float vx2 = ViewportMath.viewportX(farX, worldW);
+            float vy2 = ViewportMath.viewportY(farY, worldH);
+            assertEquals(farX - worldW / 2f, vx2, EPS);
+            assertEquals(farY - worldH / 2f, vy2, EPS);
+            assertTrue(vx2 + worldW > mapW);
+            assertTrue(vy2 + worldH > mapH);
+            assertEquals(worldW / 2f, farX - vx2, EPS);
+            assertEquals(worldH / 2f, farY - vy2, EPS);
+        }
     }
 
     @Test
-    public void cameraCentersMapSmallerThanView() {
-        assertEquals(-200f, ViewportMath.viewportX(50f, 400f, 800f), EPS);
-        assertEquals(-200f, ViewportMath.viewportX(350f, 400f, 800f), EPS);
-        assertEquals(-50f, ViewportMath.viewportY(30f, 300f, 400f), EPS);
-        assertEquals(-50f, ViewportMath.viewportY(280f, 300f, 400f), EPS);
+    public void cameraCentersEvenWhenMapIsSmallerThanViewport() {
+        float worldW = 800f;
+        float worldH = 400f;
+        assertEquals(-350f, ViewportMath.viewportX(50f, worldW), EPS);
+        assertEquals(-50f, ViewportMath.viewportX(350f, worldW), EPS);
+        assertEquals(-170f, ViewportMath.viewportY(30f, worldH), EPS);
+        assertEquals(-120f, ViewportMath.viewportY(80f, worldH), EPS);
+        // Ungültige Welten liefern neutrale Offsets statt NaN/Infinity.
+        assertEquals(0f, ViewportMath.viewportX(100f, 0f), EPS);
+        assertEquals(0f, ViewportMath.viewportY(100f, -1f), EPS);
+        assertEquals(0f, ViewportMath.viewportX(Float.NaN, worldW), EPS);
     }
 
     @Test

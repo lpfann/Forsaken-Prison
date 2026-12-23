@@ -1172,7 +1172,7 @@ public final class GameView extends View implements Observer {
             }
             int playerX = playerEntity != null ? playerEntity.x : ps.x;
             int playerY = playerEntity != null ? playerEntity.y : ps.y;
-            updateViewport(playerX, playerY, mapRef);
+            updateViewport(playerX, playerY);
             updateCaches(mapRef, fogRef, dGen, fGen);
             canvas.save();
             // Randlos: die Welt füllt den kompletten GameView (keine Letterbox).
@@ -1228,13 +1228,11 @@ public final class GameView extends View implements Observer {
         worldH = ViewportMath.worldHeight(w, h);
     }
 
-    private void updateViewport(int px, int py, char[][] mapRef) {
+    private void updateViewport(int px, int py) {
         float centerX = px + FIELDSIZE / 2f;
         float centerY = py + FIELDSIZE / 2f;
-        float mapW = mapRef[0].length * FIELDSIZE;
-        float mapH = mapRef.length * FIELDSIZE;
-        viewportx = Math.round(ViewportMath.viewportX(centerX, mapW, worldW));
-        viewporty = Math.round(ViewportMath.viewportY(centerY, mapH, worldH));
+        viewportx = Math.round(ViewportMath.viewportX(centerX, worldW));
+        viewporty = Math.round(ViewportMath.viewportY(centerY, worldH));
     }
 
     private void updateCaches(char[][] mapRef, boolean[][] fog, int dGen, int fGen) {

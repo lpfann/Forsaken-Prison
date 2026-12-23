@@ -27,7 +27,12 @@ public class InventoryLayoutTest {
         assertEquals(26f, layout.headerTitleSp, 0.0001f);
         assertEquals(94, layout.itemButtonWidth);
         assertEquals(50, layout.itemButtonHeight);
-        assertEquals(62, layout.itemRowHeight);
+        assertEquals(66, layout.itemRowHeight);
+        assertEquals(14f, layout.itemDetailTextSp, 0.0001f);
+        assertTrue(layout.itemListBottomPadding >= 10);
+        assertEquals(7f, layout.dollMinTextSp, 0.0001f);
+        assertEquals(19, layout.dollNameHeight);
+        assertTrue(layout.itemLabelHeight + 18 <= layout.itemRowHeight - 4);
         assertTrue(layout.closeHeight >= 40);
         int panelH = panelHeight(411f);
         // Full 2400x1080 content height: doll + sockets + stats fit without scroll.
@@ -52,16 +57,23 @@ public class InventoryLayoutTest {
         assertEquals(14f, m.itemTextSp, 0.0001f);
         assertEquals(14f, m.itemButtonTextSp, 0.0001f);
         assertEquals(13f, m.statsTextSp, 0.0001f);
-        assertEquals(54, m.itemRowHeight);
+        assertEquals(56, m.itemRowHeight);
         assertEquals(44, m.itemButtonHeight);
+        assertEquals(12.5f, m.itemDetailTextSp, 0.0001f);
+        assertEquals(7f, m.dollMinTextSp, 0.0001f);
+        assertEquals(17, m.dollNameHeight);
+        assertTrue(m.itemListBottomPadding >= 10);
+        assertTrue(m.itemLabelHeight + 15 <= m.itemRowHeight - 4);
         assertTrue(m.closeHeight >= 40);
         int panelW = panelWidth(731f);
         int left = m.leftPaneWidthDp(panelW);
         int right = m.rightPaneWidthDp(panelW);
         assertEquals(314, left);
         assertEquals(355, right);
-        // "Magisches Schwert +7" (20 chars, 14sp) gets ~149dp; wraps at most 2 lines.
-        assertEquals(149, m.itemLabelWidthDp(right));
+        // Scrollleisten-Inset (7dp) wird vom Zeileninhalt abgezogen.
+        assertEquals(7, m.scrollbarInsetDp);
+        // "Magisches Schwert +7" (20 chars, 14sp) gets ~142dp; wraps at most 2 lines.
+        assertEquals(142, m.itemLabelWidthDp(right));
         assertTrue(m.itemLabelWidthDp(right) >= 140);
         int bodyH = m.bodyHeightDp(panelHeight(411f));
         assertEquals(348, bodyH);
@@ -80,11 +92,11 @@ public class InventoryLayoutTest {
         int right = m.rightPaneWidthDp(panelW);
         assertEquals(273, left);
         assertEquals(308, right);
-        assertEquals(102, m.itemLabelWidthDp(right));
+        assertEquals(95, m.itemLabelWidthDp(right));
         assertTrue(m.itemLabelWidthDp(right) >= 95);
         assertEquals(76, m.itemButtonWidth);
         assertEquals(44, m.itemButtonHeight);
-        assertEquals(54, m.itemRowHeight);
+        assertEquals(56, m.itemRowHeight);
         assertEquals(32, m.itemIconDp);
         int bodyH = m.bodyHeightDp(panelHeight(360f));
         assertEquals(299, bodyH);
@@ -94,7 +106,7 @@ public class InventoryLayoutTest {
         // Row: padding + icon + gaps + buttons + label fits the right pane exactly.
         int fixed = 2 * m.itemRowPadH + m.itemIconDp + m.itemLabelGapLeft
                 + m.itemLabelGapRight + 2 * m.itemButtonWidth + m.itemButtonGap;
-        assertEquals(right, fixed + m.itemLabelWidthDp(right));
+        assertEquals(right - m.scrollbarInsetDp, fixed + m.itemLabelWidthDp(right));
     }
 
     @Test
@@ -106,7 +118,7 @@ public class InventoryLayoutTest {
         int right = m.rightPaneWidthDp(panelW);
         assertEquals(371, left);
         assertEquals(402, right);
-        assertEquals(142, m.itemLabelWidthDp(right));
+        assertEquals(135, m.itemLabelWidthDp(right));
         assertTrue(m.itemLabelWidthDp(right) >= 130);
         int bodyH = m.bodyHeightDp(panelHeight(380f));
         assertEquals(308, bodyH);
@@ -116,7 +128,7 @@ public class InventoryLayoutTest {
         assertTrue(m.leftContentHeightDp(1) > bodyH);
         int fixed = 2 * m.itemRowPadH + m.itemIconDp + m.itemLabelGapLeft
                 + m.itemLabelGapRight + 2 * m.itemButtonWidth + m.itemButtonGap;
-        assertTrue(fixed + m.itemLabelWidthDp(right) <= right);
+        assertEquals(right - m.scrollbarInsetDp, fixed + m.itemLabelWidthDp(right));
     }
 
     @Test
@@ -128,8 +140,8 @@ public class InventoryLayoutTest {
         int right = m.rightPaneWidthDp(panelW);
         assertEquals(255, left);
         assertEquals(288, right);
-        assertEquals(82, m.itemLabelWidthDp(right));
-        assertTrue(m.itemLabelWidthDp(right) >= 80);
+        assertEquals(75, m.itemLabelWidthDp(right));
+        assertTrue(m.itemLabelWidthDp(right) >= 72);
         int bodyH = m.bodyHeightDp(panelHeight(340f));
         assertEquals(279, bodyH);
         assertEquals(250, m.rightListHeightDp(panelHeight(340f)));
