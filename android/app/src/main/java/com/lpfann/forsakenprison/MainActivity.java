@@ -1,6 +1,8 @@
 package com.lpfann.forsakenprison;
 
 import android.app.Activity;
+import android.app.ActivityManager;
+import android.content.pm.ConfigurationInfo;
 import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
@@ -77,6 +79,7 @@ public class MainActivity extends Activity implements GameView.Listener {
     private static final String PREF_LIGHTING = "lighting_enabled";
     private static final String PREF_SHADER = "shader_enabled";
     private static final String PREF_PIXELGRID = "pixel_grid_enabled";
+    private static final String PREF_RENDER_DEBUG = "render_debug_enabled";
 
     private static final String HELP_TEXT =
             "Bedienung:\n"
@@ -89,6 +92,7 @@ public class MainActivity extends Activity implements GameView.Listener {
                     + "Inventar - Ausrüstung und Items verwalten\n"
                     + "Licht - Beleuchtung an/aus\n"
                     + "Pausenmenü - Shader (GPU-Pixel-Pipeline, OpenGL ES 3) und Pixelgrid ein-/ausschalten\n"
+                    + "Pausenmenü - Render-Debug: Gerät, Display, GPU/GL, Renderpfad und Live-Timings (FPS/ms) als Overlay\n"
                     + "Tastatur: WASD/Pfeile - Bewegung, Leertaste - Angriff, B - Schuss, E - Aktion, R - Trank, I - Inventar, L - Licht\n\n"
                     + "Ziel: \n"
                     + "-Töte die Monster die sich dir in den Weg stellen und finde Schätze.\n"
@@ -147,12 +151,15 @@ public class MainActivity extends Activity implements GameView.Listener {
     private Button pauseLightButton;
     private Button pauseShaderButton;
     private Button pausePixelGridButton;
+    private Button pauseRenderDebugButton;
     private TextView gameOverScore;
     private boolean lightingEnabled = true;
     private boolean shaderEnabled = true;
     private boolean pixelGridEnabled = true;
+    private boolean renderDebugEnabled = false;
     private boolean shaderSupported = false;
     private boolean shaderFailed = false;
+    private String shaderFailureReason = "";
 
     private GameController controller;
     private SoundPlayer soundPlayer;
@@ -188,6 +195,7 @@ public class MainActivity extends Activity implements GameView.Listener {
         lightingEnabled = prefs.getBoolean(PREF_LIGHTING, true);
         shaderEnabled = prefs.getBoolean(PREF_SHADER, true);
         pixelGridEnabled = prefs.getBoolean(PREF_PIXELGRID, true);
+        renderDebugEnabled = prefs.getBoolean(PREF_RENDER_DEBUG, false);
         shaderSupported = ShaderRenderView.isSupported(this);
         shaderBuffers = new ShaderFrameBuffers();
         gameView = new GameView(this, controller);
@@ -202,6 +210,7 @@ public class MainActivity extends Activity implements GameView.Listener {
         gameContainer = new FrameLayout(this);
         if (shaderSupported) {
             shaderView = new ShaderRenderView(this, shaderBuffers);
+            shaderView.setRenderDebugStats(gameView.getRenderDebugStats());
             shaderView.setVisibility(View.GONE);
             shaderBuffers.setFrameListener(new Runnable() {
                 @Override
@@ -215,6 +224,7 @@ public class MainActivity extends Activity implements GameView.Listener {
                 @Override
                 public void onShaderFailed(String reason) {
                     shaderFailed = true;
+                    shaderFailureReason = reason == null ? "" : reason;
                     applyShaderMode();
                     updatePauseToggleLabels();
                     if (gameView != null) {
@@ -225,6 +235,7 @@ public class MainActivity extends Activity implements GameView.Listener {
             gameContainer.addView(shaderView, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         }
+        gameView.setRenderDebugEnabled(renderDebugEnabled);
         gameContainer.addView(gameView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         gameContainer.setVisibility(View.GONE);
@@ -707,6 +718,15 @@ public class MainActivity extends Activity implements GameView.Listener {
             @Override
             public void onClick(View v) {
                 togglePixelGrid();
+            }
+        });
+
+        LinearLayout row6 = addGridRow(col);
+        pauseRenderDebugButton = addGridButton(row6, renderDebugLabel());
+        pauseRenderDebugButton.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                toggleRenderDebug();
             }
         });
 
@@ -1760,6 +1780,71 @@ public class MainActivity extends Activity implements GameView.Listener {
         if (pausePixelGridButton != null) {
             pausePixelGridButton.setText(pixelGridLabel());
         }
+        if (pauseRenderDebugButton != null) {
+            pauseRenderDebugButton.setText(renderDebugLabel());
+        }
+    }
+
+    private String renderDebugLabel() {
+        return renderDebugEnabled ? "Render-Debug: An" : "Render-Debug: Aus";
+    }
+
+    private void toggleRenderDebug() {
+        renderDebugEnabled = !renderDebugEnabled;
+        getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
+                .putBoolean(PREF_RENDER_DEBUG, renderDebugEnabled).apply();
+        if (gameView != null) {
+            gameView.setRenderDebugEnabled(renderDebugEnabled);
+            gameView.invalidate();
+        }
+        if (pauseRenderDebugButton != null) {
+            pauseRenderDebugButton.setText(renderDebugLabel());
+        }
+    }
+
+    private String shaderStatusLabel() {
+        if (!shaderSupported) {
+            return "Nicht unterstützt";
+        }
+        if (shaderFailed && shaderEnabled) {
+            return "Fehlgeschlagen";
+        }
+        return shaderEnabled ? "An" : "Aus";
+    }
+
+    private String requestedGlesVersionLabel() {
+        try {
+            ActivityManager am = (ActivityManager) getSystemService(ACTIVITY_SERVICE);
+            if (am == null) {
+                return "?";
+            }
+            ConfigurationInfo info = am.getDeviceConfigurationInfo();
+            if (info == null) {
+                return "?";
+            }
+            int v = info.reqGlEsVersion;
+            return (v >> 16) + "." + (v & 0xffff);
+        } catch (Throwable t) {
+            return "?";
+        }
+    }
+
+    private void applyRenderDebugInfo() {
+        if (gameView == null) {
+            return;
+        }
+        RenderDebugStats stats = gameView.getRenderDebugStats();
+        if (stats == null) {
+            return;
+        }
+        boolean active = isShaderActive();
+        String failReason = shaderFailed && shaderEnabled ? shaderFailureReason : "";
+        stats.setShaderInfo(shaderStatusLabel(), failReason,
+                requestedGlesVersionLabel());
+        stats.setGlActive(active);
+        if (renderDebugEnabled && !stats.hasGpuInfo()) {
+            GpuInfoProbe.probeAsync(stats);
+        }
     }
 
     private void applyShaderMode() {
@@ -1779,6 +1864,7 @@ public class MainActivity extends Activity implements GameView.Listener {
                 }
             }
         }
+        applyRenderDebugInfo();
         updatePauseToggleLabels();
     }
 
@@ -1792,6 +1878,7 @@ public class MainActivity extends Activity implements GameView.Listener {
                 shaderView.retry();
             }
             shaderFailed = false;
+            shaderFailureReason = "";
         }
         getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
                 .putBoolean(PREF_SHADER, shaderEnabled).apply();

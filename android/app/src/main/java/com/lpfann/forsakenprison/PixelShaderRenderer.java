@@ -215,6 +215,7 @@ public final class PixelShaderRenderer implements GLSurfaceView.Renderer {
     private int uUpGrainBucket;
 
     private volatile Runnable requestRenderCallback;
+    private volatile RenderDebugStats debugStats;
 
     private float lastLowHp;
     private boolean lastPostFx;
@@ -236,8 +237,50 @@ public final class PixelShaderRenderer implements GLSurfaceView.Renderer {
         requestRenderCallback = callback;
     }
 
+    /** Gemeinsamer Debug-Zustand (kann null sein = kein Debug). */
+    public void setDebugStats(RenderDebugStats stats) {
+        debugStats = stats;
+    }
+
+    public RenderDebugStats getDebugStats() {
+        return debugStats;
+    }
+
+    private void captureGpuInfo() {
+        RenderDebugStats stats = debugStats;
+        if (stats == null) {
+            return;
+        }
+        try {
+            String vendor = safeGlString(GLES30.glGetString(GLES30.GL_VENDOR));
+            String renderer = safeGlString(GLES30.glGetString(GLES30.GL_RENDERER));
+            String version = safeGlString(GLES30.glGetString(GLES30.GL_VERSION));
+            String glsl = safeGlString(GLES30.glGetString(GLES30.GL_SHADING_LANGUAGE_VERSION));
+            int[] maxTex = new int[1];
+            GLES30.glGetIntegerv(GLES30.GL_MAX_TEXTURE_SIZE, maxTex, 0);
+            int major = 0;
+            int minor = 0;
+            try {
+                int[] v = new int[1];
+                GLES30.glGetIntegerv(GLES30.GL_MAJOR_VERSION, v, 0);
+                major = v[0];
+                GLES30.glGetIntegerv(GLES30.GL_MINOR_VERSION, v, 0);
+                minor = v[0];
+            } catch (Throwable ignored) {
+            }
+            stats.publishGpuInfo(vendor, renderer, version, glsl, maxTex[0], major, minor);
+        } catch (Throwable t) {
+            stats.publishGpuFailure("GL-Abfrage: " + t.getClass().getSimpleName());
+        }
+    }
+
+    private static String safeGlString(String value) {
+        return value == null ? "?" : value;
+    }
+
     @Override
     public void onSurfaceCreated(GL10 gl, EGLConfig config) {
+        captureGpuInfo();
         failed = false;
         glReady = false;
         haveFrame = false;
@@ -442,6 +485,12 @@ public final class PixelShaderRenderer implements GLSurfaceView.Renderer {
 
     @Override
     public void onDrawFrame(GL10 gl) {
+        RenderDebugStats stats = debugStats;
+        boolean debug = stats != null && stats.isEnabled();
+        long frameStartNs = debug ? System.nanoTime() : 0L;
+        float uploadMs = -1f;
+        float postMs = -1f;
+        float upscaleMs = -1f;
         if (retryPending) {
             retryPending = false;
             failed = false;
@@ -476,9 +525,13 @@ public final class PixelShaderRenderer implements GLSurfaceView.Renderer {
                                 return;
                             }
                         }
+                        long uploadStartNs = debug ? System.nanoTime() : 0L;
                         GLES30.glActiveTexture(GLES30.GL_TEXTURE0);
                         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, sceneTex);
                         GLUtils.texSubImage2D(GLES30.GL_TEXTURE_2D, 0, 0, 0, bmp);
+                        if (debug) {
+                            uploadMs = (System.nanoTime() - uploadStartNs) / 1_000_000f;
+                        }
                         lastLowHp = buffers.lowHp(slot);
                         lastPostFx = buffers.postFx(slot);
                         lastPixelGrid = buffers.pixelGrid(slot);
@@ -491,6 +544,7 @@ public final class PixelShaderRenderer implements GLSurfaceView.Renderer {
             }
             if (newFrame) {
                 if (lastPostFx) {
+                    long postStartNs = debug ? System.nanoTime() : 0L;
                     renderBloom();
                     if (failed) {
                         clearBlack();
@@ -501,6 +555,9 @@ public final class PixelShaderRenderer implements GLSurfaceView.Renderer {
                         clearBlack();
                         return;
                     }
+                    if (debug) {
+                        postMs = (System.nanoTime() - postStartNs) / 1_000_000f;
+                    }
                 }
                 haveFrame = true;
             }
@@ -508,10 +565,20 @@ public final class PixelShaderRenderer implements GLSurfaceView.Renderer {
                 clearBlack();
                 return;
             }
+            long upscaleStartNs = debug ? System.nanoTime() : 0L;
             drawUpscale();
+            if (debug) {
+                upscaleMs = (System.nanoTime() - upscaleStartNs) / 1_000_000f;
+            }
         } catch (Throwable t) {
             fail("draw exception: " + t);
             clearBlack();
+            return;
+        }
+        if (debug) {
+            long endNs = System.nanoTime();
+            stats.recordGlFrame(endNs, (endNs - frameStartNs) / 1_000_000f,
+                    uploadMs, postMs, upscaleMs);
         }
     }
 

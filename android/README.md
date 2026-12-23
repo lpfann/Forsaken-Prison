@@ -7,7 +7,23 @@ die Ressourcen unter `../src/resources` werden als Assets unter
 `resources/...` verpackt. Es gibt keine AndroidX- oder Drittanbieter-Abhängigkeiten
 (nur JUnit für Unit-Tests).
 
-## Version 1.6.3 – Funktionen im Überblick
+## Version 1.6.4 – Funktionen im Überblick
+
+- **Render-Debug-Overlay**: im Pausenmenü per `Render-Debug: An/Aus`
+  (`render_debug_enabled`, Standard aus, persistiert) zuschaltbar. Zeigt als
+  halbtransparentes Monospace-Panel über dem Spiel (alle ~4 Hz aktualisiert,
+  Touch bleibt unberührt, Größe/Schrift an kleine Screens angepasst):
+  Gerät/Android/ABIs, Display-Auflösung/Refresh/dpi, Renderpfad (Shader-Status
+  inkl. Fehlergrund, GLES-Anforderung, Pixelgrid, Licht), interne Weltgröße →
+  Viewgröße samt Nearest-Faktor, GPU/GL-Strings (Vendor, Renderer, Version,
+  GLSL, MaxTex, Kontextversion), UI-/GL-FPS sowie rollierende CPU-Timings
+  (UI, Welt, HUD, GL-CPU, Upload, Post, Upscale; 60-Frame-Fenster). GPU-Daten
+  kommen im Shader-Betrieb aus `PixelShaderRenderer.onSurfaceCreated`; bei
+  ausgeschaltetem Shader probt `GpuInfoProbe` einmalig einen 1×1-EGL-Pbuffer
+  (ES3, Fallback ES2) im Hintergrund. Zusätzlich alle ~4 s eine kompakte
+  `RenderDebug:`-Zeile im Logcat (`ForsakenPrison`). Bei ausgeschaltetem
+  Debug-Overlay entsteht kein Zeichenaufwand und nur ein trivialer
+  `if`-Check pro Frame.
 
 - **Experimentelle GPU-Pixel-Pipeline (OpenGL ES 3.0)**: standardmäßig aktiv,
   wo das Gerät `reqGlEsVersion >= 0x30000` meldet; im Pausenmenü live
@@ -176,7 +192,7 @@ Touch (Landscape):
   eine Accessibility-Zusammenfassung der Ausrüstung.
 - **Menü** (oben rechts): Pausenmenü (Weiterspielen, Speichern, Laden, Hilfe,
   Credits, Zum Hauptmenü, Licht: An/Aus, Shader: An/Aus, Pixelgrid: An/Aus,
-  Beenden).
+  Render-Debug: An/Aus, Beenden).
 
 Hardware-Tastatur (z. B. für adb/Emulator):
 
@@ -421,6 +437,15 @@ Gegenstände herum.
   benachrichtigt, damit der UI-Thread `requestRender` auslösen kann) sowie
   Low-Res-Maße, Bloom-Halbauflösung und Niedrig-HP-Alpha-Berechnung
   (28..104/255) – ohne GL in Unit-Tests testbar.
+- `RenderDebugStats` / `RenderDebugData` / `RenderDebugFormatter` /
+  `FpsCounter` / `RollingAverage`: Android-freier Debug-Zustand mit
+  synchronisierten 60-Frame-Ringfenstern, FPS-/ms-Berechnung mit Klemmen und
+  Stale-Erkennung sowie deterministischer Zeilenformatierung (GPU-/GL-Zeilen
+  max. zwei Zeilen, Rest geklemmt). `GameView` erfasst Gerät/Display, misst
+  UI-/Welt-/HUD-Zeiten in `onDraw` und zeichnet das Panel nach HUD/Controls;
+  `PixelShaderRenderer` liefert GPU-Strings aus `onSurfaceCreated` und
+  GL-CPU-/Upload-/Post-/Upscale-Timings aus `onDrawFrame`; `GpuInfoProbe`
+  ermittelt GPU-Daten bei klassischem Pfad per Offscreen-Pbuffer (ES3/ES2).
 
 ## Tests
 
@@ -495,6 +520,9 @@ Gegenstände herum.
   für 2400x1080, 1920x1080@420, 1280x720@320 und 600x340.
 - `SoundRuleTest`: Event-Zuordnung und Schrittschritt-Kadenz.
 - `MessageLogTest`: Ringpuffer und PrintStream-Zeilenaufteilung.
+- `RenderDebugTest`: FPS-Fenster (Rolling, Out-of-Order, Cap, Stale),
+  Rolling-Average-Klemmen/Eviction, Stats-Timing-/GPU-Publish-Regeln und
+  Formatter (alle Zeilen, Fehler/Unbekannt/Inaktiv, Klemmen/Wrap).
 - `ShaderPipelineMathTest`: Low-Res-Framebuffer-Maße für 2400×996 (964×400),
   1280×720 (712×400) und weitere Seitenverhältnisse, Ungültig-/Kleinstwerte,
   Bloom-Halbauflösung sowie Niedrig-HP-Alpha-Bereich/Schwelle/Puls.

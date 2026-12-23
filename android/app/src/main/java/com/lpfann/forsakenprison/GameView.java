@@ -21,11 +21,15 @@ import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.Typeface;
+import android.hardware.display.DisplayManager;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.text.TextPaint;
 import android.text.TextUtils;
+import android.util.DisplayMetrics;
+import android.view.Display;
 import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.View;
@@ -356,11 +360,31 @@ public final class GameView extends View implements Observer {
 
     private final TouchControlsState touch = new TouchControlsState();
 
+    // Render-Debug-Overlay (nur aktiv, wenn im Pausenmenü eingeschaltet).
+    private static final long DEBUG_REFRESH_MS = 250L;
+    private static final long DEBUG_LOG_INTERVAL_MS = 4000L;
+    private final RenderDebugStats debugStats = new RenderDebugStats();
+    private boolean renderDebugEnabled = false;
+    private long lastDebugRefreshMs = -1L;
+    private long lastDebugLogMs = -1L;
+    private List<String> debugLines = Collections.emptyList();
+    private final Paint debugPanelPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint debugBorderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final TextPaint debugTextPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+
     public GameView(Context context, GameController controller) {
         super(context);
         this.controller = controller;
         this.assets = context.getAssets();
         this.density = context.getResources().getDisplayMetrics().density;
+        captureDeviceInfo(context);
+        debugPanelPaint.setColor(0xCC0A0C14);
+        debugPanelPaint.setStyle(Paint.Style.FILL);
+        debugBorderPaint.setColor(0x55FFFFFF);
+        debugBorderPaint.setStyle(Paint.Style.STROKE);
+        debugTextPaint.setColor(0xFFE6EEF5);
+        debugTextPaint.setTypeface(Typeface.MONOSPACE);
+        debugTextPaint.setTextSize(10f * density);
         setFocusable(true);
         setFocusableInTouchMode(true);
         setBackgroundColor(VOID_COLOR);
@@ -567,6 +591,175 @@ public final class GameView extends View implements Observer {
 
     public boolean isPixelGridEnabled() {
         return pixelGridEnabled;
+    }
+
+    /** Gemeinsamer Debug-Zustand für Overlay, GPU-Infos und GL-Timings. */
+    public RenderDebugStats getRenderDebugStats() {
+        return debugStats;
+    }
+
+    public void setRenderDebugEnabled(boolean enabled) {
+        if (renderDebugEnabled == enabled) {
+            return;
+        }
+        renderDebugEnabled = enabled;
+        debugStats.setEnabled(enabled);
+        debugStats.resetTimings();
+        lastDebugRefreshMs = -1L;
+        lastDebugLogMs = -1L;
+        if (enabled) {
+            debugLines = Collections.emptyList();
+            if (!debugStats.hasGpuInfo()) {
+                GpuInfoProbe.probeAsync(debugStats);
+            }
+            invalidate();
+        } else {
+            debugLines = Collections.emptyList();
+        }
+    }
+
+    public boolean isRenderDebugEnabled() {
+        return renderDebugEnabled;
+    }
+
+    private void captureDeviceInfo(Context context) {
+        try {
+            String manufacturer = Build.MANUFACTURER == null ? "?" : Build.MANUFACTURER;
+            String model = Build.MODEL == null ? "?" : Build.MODEL;
+            String abis = Build.SUPPORTED_ABIS == null
+                    ? "?"
+                    : TextUtils.join(",", Build.SUPPORTED_ABIS);
+            String hardware = (Build.HARDWARE == null ? "?" : Build.HARDWARE)
+                    + "/" + (Build.BOARD == null ? "?" : Build.BOARD);
+            debugStats.setDeviceInfo(manufacturer + " " + model,
+                    Build.VERSION.RELEASE == null ? "?" : Build.VERSION.RELEASE,
+                    Build.VERSION.SDK_INT, abis, hardware);
+
+            DisplayMetrics metrics = context.getResources().getDisplayMetrics();
+            int w = metrics.widthPixels;
+            int h = metrics.heightPixels;
+            int dpi = metrics.densityDpi;
+            float hz = 0f;
+            try {
+                DisplayManager dm = (DisplayManager) context.getSystemService(
+                        Context.DISPLAY_SERVICE);
+                Display display = dm != null ? dm.getDisplay(Display.DEFAULT_DISPLAY) : null;
+                if (display != null) {
+                    DisplayMetrics real = new DisplayMetrics();
+                    display.getRealMetrics(real);
+                    if (real.widthPixels > 0 && real.heightPixels > 0) {
+                        w = real.widthPixels;
+                        h = real.heightPixels;
+                        if (real.densityDpi > 0) {
+                            dpi = real.densityDpi;
+                        }
+                    }
+                    hz = display.getRefreshRate();
+                }
+            } catch (Throwable ignored) {
+            }
+            debugStats.setDisplayInfo(w, h, hz, dpi);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void drawRenderDebug(Canvas canvas, int w, int h, long nowMillis) {
+        if (!renderDebugEnabled) {
+            return;
+        }
+        int sceneW = ShaderPipelineMath.frameWidth(worldW);
+        int sceneH = ShaderPipelineMath.frameHeight(worldH);
+        debugStats.setRuntimeInfo(sceneW, sceneH, w, h, pixelGridEnabled, lightingEnabled);
+
+        boolean refresh = lastDebugRefreshMs < 0L
+                || nowMillis - lastDebugRefreshMs >= DEBUG_REFRESH_MS
+                || nowMillis < lastDebugRefreshMs;
+        if (!refresh && !debugLines.isEmpty()) {
+            drawDebugPanel(canvas, w, h);
+            return;
+        }
+        lastDebugRefreshMs = nowMillis;
+
+        float dp = density > 0f ? density : 1f;
+        float margin = 8f * dp;
+        float availW = Math.max(80f, w - safeLeft - safeRight - margin * 2f);
+        float availH = Math.max(80f, h - safeTop - safeBottom - margin * 2f);
+        float maxPanelW = Math.min(availW, Math.min(420f * dp, w * 0.62f));
+        float pad = 6f * dp;
+        float textSize = 10f * dp;
+
+        List<String> lines = Collections.emptyList();
+        float charW = 1f;
+        for (int attempt = 0; attempt < 4; attempt++) {
+            debugTextPaint.setTextSize(textSize);
+            charW = Math.max(1f, debugTextPaint.measureText("M"));
+            int maxChars = Math.max(8, (int) Math.floor((maxPanelW - pad * 2f) / charW));
+            RenderDebugData data = debugStats.snapshot();
+            lines = RenderDebugFormatter.format(data, maxChars);
+            float lineH = textSize * 1.2f;
+            float panelH = lines.size() * lineH + pad * 2f;
+            if (panelH <= availH || textSize <= 7f * dp) {
+                break;
+            }
+            textSize = Math.max(7f * dp, textSize * 0.9f);
+        }
+        debugLines = lines;
+        debugTextPaint.setTextSize(textSize);
+
+        if (nowMillis - lastDebugLogMs >= DEBUG_LOG_INTERVAL_MS
+                || lastDebugLogMs < 0L || nowMillis < lastDebugLogMs) {
+            lastDebugLogMs = nowMillis;
+            StringBuilder sb = new StringBuilder("RenderDebug:");
+            for (int i = 0; i < lines.size(); i++) {
+                sb.append(i == 0 ? " " : " | ").append(lines.get(i));
+            }
+            android.util.Log.i("ForsakenPrison", sb.toString());
+        }
+        drawDebugPanel(canvas, w, h);
+    }
+
+    private void drawDebugPanel(Canvas canvas, int w, int h) {
+        List<String> lines = debugLines;
+        if (lines.isEmpty()) {
+            return;
+        }
+        float dp = density > 0f ? density : 1f;
+        float margin = 8f * dp;
+        float pad = 6f * dp;
+        float availW = Math.max(80f, w - safeLeft - safeRight - margin * 2f);
+        float availH = Math.max(80f, h - safeTop - safeBottom - margin * 2f);
+        float maxPanelW = Math.min(availW, Math.min(420f * dp, w * 0.62f));
+        float lineH = debugTextPaint.getTextSize() * 1.2f;
+        Paint.FontMetrics fm = debugTextPaint.getFontMetrics();
+        float maxTextW = 0f;
+        for (int i = 0; i < lines.size(); i++) {
+            maxTextW = Math.max(maxTextW, debugTextPaint.measureText(lines.get(i)));
+        }
+        float panelW = Math.min(maxPanelW, Math.max(maxTextW + pad * 2f, 120f * dp));
+        float panelH = Math.min(availH, lines.size() * lineH + pad * 2f);
+        float left = safeLeft + Math.max(margin, (w - safeLeft - safeRight - panelW) / 2f);
+        float top = safeTop + Math.max(margin, (h - safeTop - safeBottom - panelH) / 2f);
+        if (left < safeLeft) {
+            left = safeLeft;
+        }
+        if (top < safeTop) {
+            top = safeTop;
+        }
+        tempRect.set(left, top, left + panelW, top + panelH);
+        float radius = 5f * dp;
+        canvas.drawRoundRect(tempRect, radius, radius, debugPanelPaint);
+        debugBorderPaint.setStrokeWidth(1f * dp);
+        canvas.drawRoundRect(tempRect, radius, radius, debugBorderPaint);
+        canvas.save();
+        canvas.clipRect(tempRect);
+        float baseline = top + pad - fm.ascent;
+        int maxLines = Math.max(0, (int) Math.floor((panelH - pad * 2f) / lineH));
+        int count = Math.min(lines.size(), maxLines);
+        for (int i = 0; i < count; i++) {
+            canvas.drawText(lines.get(i), left + pad, baseline, debugTextPaint);
+            baseline += lineH;
+        }
+        canvas.restore();
     }
 
     private void performHaptic() {
@@ -1220,6 +1413,8 @@ public final class GameView extends View implements Observer {
 
     @Override
     protected void onDraw(Canvas canvas) {
+        boolean debug = renderDebugEnabled;
+        long debugStartNs = debug ? System.nanoTime() : 0L;
         super.onDraw(canvas);
         int w = getWidth();
         int h = getHeight();
@@ -1247,6 +1442,7 @@ public final class GameView extends View implements Observer {
             ps = playerSnap;
             snapsRef = entitySnaps;
         }
+        long worldStartNs = debug ? System.nanoTime() : 0L;
         if (mapRef != null && ps != null) {
             // Kamera/Licht kommen aus demselben Entity-Snapshot wie die Sprites,
             // damit kein Frame ein neues Monster/Player-Tile mit alter Kamera paart.
@@ -1278,10 +1474,19 @@ public final class GameView extends View implements Observer {
                 }
             }
         }
+        float worldMs = debug ? (System.nanoTime() - worldStartNs) / 1_000_000f : -1f;
 
+        long hudStartNs = debug ? System.nanoTime() : 0L;
         drawHud(canvas, w, h, ps, nowMillis);
         drawMessageLog(canvas, w, h);
         drawControls(canvas);
+        if (debug) {
+            long nowNs = System.nanoTime();
+            float hudMs = (nowNs - hudStartNs) / 1_000_000f;
+            debugStats.recordUiFrame(nowNs, (nowNs - debugStartNs) / 1_000_000f,
+                    worldMs, hudMs);
+            drawRenderDebug(canvas, w, h, nowMillis);
+        }
     }
 
     /**

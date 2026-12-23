@@ -78,6 +78,15 @@ public final class ShaderRenderView extends GLSurfaceView {
         }
     }
 
+    /** Gemeinsamer Debug-Zustand für GPU-Infos und GL-Timings. */
+    public void setRenderDebugStats(RenderDebugStats stats) {
+        renderer.setDebugStats(stats);
+    }
+
+    public RenderDebugStats getRenderDebugStats() {
+        return renderer.getDebugStats();
+    }
+
     public boolean hasFailed() {
         return failed;
     }
