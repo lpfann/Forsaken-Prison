@@ -109,7 +109,7 @@ final class InventoryLayout {
             dollSocketHeight = 50;
             dollCharacterHeight = 82;
             dollIconDp = 16;
-            dollSlotLabelSp = 9.5f;
+            dollSlotLabelSp = 9f;
             dollNameSp = 12f;
             dollStatSp = 11f;
             dollMinTextSp = 9f;

@@ -1320,6 +1320,7 @@ public class MainActivity extends Activity implements GameView.Listener {
         slot.setSingleLine(true);
         slot.setEllipsize(null);
         slot.setGravity(Gravity.CENTER_VERTICAL);
+        enableAutoSize(slot, 7.5f, m.dollSlotLabelSp);
         LinearLayout.LayoutParams slotLp = new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         slotLp.leftMargin = dp(3);
@@ -1449,7 +1450,7 @@ public class MainActivity extends Activity implements GameView.Listener {
         label.setSingleLine(false);
         label.setMaxLines(2);
         label.setEllipsize(null);
-        enableAutoSize(label, Math.max(11f, m.itemTextSp - 4f), m.itemTextSp);
+        enableAutoSize(label, Math.max(9.5f, m.itemTextSp - 4f), m.itemTextSp);
         LinearLayout.LayoutParams labelLp = new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
         labelLp.leftMargin = dp(m.itemLabelGapLeft);
