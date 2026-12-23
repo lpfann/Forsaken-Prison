@@ -80,8 +80,8 @@ public class MainActivity extends Activity implements GameView.Listener {
     private static final String HELP_TEXT =
             "Bedienung:\n"
                     + "Steuerkreuz unten links - Bewegung\n"
-                    + "Angriff - Monster angreifen\n"
-                    + "Schuss - Pfeil mit dem ausgerüsteten Bogen schießen (Bogen im Inventar ausrüsten)\n"
+                    + "Angriff - Monster angreifen (gedrückt halten = automatisch weiter angreifen)\n"
+                    + "Schuss - Pfeil mit dem ausgerüsteten Bogen schießen (Bogen im Inventar ausrüsten; gedrückt halten = automatisch nachladen/schießen)\n"
                     + "Aktion - Türen/Truhen/Gegenstände benutzen\n"
                     + "Trank - Heiltrank benutzen\n"
                     + "Menü - Pausenmenü\n"

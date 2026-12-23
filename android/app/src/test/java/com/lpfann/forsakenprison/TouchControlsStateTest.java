@@ -314,6 +314,68 @@ public class TouchControlsStateTest {
     }
 
     @Test
+    public void holdingAttackStaysPressedAcrossMovesAndOtherPointersUntilRelease() {
+        state.onPointerDown(40, state.getAttackCx(), state.getAttackCy());
+        assertEquals(1, downActions.size());
+        assertEquals(TouchControlsState.Action.ATTACK, downActions.get(0));
+        assertTrue(state.isButtonPressed(TouchControlsState.Action.ATTACK));
+
+        // Finger gleitet über dem Button: Press-Zustand bleibt, kein neues Down.
+        state.onPointerMove(40, state.getAttackCx() + 12, state.getAttackCy() - 8);
+        assertTrue(state.isButtonPressed(TouchControlsState.Action.ATTACK));
+        assertEquals(1, downActions.size());
+        assertTrue(upActions.isEmpty());
+
+        // Andere Finger (D-Pad + Schuss) stören den gehaltenen Angriff nicht.
+        state.onPointerDown(41, state.getDpadCx(), state.getDpadCy() - state.getDpadRadius() * 0.6f);
+        state.onPointerDown(42, state.getShootCx(), state.getShootCy());
+        assertTrue(state.isButtonPressed(TouchControlsState.Action.ATTACK));
+        assertTrue(state.isButtonPressed(TouchControlsState.Action.SHOOT));
+        int attackDowns = 0;
+        for (TouchControlsState.Action a : downActions) {
+            if (a == TouchControlsState.Action.ATTACK) {
+                attackDowns++;
+            }
+        }
+        assertEquals(1, attackDowns);
+        assertTrue(upActions.isEmpty());
+
+        state.onPointerUp(42, state.getShootCx(), state.getShootCy());
+        state.onPointerUp(41, state.getDpadCx(), state.getDpadCy());
+        assertTrue(state.isButtonPressed(TouchControlsState.Action.ATTACK));
+        assertTrue(upActions.contains(TouchControlsState.Action.SHOOT));
+        assertEquals(TouchControlsState.DIR_NONE, state.getDirection());
+
+        state.onPointerUp(40, state.getAttackCx(), state.getAttackCy());
+        assertFalse(state.isButtonPressed(TouchControlsState.Action.ATTACK));
+        assertEquals(TouchControlsState.Action.ATTACK, upActions.get(upActions.size() - 1));
+        assertEquals(2, downActions.size());
+    }
+
+    @Test
+    public void quickAttackTapStillProducesSingleDownAndUp() {
+        state.onPointerDown(43, state.getAttackCx(), state.getAttackCy());
+        assertTrue(state.isButtonPressed(TouchControlsState.Action.ATTACK));
+        state.onPointerUp(43, state.getAttackCx(), state.getAttackCy());
+        assertFalse(state.isButtonPressed(TouchControlsState.Action.ATTACK));
+        assertEquals(1, downActions.size());
+        assertEquals(TouchControlsState.Action.ATTACK, downActions.get(0));
+        assertEquals(1, upActions.size());
+        assertEquals(TouchControlsState.Action.ATTACK, upActions.get(0));
+    }
+
+    @Test
+    public void cancellingHeldAttackClearsPressedStateAndNotifiesOnce() {
+        state.onPointerDown(44, state.getAttackCx(), state.getAttackCy());
+        state.onPointerMove(44, state.getAttackCx() + 5, state.getAttackCy());
+        assertTrue(state.isButtonPressed(TouchControlsState.Action.ATTACK));
+        assertTrue(state.onPointerCancel());
+        assertFalse(state.isButtonPressed(TouchControlsState.Action.ATTACK));
+        assertEquals(1, upActions.size());
+        assertEquals(TouchControlsState.Action.ATTACK, upActions.get(0));
+    }
+
+    @Test
     public void cancelClearsEverythingAndNotifiesButtonUp() {
         state.onPointerDown(1, state.getDpadCx(), state.getDpadCy() - state.getDpadRadius() * 0.6f);
         state.onPointerDown(2, state.getAttackCx(), state.getAttackCy());

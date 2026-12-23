@@ -48,10 +48,13 @@ Touch (Landscape):
 
 - **Steuerkreuz unten links**: Bewegung (halten = weiterlaufen, Daumen gleiten
   lässt die Richtung wechseln; Multi-Touch-fähig).
-- **Angriff** (unten rechts, groß): Monster in Blickrichtung angreifen.
+- **Angriff** (unten rechts, groß): Monster in Blickrichtung angreifen
+  (gedrückt halten = automatisch weiter angreifen im Takt des
+  Angriffs-Cooldowns).
 - **Schuss** (über Trank, links neben Aktion): Pfeil mit dem ausgerüsteten
-  Bogen in Blickrichtung schießen. Der Bogen wird im Inventar unter
-  „Waffen“ angezeigt und per **Benutzen** ausgerüstet; ohne ausgerüsteten
+  Bogen in Blickrichtung schießen (gedrückt halten = automatisch
+  nachladen/schießen im Takt des Bogen-Cooldowns). Der Bogen wird im Inventar
+  unter „Waffen“ angezeigt und per **Benutzen** ausgerüstet; ohne ausgerüsteten
   Bogen erscheint ein Hinweis im Nachrichtenlog.
 - **Aktion**: Türen, Truhen und benutzbare Gegenstände benutzen.
 - **Trank**: Heiltrank benutzen (es wird immer der kleinste verfügbare genommen).
@@ -166,7 +169,9 @@ Gegenstände herum.
 - `MainModelSerializationTest`: Save/Load-Roundtrip des echten Spielmodells.
 - `ModelLifecycleTest`: Fog-of-War wird vor dem Anzeigen frisch berechnet.
 - `TouchControlsStateTest`: D-Pad, Sliden, Release, Multi-Touch, Hit-Regionen,
-  Licht-/Inventar-/Menü-Buttons oben rechts.
+  Licht-/Inventar-/Menü-Buttons oben rechts, Gehalten-Zustand von Angriff/Schuss.
+- `HoldAttackTest`: Auto-Wiederholen von Angriff/Schuss respektiert den
+  Modell-Cooldown (mehrere Treffer, schnelleres Polling umgeht ihn nicht).
 - `LightingLayoutTest`: deterministische Fackelplatzierung/Abstände,
   Wand-/Tür-Regeln, Fog-Sichtbarkeit, Flacker-/Puls-Grenzen, Flammen-Frames.
 - `AnimationMathTest`: Übergangserkennung (Truhe/Tür/HP), Fortschritts- und

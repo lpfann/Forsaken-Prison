@@ -66,6 +66,7 @@ public final class GameView extends View implements Observer {
     private static final long ARROW_MS_PER_TILE = 120L;
     private static final long MESSAGE_TTL_MS = 6000L;
     private static final long MESSAGE_FADE_MS = 1000L;
+    private static final long HOLD_REPEAT_INTERVAL_MS = 80L;
     private static final int LIGHTMAP_W = 320;
     private static final int LIGHTMAP_H = 200;
     private static final int DARK_OVERLAY_COLOR = 0xB8070B1C;
@@ -85,6 +86,25 @@ public final class GameView extends View implements Observer {
     private final AssetManager assets;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private Listener listener;
+    private volatile boolean holdRepeatScheduled = false;
+    private final Runnable holdRepeat = new Runnable() {
+        @Override
+        public void run() {
+            holdRepeatScheduled = false;
+            boolean attack = touch.isButtonPressed(TouchControlsState.Action.ATTACK);
+            boolean shoot = touch.isButtonPressed(TouchControlsState.Action.SHOOT);
+            if (!attack && !shoot) {
+                return;
+            }
+            if (attack) {
+                controller.attack();
+            }
+            if (shoot) {
+                controller.shootBow();
+            }
+            scheduleHoldRepeat();
+        }
+    };
 
     // Sprites
     private Bitmap[][] playerimage;
@@ -222,12 +242,25 @@ public final class GameView extends View implements Observer {
 
             @Override
             public void onButtonUp(TouchControlsState.Action action) {
+                if (action == TouchControlsState.Action.ATTACK
+                        || action == TouchControlsState.Action.SHOOT) {
+                    if (!touch.isButtonPressed(TouchControlsState.Action.ATTACK)
+                            && !touch.isButtonPressed(TouchControlsState.Action.SHOOT)) {
+                        stopHoldRepeat();
+                    }
+                }
             }
         });
     }
 
     public void setListener(Listener listener) {
         this.listener = listener;
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        stopHoldRepeat();
+        super.onDetachedFromWindow();
     }
 
     public void setSafeInsets(int left, int top, int right, int bottom) {
@@ -244,6 +277,7 @@ public final class GameView extends View implements Observer {
             case ATTACK:
                 performHaptic();
                 controller.attack();
+                scheduleHoldRepeat();
                 break;
             case ACTION:
                 performHaptic();
@@ -256,6 +290,7 @@ public final class GameView extends View implements Observer {
             case SHOOT:
                 performHaptic();
                 controller.shootBow();
+                scheduleHoldRepeat();
                 break;
             case MENU:
                 if (listener != null) {
@@ -295,7 +330,21 @@ public final class GameView extends View implements Observer {
         }
     }
 
+    private void scheduleHoldRepeat() {
+        if (holdRepeatScheduled) {
+            return;
+        }
+        holdRepeatScheduled = true;
+        mainHandler.postDelayed(holdRepeat, HOLD_REPEAT_INTERVAL_MS);
+    }
+
+    private void stopHoldRepeat() {
+        mainHandler.removeCallbacks(holdRepeat);
+        holdRepeatScheduled = false;
+    }
+
     public void cancelTouches() {
+        stopHoldRepeat();
         if (touch.onPointerCancel()) {
             invalidate();
         }
@@ -434,6 +483,7 @@ public final class GameView extends View implements Observer {
 
     /** Setzt laufende Animationen und Übergangszustände zurück (Neustart/Laden/Ebene/Pause). */
     public void clearAnimations() {
+        stopHoldRepeat();
         synchronized (animLock) {
             animEvents.clear();
             prevFlags = new IdentityHashMap<>();
