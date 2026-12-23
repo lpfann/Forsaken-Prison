@@ -2,6 +2,8 @@ package com.lpfann.forsakenprison;
 
 import org.junit.Test;
 
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 
 import static org.junit.Assert.assertEquals;
@@ -183,15 +185,52 @@ public class RenderDebugTest {
         assertEquals("abcdef", RenderDebugFormatter.clamp("abcdef", 6));
         assertEquals("abc...", RenderDebugFormatter.clamp("abcdefghij", 6));
         assertEquals("abc", RenderDebugFormatter.clamp("abcdef", 3));
+        assertEquals("GPU:...", RenderDebugFormatter.clamp("GPU: verylongtoken", 8));
+        assertEquals("FPS: 60...", RenderDebugFormatter.clamp("FPS: 60 | verylongtoken", 12));
 
-        List<String> wrapped = RenderDebugFormatter.wrap("0123456789abcdefghij", 6, 2);
-        assertEquals(2, wrapped.size());
-        for (String line : wrapped) {
-            assertTrue(line.length() <= 6);
+        // Normale Zeilen bleiben unverändert.
+        assertEquals(Collections.singletonList("GPU: Vendor | Renderer"),
+                RenderDebugFormatter.wrap("GPU: Vendor | Renderer", 100, 3));
+
+        // Umbruch nur an Leerzeichen, Wörter bleiben vollständig.
+        List<String> wrapped = RenderDebugFormatter.wrap("alpha beta gamma delta", 11, 5);
+        assertEquals(Arrays.asList("alpha beta", "gamma delta"), wrapped);
+
+        // " | "-Segmente: keine hängenden Trenner, Logcat-Join bleibt sauber.
+        String segmented = "GPU: VendorName | RendererName | Version 3.2";
+        List<String> segLines = RenderDebugFormatter.wrap(segmented, 18, 5);
+        assertNoMidWordBreaks(segmented, segLines);
+        for (String line : segLines) {
+            assertTrue("line too long: " + line, line.length() <= 18);
+            assertFalse(line.startsWith("|"));
+            assertFalse(line.endsWith("|"));
         }
-        assertEquals("012345", wrapped.get(0));
-        assertEquals("678...", wrapped.get(1));
+        assertEquals(segmented, String.join(" | ", segLines));
 
+        // Beim Verschieben des letzten Segmentworts darf kein "|" am Zeilenende bleiben.
+        String moveSeg = "GPU: Vendor | Renderer | Version";
+        List<String> moveLines = RenderDebugFormatter.wrap(moveSeg, 24, 3);
+        assertEquals(Arrays.asList("GPU: Vendor", "Renderer | Version"), moveLines);
+        assertNoMidWordBreaks(moveSeg, moveLines);
+        assertEquals(moveSeg, String.join(" | ", moveLines));
+
+        // Zu langes Einzel-Token wird als eigenes Token mit "..." gekürzt.
+        List<String> longTok = RenderDebugFormatter.wrap(
+                "short supercalifragilisticexpialidocious end", 10, 5);
+        assertEquals(3, longTok.size());
+        assertEquals("short", longTok.get(0));
+        assertTrue(longTok.get(1).length() <= 10);
+        assertTrue(longTok.get(1).endsWith("..."));
+        assertEquals("end", longTok.get(2));
+        assertNoMidWordBreaks("short supercalifragilisticexpialidocious end", longTok);
+
+        List<String> singleLong = RenderDebugFormatter.wrap(
+                "supercalifragilisticexpialidocious", 8, 2);
+        assertEquals(1, singleLong.size());
+        assertTrue(singleLong.get(0).length() <= 8);
+        assertTrue(singleLong.get(0).endsWith("..."));
+
+        // Lange GPU-/GL-Strings: Wortgrenzen, lesbare Werte, begrenzte Zeilenzahl.
         RenderDebugData d = sampleData();
         d.gpuVendor = "A very long GPU vendor string with spaces and words";
         d.gpuRenderer = "An extremely long renderer name that keeps going and going";
@@ -202,9 +241,56 @@ public class RenderDebugTest {
         for (String line : lines) {
             assertTrue("line too long: " + line, line.length() <= limit);
         }
-        long gpuLines = lines.stream().filter(l -> l.startsWith("GPU:")).count();
-        assertTrue(gpuLines >= 1 && gpuLines <= 2);
+        int gpuIndex = indexOfPrefix(lines, "GPU:");
+        int glIndex = indexOfPrefix(lines, "GL:");
+        assertTrue(gpuIndex >= 0 && glIndex > gpuIndex);
+        List<String> gpuLines = lines.subList(gpuIndex, glIndex);
+        assertTrue(gpuLines.size() >= 1 && gpuLines.size() <= 3);
+        assertNoMidWordBreaks("GPU: " + d.gpuVendor + " | " + d.gpuRenderer, gpuLines);
+
+        int fpsIndex = indexOfPrefix(lines, "FPS:");
+        assertTrue(fpsIndex > glIndex);
+        List<String> glLines = lines.subList(glIndex, fpsIndex);
+        assertTrue(glLines.size() >= 1 && glLines.size() <= 3);
+        assertNoMidWordBreaks("GL: " + d.gpuVersion + " | GLSL " + d.gpuGlsl
+                + " | MaxTex 4096 | Kontext 3.0", glLines);
         assertTrue(lines.get(lines.size() - 2).startsWith("CPU ms:"));
+    }
+
+    private static int indexOfPrefix(List<String> lines, String prefix) {
+        for (int i = 0; i < lines.size(); i++) {
+            if (lines.get(i).startsWith(prefix)) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private static void assertNoMidWordBreaks(String source, List<String> lines) {
+        List<String> vocab = Arrays.asList(source.split(" "));
+        for (String line : lines) {
+            assertFalse("leading space: " + line, line.startsWith(" "));
+            assertFalse("trailing space: " + line, line.endsWith(" "));
+            assertFalse("double space: " + line, line.contains("  "));
+            assertFalse("dangling separator: " + line,
+                    line.startsWith("|") || line.endsWith("|"));
+            assertFalse("duplicate separator: " + line, line.contains("| |"));
+            for (String tok : line.split(" ")) {
+                if ("|".equals(tok)) {
+                    continue;
+                }
+                boolean ellipsized = tok.endsWith("...");
+                String core = ellipsized ? tok.substring(0, tok.length() - 3) : tok;
+                boolean known = false;
+                for (String word : vocab) {
+                    if (ellipsized ? word.startsWith(core) : word.equals(tok)) {
+                        known = true;
+                        break;
+                    }
+                }
+                assertTrue("mid-word break '" + tok + "' in: " + line, known);
+            }
+        }
     }
 
     private static RenderDebugData sampleData() {

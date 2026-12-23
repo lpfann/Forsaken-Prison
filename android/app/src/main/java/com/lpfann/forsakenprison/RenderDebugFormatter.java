@@ -7,10 +7,12 @@ import java.util.Locale;
 /**
  * Formatiert {@link RenderDebugData} in kompakte, monospace-taugliche
  * Textzeilen (Android-frei, deterministisch mit Locale.US). Jede Zeile wird
- * auf {@code maxChars} geklemmt; lange GPU-/GL-Zeilen dürfen auf höchstens
- * zwei Zeilen umbrechen.
+ * auf {@code maxChars} geklemmt; lange GPU-/GL-Zeilen umbrechen nur an
+ * Wort-/Segmentgrenzen auf höchstens drei Zeilen.
  */
 public final class RenderDebugFormatter {
+
+    private static final int GPU_MAX_LINES = 3;
 
     private RenderDebugFormatter() {
     }
@@ -69,12 +71,12 @@ public final class RenderDebugFormatter {
         if (d.gpuState == RenderDebugData.GPU_OK) {
             String gpu = "GPU: " + trimJoin(d.gpuVendor.isEmpty() ? "?" : d.gpuVendor,
                     " | " + (d.gpuRenderer.isEmpty() ? "?" : d.gpuRenderer));
-            out.addAll(wrap(gpu, limit, 2));
+            out.addAll(wrap(gpu, limit, GPU_MAX_LINES));
             String gl = "GL: " + (d.gpuVersion.isEmpty() ? "?" : d.gpuVersion)
                     + " | GLSL " + (d.gpuGlsl.isEmpty() ? "?" : d.gpuGlsl)
                     + " | MaxTex " + d.gpuMaxTexture
                     + " | Kontext " + d.gpuContextMajor + "." + d.gpuContextMinor;
-            out.addAll(wrap(gl, limit, 2));
+            out.addAll(wrap(gl, limit, GPU_MAX_LINES));
             return;
         }
         if (d.gpuState == RenderDebugData.GPU_RUNNING) {
@@ -83,7 +85,7 @@ public final class RenderDebugFormatter {
         }
         if (d.gpuState == RenderDebugData.GPU_FAILED) {
             String reason = d.gpuFailReason.isEmpty() ? "unbekannt" : compact(d.gpuFailReason);
-            out.addAll(wrap("GPU: n/a (" + reason + ")", limit, 2));
+            out.addAll(wrap("GPU: n/a (" + reason + ")", limit, GPU_MAX_LINES));
             return;
         }
         out.add(clamp("GPU: -", limit));
@@ -141,7 +143,11 @@ public final class RenderDebugFormatter {
         return String.format(Locale.US, "%.1f", value);
     }
 
-    /** Kürzt eine Zeile auf {@code maxChars}, mit "..." am Ende. */
+    /**
+     * Kürzt eine Zeile auf {@code maxChars}, mit "..." am Ende. Bevorzugt
+     * Wort-/Segmentgrenzen; nur ein einzelnes überlanges Token wird
+     * zeichenweise gekürzt.
+     */
     public static String clamp(String text, int maxChars) {
         if (text == null) {
             return "";
@@ -155,37 +161,167 @@ public final class RenderDebugFormatter {
         if (maxChars <= 3) {
             return text.substring(0, maxChars);
         }
-        return text.substring(0, maxChars - 3) + "...";
+        int room = maxChars - 3;
+        int space = text.lastIndexOf(' ', room);
+        if (space > 0) {
+            String prefix = stripTrailingSeparator(text.substring(0, space).trim());
+            if (!prefix.isEmpty()) {
+                return prefix + "...";
+            }
+        }
+        return text.substring(0, room) + "...";
     }
 
     /**
      * Bricht eine Zeile auf höchstens {@code maxLines} Zeilen der Länge
-     * {@code maxChars}; der letzte Rest wird bei Bedarf mit "..." gekürzt.
+     * {@code maxChars}. Es wird ausschließlich an Leerzeichen bzw. an
+     * {@code " | "}-Grenzen umbrochen; Wörter und Werte bleiben intakt. Nur
+     * ein einzelnes Token, das breiter als {@code maxChars} ist, wird mit
+     * "..." gekürzt. Der letzte Rest wird bei Bedarf mit "..." markiert.
      */
     public static List<String> wrap(String text, int maxChars, int maxLines) {
-        List<String> lines = new ArrayList<>(Math.max(1, maxLines));
+        List<String> result = new ArrayList<>(Math.max(1, maxLines));
         if (text == null) {
-            return lines;
+            return result;
         }
         int limit = Math.max(1, maxChars);
         int allowed = Math.max(1, maxLines);
-        int pos = 0;
-        while (pos < text.length() && lines.size() < allowed) {
-            int remainingChars = text.length() - pos;
-            if (remainingChars <= limit) {
-                lines.add(text.substring(pos));
-                break;
-            }
-            if (lines.size() == allowed - 1) {
-                lines.add(clamp(text.substring(pos), limit));
-                break;
-            }
-            lines.add(text.substring(pos, pos + limit));
-            pos += limit;
+        String normalized = compact(text);
+        if (normalized.isEmpty()) {
+            result.add("");
+            return result;
         }
-        if (text.isEmpty()) {
-            lines.add("");
+
+        String[] words = normalized.split(" ");
+        List<List<String>> raw = new ArrayList<>();
+        List<String> current = new ArrayList<>();
+        boolean pendingSep = false;
+
+        for (String token : words) {
+            if ("|".equals(token)) {
+                if (!current.isEmpty()) {
+                    pendingSep = true;
+                }
+                continue;
+            }
+            if (pendingSep) {
+                if (joinTokens(current).length() + 3 + token.length() <= limit) {
+                    current.add("|");
+                    current.add(token);
+                    pendingSep = false;
+                    continue;
+                }
+                if (!current.isEmpty()) {
+                    String last = current.get(current.size() - 1);
+                    if (!"|".equals(last)
+                            && last.length() + 3 + token.length() <= limit) {
+                        current.remove(current.size() - 1);
+                        if (!current.isEmpty()
+                                && "|".equals(current.get(current.size() - 1))) {
+                            current.remove(current.size() - 1);
+                        }
+                        List<String> next = new ArrayList<>();
+                        next.add(last);
+                        next.add("|");
+                        next.add(token);
+                        if (!current.isEmpty()) {
+                            raw.add(current);
+                        }
+                        current = next;
+                        pendingSep = false;
+                        continue;
+                    }
+                }
+                pendingSep = false;
+            }
+            if (token.length() > limit) {
+                if (!current.isEmpty()) {
+                    raw.add(current);
+                    current = new ArrayList<>();
+                }
+                current.add(clamp(token, limit));
+                raw.add(current);
+                current = new ArrayList<>();
+                continue;
+            }
+            String joined = joinTokens(current);
+            if (current.isEmpty()) {
+                current.add(token);
+            } else if (joined.length() + 1 + token.length() <= limit) {
+                current.add(token);
+            } else {
+                raw.add(current);
+                current = new ArrayList<>();
+                current.add(token);
+            }
         }
-        return lines;
+        if (!current.isEmpty()) {
+            raw.add(current);
+        }
+
+        if (raw.isEmpty()) {
+            result.add("");
+            return result;
+        }
+
+        if (raw.size() <= allowed) {
+            for (List<String> tokens : raw) {
+                result.add(joinTokens(tokens));
+            }
+            return result;
+        }
+
+        for (int i = 0; i < allowed - 1; i++) {
+            result.add(joinTokens(raw.get(i)));
+        }
+        result.add(ellipsizeTokens(raw.get(allowed - 1), limit));
+        return result;
+    }
+
+    private static String joinTokens(List<String> tokens) {
+        if (tokens.isEmpty()) {
+            return "";
+        }
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < tokens.size(); i++) {
+            if (i > 0) {
+                sb.append(' ');
+            }
+            sb.append(tokens.get(i));
+        }
+        return sb.toString();
+    }
+
+    private static String stripTrailingSeparator(String text) {
+        String out = text.trim();
+        while (out.endsWith("|")) {
+            out = out.substring(0, out.length() - 1).trim();
+        }
+        return out;
+    }
+
+    private static String ellipsizeTokens(List<String> source, int limit) {
+        List<String> tokens = new ArrayList<>(source);
+        while (!tokens.isEmpty() && "|".equals(tokens.get(tokens.size() - 1))) {
+            tokens.remove(tokens.size() - 1);
+        }
+        String joined = joinTokens(tokens);
+        if (limit <= 3) {
+            return clamp(joined, limit);
+        }
+        if (joined.length() + 3 <= limit) {
+            return joined.isEmpty() ? "..." : joined + "...";
+        }
+        while (!tokens.isEmpty()) {
+            tokens.remove(tokens.size() - 1);
+            while (!tokens.isEmpty() && "|".equals(tokens.get(tokens.size() - 1))) {
+                tokens.remove(tokens.size() - 1);
+            }
+            joined = joinTokens(tokens);
+            if (joined.length() + 3 <= limit) {
+                return joined.isEmpty() ? "..." : joined + "...";
+            }
+        }
+        return "...";
     }
 }
