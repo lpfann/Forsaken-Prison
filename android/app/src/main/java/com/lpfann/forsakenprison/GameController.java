@@ -76,11 +76,13 @@ public final class GameController {
     }
 
     private void runLoop() {
+        long deadlineNanos = LoopTiming.RESET_DEADLINE;
         while (running) {
-            long deltaNs;
-            int gameTick;
+            long frameNanos;
             synchronized (this) {
+                boolean waited = false;
                 while (running && model.isWait()) {
+                    waited = true;
                     try {
                         wait();
                     } catch (InterruptedException e) {
@@ -93,16 +95,21 @@ public final class GameController {
                     return;
                 }
                 MainModel m = model;
+                if (waited) {
+                    deadlineNanos = LoopTiming.RESET_DEADLINE;
+                    m.setLast(System.nanoTime());
+                }
                 m.computeDelta();
                 m.doSpiellogik();
                 m.moveNPCs();
-                deltaNs = m.getDelta();
-                gameTick = m.GAME_TICK;
+                frameNanos = LoopTiming.frameNanos(m.MAXFPS);
             }
-            long sleepMs = LoopTiming.sleepMillis(deltaNs, gameTick);
-            if (sleepMs > 0) {
+            long now = System.nanoTime();
+            deadlineNanos = LoopTiming.nextDeadline(deadlineNanos, now, frameNanos);
+            long sleepNs = LoopTiming.sleepNanos(now, deadlineNanos);
+            if (sleepNs > 0) {
                 try {
-                    Thread.sleep(sleepMs);
+                    Thread.sleep(sleepNs / 1_000_000L, (int) (sleepNs % 1_000_000L));
                 } catch (InterruptedException e) {
                     if (!running) {
                         return;
@@ -119,6 +126,7 @@ public final class GameController {
     }
 
     public synchronized void resumeGame() {
+        model.setLast(System.nanoTime());
         model.setWait(false);
         notifyAll();
     }

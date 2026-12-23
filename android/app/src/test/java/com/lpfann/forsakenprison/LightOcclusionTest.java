@@ -12,8 +12,10 @@ public class LightOcclusionTest {
 
     private static final int SIZE = 128;
     private static final float RADIUS = 4f;
-    /** Weiche Schattenstärke wie Fackel/Spieler in GameView. */
-    private static final double SOFT = 0.65;
+    /** Weiche Schattenstärke wie Spieler/Fackel in GameView. */
+    private static final double PLAYER = 0.91;
+    private static final double TORCH = 0.95;
+    private static final double SOFT = PLAYER;
 
     private static char[][] openMap(int w, int h) {
         char[][] map = new char[h][w];
@@ -260,6 +262,111 @@ public class LightOcclusionTest {
         byte[] a = LightOcclusion.computeMask(map, 7.5f, 7.5f, RADIUS, SIZE, SOFT);
         byte[] b = LightOcclusion.computeMask(map, 7.5f, 7.5f, RADIUS, SIZE, SOFT);
         assertArrayEquals(a, b);
+    }
+
+    @Test
+    public void onlyWallsAndClosedDoorsAreOccluders() {
+        assertTrue(LightOcclusion.isOccluder('*'));
+        assertTrue(LightOcclusion.isOccluder('D'));
+        assertTrue(!LightOcclusion.isOccluder(' '));
+        assertTrue(!LightOcclusion.isOccluder('P'));
+        assertTrue(!LightOcclusion.isOccluder('M'));
+        assertTrue(!LightOcclusion.isOccluder('C'));
+        assertTrue(!LightOcclusion.isOccluder('K'));
+        assertTrue(!LightOcclusion.isOccluder('H'));
+        assertTrue(!LightOcclusion.isOccluder('c'));
+        assertTrue(!LightOcclusion.isOccluder('$'));
+    }
+
+    @Test
+    public void entityIconsBetweenLightAndTargetDoNotBlock() {
+        char[][] openMap = openMap(15, 15);
+        byte[] open = LightOcclusion.computeMask(openMap, 7.5f, 7.5f, RADIUS, SIZE, TORCH);
+        char[][] withEntities = openMap(15, 15);
+        withEntities[7][8] = 'P';
+        withEntities[7][9] = 'M';
+        withEntities[7][10] = 'C';
+        withEntities[7][11] = 'K';
+        withEntities[7][12] = 'H';
+        byte[] entity = LightOcclusion.computeMask(withEntities, 7.5f, 7.5f, RADIUS, SIZE, TORCH);
+        assertArrayEquals("Entity-Icons dürfen Licht nicht blockieren", open, entity);
+        assertTrue(alphaAt(entity, SIZE, RADIUS, 3.0f, 0f) > 0);
+    }
+
+    @Test
+    public void closedDoorBlocksLikeWallAndOpenDoorPasses() {
+        char[][] openMap = openMap(15, 15);
+        byte[] open = LightOcclusion.computeMask(openMap, 7.5f, 7.5f, RADIUS, SIZE, TORCH);
+        char[][] wallMap = openMap(15, 15);
+        wallMap[7][9] = '*';
+        char[][] doorMap = openMap(15, 15);
+        doorMap[7][9] = 'D';
+        byte[] wall = LightOcclusion.computeMask(wallMap, 7.5f, 7.5f, RADIUS, SIZE, TORCH);
+        byte[] door = LightOcclusion.computeMask(doorMap, 7.5f, 7.5f, RADIUS, SIZE, TORCH);
+        assertArrayEquals("Geschlossene Tür blockiert wie Wand", wall, door);
+        int openBehind = alphaAt(open, SIZE, RADIUS, 3.0f, 0f);
+        int doorBehind = alphaAt(door, SIZE, RADIUS, 3.0f, 0f);
+        assertTrue("Tür muss Licht blockieren: door=" + doorBehind + " open=" + openBehind,
+                doorBehind < openBehind * 0.2);
+
+        doorMap[7][9] = ' ';
+        byte[] opened = LightOcclusion.computeMask(doorMap, 7.5f, 7.5f, RADIUS, SIZE, TORCH);
+        assertArrayEquals("Offene Tür lässt Licht wieder voll durch", open, opened);
+        assertEquals(openBehind, alphaAt(opened, SIZE, RADIUS, 3.0f, 0f));
+    }
+
+    @Test
+    public void nearBlockingStrengthsLeaveOnlyTinyResidualBehindWall() {
+        char[][] map = openMap(15, 15);
+        map[7][9] = '*';
+        double[] strengths = {PLAYER, TORCH, 1.0};
+        for (double strength : strengths) {
+            byte[] open = LightOcclusion.computeMask(null, 7.5f, 7.5f, RADIUS, SIZE, strength);
+            byte[] mask = LightOcclusion.computeMask(map, 7.5f, 7.5f, RADIUS, SIZE, strength);
+            int behind = alphaAt(mask, SIZE, RADIUS, 3.0f, 0f);
+            int openAt = alphaAt(open, SIZE, RADIUS, 3.0f, 0f);
+            assertTrue("Rest hinter Wand nahe null: strength=" + strength
+                            + " behind=" + behind + " open=" + openAt,
+                    behind >= 0 && behind < openAt * 0.2);
+        }
+    }
+
+    @Test
+    public void occluderSignatureTracksWallsAndDoorsButIgnoresEntityIcons() {
+        char[][] a = openMap(15, 15);
+        a[7][9] = '*';
+        a[7][10] = 'D';
+        char[][] b = openMap(15, 15);
+        b[7][9] = '*';
+        b[7][10] = 'D';
+        long sig = LightOcclusion.occluderSignature(a);
+        assertEquals(sig, LightOcclusion.occluderSignature(b));
+
+        // Entity-Icons und Boden ändern die Signatur nicht.
+        b[7][8] = 'P';
+        b[7][11] = 'M';
+        b[8][9] = 'C';
+        b[6][9] = 'H';
+        assertEquals(sig, LightOcclusion.occluderSignature(b));
+
+        // Tür öffnen/schließen und Wandänderungen ändern die Signatur.
+        char[][] doorClosed = openMap(15, 15);
+        doorClosed[7][9] = 'D';
+        char[][] doorOpen = openMap(15, 15);
+        doorOpen[7][9] = ' ';
+        assertTrue(LightOcclusion.occluderSignature(doorClosed)
+                != LightOcclusion.occluderSignature(doorOpen));
+        char[][] wall = openMap(15, 15);
+        wall[7][9] = '*';
+        assertTrue(LightOcclusion.occluderSignature(wall)
+                != LightOcclusion.occluderSignature(doorOpen));
+        assertTrue(LightOcclusion.occluderSignature(wall)
+                != LightOcclusion.occluderSignature(doorClosed));
+
+        // Dimensionen gehen ein.
+        char[][] bigger = openMap(16, 15);
+        assertTrue(LightOcclusion.occluderSignature(bigger)
+                != LightOcclusion.occluderSignature(openMap(15, 15)));
     }
 
     @Test

@@ -64,9 +64,9 @@ Touch (Landscape):
   wieder den klassischen hellen Look (Fog-of-War bleibt, inklusive weich
   gefeathertem Nebel). Bei aktiver Beleuchtung: tiefes kühles Ambient,
   schattenwerfende Lichtmasken für Fackeln (warm) und Spieler (kühl, klarer
-  Halo) via DDA-Sichtbarkeit mit weicher, abgeschwächter Occlusion (hinter
-  Wänden bleibt ein schwacher Rest statt Schwarz, breitere Penumbra),
-  additive Lichtschicht/Bloom, weicher bilinear skalierter
+  Halo) via DDA-Sichtbarkeit mit nahezu vollständiger Occlusion (nur echte
+  Wände und geschlossene Türen blockieren; weiche Penumbra, hinter Wänden
+  bleibt nur ein minimaler Rest), additive Lichtschicht/Bloom, weicher bilinear skalierter
   Fog-of-War (1 Pixel pro Tile), dezente Vignette, animiertes Filmkorn und
   ein pulsierender roter Rand bei ≤ 35 % HP. Zusätzlich Atmosphäre und
   Effekte nur bei aktiver Beleuchtung: langsam driftende Staubmotten,
@@ -130,7 +130,10 @@ Gegenstände herum.
 - `GameController`: besitzt `MainModel` und den Game-Loop-Thread (Port von
   `Spiel.Controller.Controller`), kapselt Eingaben, Speichern/Laden und hält
   eine Observer-Liste (`GameView` + `SoundPlayer`), die nach Neustart und Laden
-  automatisch am neuen Modell registriert wird.
+  automatisch am neuen Modell registriert wird. Der Loop läuft auf einer
+  festen 60-Hz-Deadline (`1_000_000_000 / 60` ns, `LoopTiming.nextDeadline`,
+  kein Delta-Feedback), klemmt großen Rückstand auf einen Tick statt
+  nachzuholen und setzt Deadline samt `setLast` nach Pause/Resume zurück.
 - `ModelLifecycle`: reiner Java-Helfer, der ausstehende Fog-of-War-Berechnung
   und Repaint-Markierungen vor dem Benachrichtigen der Observer abarbeitet.
 - `GameView`: Custom-View, Port von `Fieldpainter` + `Statspanel` (Sprites,
@@ -143,10 +146,10 @@ Gegenstände herum.
   Wurfschatten/Kontakt-AO an Wandkanten. Zeichnet optional die dynamische
   Beleuchtung: Low-Res-Lightmap (320x200, skaliert) mit tiefem blauschwarzem
   Schleier (Alpha ~81 %), per `DST_OUT` ausgestanzten, schattenwerfenden
-  Lichtmasken (Spieler ~5,1 Tiles kühl mit sanfter Occlusion ~0,42,
-  Fackeln ~3,9 Tiles warm mit ~0,66 und deterministischem Flackern; glatte
-  192er-Masken mit weicher Penumbra und Restlicht hinter Wänden pro Tile
-  gecacht, Torch-Cache ≤ 28 Einträge), additiver farbiger Lichtschicht
+  Lichtmasken (Spieler ~5,1 Tiles kühl mit Occlusion 0,91,
+  Fackeln ~3,9 Tiles warm mit 0,95 und deterministischem Flackern; glatte
+  192er-Masken mit weicher Penumbra, pro Tile gecacht: Torch- und
+  Player-LRU-Cache je ≤ 32 Einträge), additiver farbiger Lichtschicht
   + Kern-Bloom, 4-Frame-Fackel-Sprites (`src/resources/torch.png`, 8 fps),
   weichem Fog-of-War (1 Pixel/Tile, bilinear auf Map-Größe skaliert) danach
   sowie Screen-Post-FX (Vignette, subtiles Filmkorn, roter Niedrig-HP-Puls)
@@ -163,9 +166,15 @@ Gegenstände herum.
   (radialer Falloff `(1-(d/r)^2)^1.5` × weicher Sichtbarkeit
   `1 - strength + strength * visibility` mit DDA-Line-of-Sight, zweifach
   separierter Box-Blur als breitere Penumbra (Radius skaliert mit Maskengröße);
-  Zellen `!= ' '` blockieren, der Ursprung darf seine eigene Zelle verlassen,
+  nur Wände (`*`) und geschlossene Türen (`D`) blockieren, Entity-Icons und
+  offene Türen sind transparent, der Ursprung darf seine eigene Zelle verlassen,
   konservative Eckprüfung gegen Diagonal-Leaks, `strength` 0..1 geklemmt,
-  außerhalb des Radius exakt 0, unit-testbar).
+  außerhalb des Radius exakt 0, `occluderSignature` erkennt Wand-/Tür-Änderungen
+  für die Cache-Invalidierung, unit-testbar). Die Masken werden auf einem
+  einzelnen Daemon-Worker-Thread aus einem auf dem UI-Thread erstellten
+  Map-Snapshot berechnet; bis zum Ergebnis zeichnet eine vorberechnete
+  unoccludierte Radialmaske als Fallback, Cache-/Bitmap-Änderungen bleiben
+  auf dem UI-Thread (Epoch prüft auf veraltete Ergebnisse).
 - `Atmosphere`: reine Java-Helfer für deterministische Atmosphäre/Effekte
   (Staub-Drift/Wrap/Größe/Alpha, Glut-Zyklus/Aufstieg/Drift/Blenden,
   Rauchfahne, Nebel-Wrap, Laufstaub-Schwelle/Fade, Loot-Puls, Funkenzahl/
@@ -219,11 +228,14 @@ Gegenstände herum.
 - `LightingLayoutTest`: deterministische Fackelplatzierung/Abstände,
   Wand-/Tür-Regeln, Fog-Sichtbarkeit, Flacker-/Puls-Grenzen, Niedrig-HP-Puls,
   Flammen-Frames.
-- `LightOcclusionTest`: offene Korridore, weiche Restlicht-Werte hinter
-  Wänden (deutlich unter offenem Licht), Diagonal-Leaks, wandmontierte
+- `LightOcclusionTest`: offene Korridore, nahezu blockierende Restlicht-Werte
+  hinter Wänden (deutlich unter offenem Licht), Diagonal-Leaks, wandmontierte
   Fackel-Ursprünge, Radius-/Falloff-Monotonie, Penumbra-Zwischenwerte,
   `occlusionStrength` (0 = reines Radiallicht, monoton steigender Schatten,
-  Klemmen), Determinismus, null/leere Karten.
+  Klemmen), Occluder-Regeln (nur `*`/`D`, Entity-Icons transparent, offene
+  Tür lässt Licht durch), `occluderSignature`, Determinismus, null/leere Karten.
+- `LoopTimingTest`: `sleepMillis`-Kompatibilität, feste 60-Hz-Deadline ohne
+  Drift, Reset nach Pause, Klemmen bei großem Rückstand.
 - `AtmosphereTest`: Staub-Grenzen/Determinismus, Glut-Zyklus/Aufstieg/Blenden,
   Rauch-Alpha ≤ 20, Nebel-Wrap/Breiten, Laufstaub-Schwelle und Fade,
   Loot-Glanz-Pulsbereich, begrenzte Funkenzahl/-abstände/-alpha.

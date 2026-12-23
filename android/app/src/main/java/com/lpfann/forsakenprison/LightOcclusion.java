@@ -5,11 +5,13 @@ package com.lpfann.forsakenprison;
  * Lichtmaske (Byte-Alpha 0..255, Ursprung in der Mitte) aus radialem,
  * nichtlinearem Falloff multipliziert mit Line-of-Sight-Sichtbarkeit.
  *
- * <p>Occlusion: Jede Karte-Zelle {@code != ' '} blockiert Licht (Wände,
- * Türen, …). Der Ursprung darf seine eigene Startzelle verlassen, auch wenn
- * diese selbst blockiert ist (Fackeln sitzen auf {@code *}-Wand-Tiles).
- * Danach blockiert jede weitere nicht-leere Zelle den Strahl (DDA-Grid-Traversal,
- * konservativ an Zell-Ecken, damit kein Licht durch Wanddiagonalen leckt).
+ * <p>Occlusion: Nur echte Wände ({@code '*'}) und geschlossene Türen
+ * ({@code 'D'}) blockieren Licht. Entity-Icons (Spieler, Monster, Truhen,
+ * Gegenstände …) und offene Türen ({@code ' '}) sind transparent. Der Ursprung
+ * darf seine eigene Startzelle verlassen, auch wenn diese selbst blockiert ist
+ * (Fackeln sitzen auf {@code *}-Wand-Tiles). Danach blockiert jede weitere
+ * Occluder-Zelle den Strahl (DDA-Grid-Traversal, konservativ an Zell-Ecken,
+ * damit kein Licht durch Wanddiagonalen leckt).
  */
 public final class LightOcclusion {
 
@@ -17,6 +19,46 @@ public final class LightOcclusion {
     public static final double DEFAULT_OCCLUSION_STRENGTH = 1.0;
 
     private LightOcclusion() {
+    }
+
+    /** Ob eine Kartenzelle Licht blockiert (Wand oder geschlossene Tür). */
+    public static boolean isOccluder(char cell) {
+        return cell == '*' || cell == 'D';
+    }
+
+    /**
+     * Deterministische Signatur aller Licht-Occluder ({@code '*'}/{@code 'D'})
+     * inklusive Kartendimensionen. Entity-Icons und offene Türen gehen nicht
+     * ein; Änderungen an Wänden oder Türen ändern die Signatur.
+     */
+    public static long occluderSignature(char[][] map) {
+        long h = 0xcbf29ce484222325L;
+        if (map == null) {
+            return h;
+        }
+        h = mixSignature(h, map.length);
+        for (int y = 0; y < map.length; y++) {
+            char[] row = map[y];
+            if (row == null) {
+                h = mixSignature(h, -1L);
+                continue;
+            }
+            h = mixSignature(h, row.length);
+            for (int x = 0; x < row.length; x++) {
+                char c = row[x];
+                if (!isOccluder(c)) {
+                    continue;
+                }
+                h = mixSignature(h, ((long) y << 32) ^ (x & 0xFFFFFFFFL));
+                h = mixSignature(h, c);
+            }
+        }
+        return h;
+    }
+
+    private static long mixSignature(long h, long value) {
+        h ^= value;
+        return h * 0x100000001b3L;
     }
 
     /**
@@ -41,9 +83,9 @@ public final class LightOcclusion {
      * weichgezeichnet (breitere Penumbra an Schattengrenzen).
      *
      * <p>{@code occlusionStrength = 0} liefert reines Radiallicht (Wände
-     * wirkungslos), {@code 1} die klassische volle Blockade; dazwischen
-     * bleibt hinter Wänden ein schwacher Rest (~1 - strength), damit
-     * Schatten weicher und weniger schwarz wirken.
+     * wirkungslos), {@code 1} die volle Blockade. Werte nahe 1 (z. B. 0,91/0,95)
+     * lassen hinter Wänden nur einen minimalen Rest (~1 - strength), der von
+     * der Penumbra-Blur weich ausläuft; nur {@code '*'}/{@code 'D'} blockieren.
      *
      * @param map          Tile-Karte; {@code null} oder leer = keine Occlusion
      * @param originTileX  Lichtursprung in Tile-Einheiten (z. B. Tile + 0.5)
@@ -277,6 +319,6 @@ public final class LightOcclusion {
         if (row == null || x < 0 || x >= row.length) {
             return true;
         }
-        return row[x] != ' ';
+        return isOccluder(row[x]);
     }
 }

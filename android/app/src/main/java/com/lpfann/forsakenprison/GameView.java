@@ -31,11 +31,16 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashMap;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 import Spiel.View.Observer;
 import Spiel.model.MainModel;
@@ -77,14 +82,17 @@ public final class GameView extends View implements Observer {
     // Tiefes, kühles Ambient statt flachem Blauschleier (Alpha ~78%).
     private static final int DARK_OVERLAY_COLOR = 0xC6070A14;
     private static final int LIGHT_MASK_SIZE = 192;
-    private static final int MAX_TORCH_MASKS = 28;
+    private static final int MAX_TORCH_MASKS = 32;
+    private static final int MAX_PLAYER_MASKS = 32;
+    private static final int MAX_PENDING_TORCH_MASKS = 12;
+    private static final int MAX_PENDING_PLAYER_MASKS = 4;
     private static final float PLAYER_LIGHT_RADIUS_TILES = 5.1f;
     private static final float TORCH_LIGHT_RADIUS_TILES = 3.9f;
     private static final int PLAYER_LIGHT_COLOR = 0xFFDCE4FF;
     private static final int TORCH_LIGHT_COLOR = 0xFFFFC07A;
-    // Weiche Schatten: Spieler-Halo umschließt Ecken sanft, Fackeln etwas fester.
-    private static final double PLAYER_OCCLUSION_STRENGTH = 0.42;
-    private static final double TORCH_OCCLUSION_STRENGTH = 0.66;
+    // Feste Schatten: fast volle Blockade, Penumbra-Blur hält die Kante weich.
+    private static final double PLAYER_OCCLUSION_STRENGTH = 0.91;
+    private static final double TORCH_OCCLUSION_STRENGTH = 0.95;
     private static final float TORCH_OVERLAY_MIN_INTENSITY = 0.72f;
     private static final float TORCH_OVERLAY_INTENSITY_GAIN = 0.28f;
     // Additive Lichtschicht (Skalierung der Maskenfarbe pro Draw).
@@ -200,10 +208,21 @@ public final class GameView extends View implements Observer {
     private float lastFootY = -1f;
 
     // Gecachte schattenwerfende Lichtmasken (nur UI-Thread).
-    private final Map<Long, Bitmap> torchMaskCache = new HashMap<>();
+    private final LinkedHashMap<Long, Bitmap> torchMaskCache =
+            new LinkedHashMap<>(MAX_TORCH_MASKS, 0.75f, true);
+    private final LinkedHashMap<Long, Bitmap> playerMaskCache =
+            new LinkedHashMap<>(MAX_PLAYER_MASKS, 0.75f, true);
+    private final Set<Long> torchMaskPending = new HashSet<>();
+    private final Set<Long> playerMaskPending = new HashSet<>();
     private Bitmap playerMaskBitmap;
-    private int playerMaskTileX = Integer.MIN_VALUE;
-    private int playerMaskTileY = Integer.MIN_VALUE;
+    private long playerMaskKey = Long.MIN_VALUE;
+    private Bitmap torchFallbackMask;
+    private Bitmap playerFallbackMask;
+    private ExecutorService maskExecutor;
+    private boolean maskDetached = false;
+    private int maskEpoch = 0;
+    private char[][] maskMapSnapshot;
+    private long occluderSignature = Long.MIN_VALUE;
 
     // Screen-Post-FX (nur UI-Thread).
     private Paint vignettePaint;
@@ -337,7 +356,14 @@ public final class GameView extends View implements Observer {
     @Override
     protected void onDetachedFromWindow() {
         stopHoldRepeat();
+        detachMaskWorker();
         super.onDetachedFromWindow();
+    }
+
+    @Override
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        maskDetached = false;
     }
 
     public void setSafeInsets(int left, int top, int right, int bottom) {
@@ -465,6 +491,45 @@ public final class GameView extends View implements Observer {
         } catch (IOException e) {
             android.util.Log.e("ForsakenPrison", "Asset loading failed", e);
         }
+        ensureFallbackMasks();
+    }
+
+    /**
+     * Einmalig vorberechnete, unoccludierte Radialmasken als sofortiger
+     * Ersatz, solange die Hintergrund-Berechnung einer echten Schattenmaske
+     * läuft (gleiche Größe/Format wie die gecachten Masken).
+     */
+    private void ensureFallbackMasks() {
+        if (torchFallbackMask == null || torchFallbackMask.isRecycled()) {
+            torchFallbackMask = createFallbackMaskBitmap(TORCH_LIGHT_RADIUS_TILES, TORCH_LIGHT_COLOR);
+        }
+        if (playerFallbackMask == null || playerFallbackMask.isRecycled()) {
+            playerFallbackMask = createFallbackMaskBitmap(PLAYER_LIGHT_RADIUS_TILES, PLAYER_LIGHT_COLOR);
+        }
+    }
+
+    /** Unoccludierte Radialmaske für den sofortigen Fallback (ohne Worker). */
+    private static Bitmap createFallbackMaskBitmap(float radiusTiles, int color) {
+        int size = LIGHT_MASK_SIZE;
+        byte[] mask = new byte[size * size];
+        double half = size / 2.0;
+        for (int y = 0; y < size; y++) {
+            double dy = ((y + 0.5) - half) / half * radiusTiles;
+            int row = y * size;
+            for (int x = 0; x < size; x++) {
+                double dx = ((x + 0.5) - half) / half * radiusTiles;
+                double falloff = LightOcclusion.radialFalloff(
+                        Math.sqrt(dx * dx + dy * dy), radiusTiles);
+                int alpha = (int) Math.round(255.0 * falloff);
+                if (alpha > 255) {
+                    alpha = 255;
+                }
+                if (alpha > 0) {
+                    mask[row + x] = (byte) alpha;
+                }
+            }
+        }
+        return createMaskBitmap(mask, color);
     }
 
     /**
@@ -929,15 +994,29 @@ public final class GameView extends View implements Observer {
         int dGen;
         int fGen;
         PlayerSnap ps;
+        List<EntitySnap> snapsRef;
         synchronized (snapshotLock) {
             mapRef = map;
             fogRef = fogofwar;
             dGen = dungeonGeneration;
             fGen = fogGeneration;
             ps = playerSnap;
+            snapsRef = entitySnaps;
         }
         if (mapRef != null && ps != null) {
-            updateViewport(ps, mapRef);
+            // Kamera/Licht kommen aus demselben Entity-Snapshot wie die Sprites,
+            // damit kein Frame ein neues Monster/Player-Tile mit alter Kamera paart.
+            EntitySnap playerEntity = null;
+            for (int i = 0; i < snapsRef.size(); i++) {
+                EntitySnap e = snapsRef.get(i);
+                if ("Player".equals(e.type)) {
+                    playerEntity = e;
+                    break;
+                }
+            }
+            int playerX = playerEntity != null ? playerEntity.x : ps.x;
+            int playerY = playerEntity != null ? playerEntity.y : ps.y;
+            updateViewport(playerX, playerY, mapRef);
             updateCaches(mapRef, fogRef, dGen, fGen);
             canvas.save();
             canvas.clipRect(left, top, left + worldW, top + worldH);
@@ -951,12 +1030,12 @@ public final class GameView extends View implements Observer {
             }
             if (lightingEnabled) {
                 ensureLightBitmaps();
-                updateFootstepDust(ps, nowMillis);
+                updateFootstepDust(playerX, playerY, nowMillis);
                 drawTorches(canvas, mapRef, fogRef, nowMillis);
             }
             drawEntities(canvas, anims, nowMillis);
             if (lightingEnabled) {
-                drawLighting(canvas, mapRef, fogRef, ps, nowMillis);
+                drawLighting(canvas, mapRef, fogRef, playerX, playerY, nowMillis);
                 drawAtmosphere(canvas, mapRef, fogRef, nowMillis);
             }
             if (fogBitmap != null) {
@@ -979,24 +1058,24 @@ public final class GameView extends View implements Observer {
         drawControls(canvas);
     }
 
-    private void updateViewport(PlayerSnap p, char[][] mapRef) {
-        if (p.x / FIELDSIZE < RADIUS_X) {
+    private void updateViewport(int px, int py, char[][] mapRef) {
+        if (px / FIELDSIZE < RADIUS_X) {
             viewportx = 0;
         } else {
-            viewportx = p.x - RADIUS_X * FIELDSIZE;
+            viewportx = px - RADIUS_X * FIELDSIZE;
         }
-        if (p.y / FIELDSIZE < RADIUS_Y) {
+        if (py / FIELDSIZE < RADIUS_Y) {
             viewporty = 0;
         } else {
-            viewporty = p.y - RADIUS_Y * FIELDSIZE;
+            viewporty = py - RADIUS_Y * FIELDSIZE;
         }
-        if (mapRef[0].length * FIELDSIZE - p.x < RADIUS_X * FIELDSIZE) {
-            viewportx = p.x - RADIUS_X * FIELDSIZE
-                    - (RADIUS_X * FIELDSIZE - (mapRef[0].length * FIELDSIZE - p.x));
+        if (mapRef[0].length * FIELDSIZE - px < RADIUS_X * FIELDSIZE) {
+            viewportx = px - RADIUS_X * FIELDSIZE
+                    - (RADIUS_X * FIELDSIZE - (mapRef[0].length * FIELDSIZE - px));
         }
-        if (mapRef.length * FIELDSIZE - p.y < RADIUS_Y * FIELDSIZE) {
-            viewporty = p.y - RADIUS_Y * FIELDSIZE
-                    - (RADIUS_Y * FIELDSIZE - (mapRef.length * FIELDSIZE - p.y));
+        if (mapRef.length * FIELDSIZE - py < RADIUS_Y * FIELDSIZE) {
+            viewporty = py - RADIUS_Y * FIELDSIZE
+                    - (RADIUS_Y * FIELDSIZE - (mapRef.length * FIELDSIZE - py));
         }
         if (viewportx < 0) {
             viewportx = 0;
@@ -1009,6 +1088,7 @@ public final class GameView extends View implements Observer {
     private void updateCaches(char[][] mapRef, boolean[][] fog, int dGen, int fGen) {
         int mw = mapRef[0].length;
         int mh = mapRef.length;
+        boolean lightContextChanged = false;
         if (dungeonBitmap == null || cachedMapW != mw || cachedMapH != mh
                 || cachedDungeonGeneration != dGen) {
             if (dungeonBitmap != null && (cachedMapW != mw || cachedMapH != mh)) {
@@ -1026,6 +1106,14 @@ public final class GameView extends View implements Observer {
             cachedMapH = mh;
             cachedDungeonGeneration = dGen;
             torchTiles = LightingLayout.torchTiles(mapRef);
+            lightContextChanged = true;
+        }
+        long signature = LightOcclusion.occluderSignature(mapRef);
+        if (signature != occluderSignature) {
+            occluderSignature = signature;
+            lightContextChanged = true;
+        }
+        if (lightContextChanged) {
             clearLightMaskCaches();
         }
 
@@ -1395,57 +1483,221 @@ public final class GameView extends View implements Observer {
         if (cached != null && !cached.isRecycled()) {
             return cached;
         }
-        if (torchMaskCache.size() >= MAX_TORCH_MASKS) {
-            for (Bitmap b : torchMaskCache.values()) {
-                if (b != null && !b.isRecycled()) {
-                    b.recycle();
-                }
-            }
-            torchMaskCache.clear();
-        }
-        // Fackel sitzt auf dem Wand-Tile; Flammenursprung leicht unter Tile-Mitte.
-        byte[] mask = LightOcclusion.computeMask(mapRef,
-                tileX + 0.5f, tileY + 0.3f, TORCH_LIGHT_RADIUS_TILES, LIGHT_MASK_SIZE,
-                TORCH_OCCLUSION_STRENGTH);
-        Bitmap bmp = createMaskBitmap(mask, TORCH_LIGHT_COLOR);
-        torchMaskCache.put(key, bmp);
-        return bmp;
+        requestTorchMask(mapRef, tileX, tileY);
+        ensureFallbackMasks();
+        return torchFallbackMask;
     }
 
-    private Bitmap getPlayerMask(char[][] mapRef, PlayerSnap ps) {
-        int tileX = ps.x / FIELDSIZE;
-        int tileY = ps.y / FIELDSIZE;
+    private Bitmap getPlayerMask(char[][] mapRef, int playerX, int playerY) {
+        int tileX = playerX / FIELDSIZE;
+        int tileY = playerY / FIELDSIZE;
+        long key = torchMaskKey(tileX, tileY);
         if (playerMaskBitmap != null && !playerMaskBitmap.isRecycled()
-                && playerMaskTileX == tileX && playerMaskTileY == tileY) {
+                && playerMaskKey == key) {
             return playerMaskBitmap;
         }
-        if (playerMaskBitmap != null && !playerMaskBitmap.isRecycled()) {
-            playerMaskBitmap.recycle();
+        Bitmap cached = playerMaskCache.get(key);
+        if (cached != null && !cached.isRecycled()) {
+            playerMaskBitmap = cached;
+            playerMaskKey = key;
+            return cached;
         }
-        byte[] mask = LightOcclusion.computeMask(mapRef,
-                tileX + 0.5f, tileY + 0.5f, PLAYER_LIGHT_RADIUS_TILES, LIGHT_MASK_SIZE,
-                PLAYER_OCCLUSION_STRENGTH);
-        playerMaskBitmap = createMaskBitmap(mask, PLAYER_LIGHT_COLOR);
-        playerMaskTileX = tileX;
-        playerMaskTileY = tileY;
-        return playerMaskBitmap;
+        requestPlayerMask(mapRef, tileX, tileY);
+        ensureFallbackMasks();
+        return playerFallbackMask;
+    }
+
+    private void requestTorchMask(char[][] mapRef, final int tileX, final int tileY) {
+        if (maskDetached) {
+            return;
+        }
+        final long key = torchMaskKey(tileX, tileY);
+        if (torchMaskPending.contains(key)
+                || torchMaskPending.size() >= MAX_PENDING_TORCH_MASKS) {
+            return;
+        }
+        final char[][] snapshot = snapshotMapForWorker(mapRef);
+        if (snapshot == null) {
+            return;
+        }
+        torchMaskPending.add(key);
+        final int epoch = maskEpoch;
+        // Fackel sitzt auf dem Wand-Tile; Flammenursprung leicht unter Tile-Mitte.
+        final float ox = tileX + 0.5f;
+        final float oy = tileY + 0.3f;
+        submitMaskTask(new Runnable() {
+            @Override
+            public void run() {
+                final byte[] mask = LightOcclusion.computeMask(snapshot, ox, oy,
+                        TORCH_LIGHT_RADIUS_TILES, LIGHT_MASK_SIZE, TORCH_OCCLUSION_STRENGTH);
+                mainHandler.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (epoch != maskEpoch) {
+                            return;
+                        }
+                        torchMaskPending.remove(key);
+                        if (maskDetached) {
+                            return;
+                        }
+                        putTorchMask(key, createMaskBitmap(mask, TORCH_LIGHT_COLOR));
+                        postInvalidate();
+                    }
+                });
+            }
+        });
+    }
+
+    private void requestPlayerMask(char[][] mapRef, final int tileX, final int tileY) {
+        if (maskDetached) {
+            return;
+        }
+        final long key = torchMaskKey(tileX, tileY);
+        if (playerMaskPending.contains(key)
+                || playerMaskPending.size() >= MAX_PENDING_PLAYER_MASKS) {
+            return;
+        }
+        final char[][] snapshot = snapshotMapForWorker(mapRef);
+        if (snapshot == null) {
+            return;
+        }
+        playerMaskPending.add(key);
+        final int epoch = maskEpoch;
+        final float ox = tileX + 0.5f;
+        final float oy = tileY + 0.5f;
+        submitMaskTask(new Runnable() {
+            @Override
+            public void run() {
+                final byte[] mask = LightOcclusion.computeMask(snapshot, ox, oy,
+                        PLAYER_LIGHT_RADIUS_TILES, LIGHT_MASK_SIZE, PLAYER_OCCLUSION_STRENGTH);
+                mainHandler.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (epoch != maskEpoch) {
+                            return;
+                        }
+                        playerMaskPending.remove(key);
+                        if (maskDetached) {
+                            return;
+                        }
+                        putPlayerMask(key, createMaskBitmap(mask, PLAYER_LIGHT_COLOR));
+                        postInvalidate();
+                    }
+                });
+            }
+        });
+    }
+
+    private char[][] snapshotMapForWorker(char[][] mapRef) {
+        if (maskMapSnapshot == null) {
+            if (mapRef == null) {
+                return null;
+            }
+            char[][] copy = new char[mapRef.length][];
+            for (int y = 0; y < mapRef.length; y++) {
+                char[] row = mapRef[y];
+                copy[y] = row == null ? null : row.clone();
+            }
+            maskMapSnapshot = copy;
+        }
+        return maskMapSnapshot;
+    }
+
+    private void submitMaskTask(Runnable task) {
+        if (maskDetached) {
+            return;
+        }
+        if (maskExecutor == null) {
+            maskExecutor = Executors.newSingleThreadExecutor(runnable -> {
+                Thread t = new Thread(runnable, "ForsakenLightMask");
+                t.setDaemon(true);
+                return t;
+            });
+        }
+        maskExecutor.execute(task);
+    }
+
+    private void putTorchMask(long key, Bitmap bmp) {
+        if (bmp == null) {
+            return;
+        }
+        Bitmap old = torchMaskCache.put(key, bmp);
+        if (old != null && old != bmp && !old.isRecycled()) {
+            old.recycle();
+        }
+        while (torchMaskCache.size() > MAX_TORCH_MASKS) {
+            Iterator<Map.Entry<Long, Bitmap>> it = torchMaskCache.entrySet().iterator();
+            Map.Entry<Long, Bitmap> eldest = it.next();
+            it.remove();
+            Bitmap b = eldest.getValue();
+            if (b != null && b != bmp && !b.isRecycled()) {
+                b.recycle();
+            }
+        }
+    }
+
+    private void putPlayerMask(long key, Bitmap bmp) {
+        if (bmp == null) {
+            return;
+        }
+        Bitmap old = playerMaskCache.put(key, bmp);
+        if (old != null && old != bmp) {
+            if (old == playerMaskBitmap) {
+                playerMaskBitmap = null;
+                playerMaskKey = Long.MIN_VALUE;
+            }
+            if (!old.isRecycled()) {
+                old.recycle();
+            }
+        }
+        while (playerMaskCache.size() > MAX_PLAYER_MASKS) {
+            Iterator<Map.Entry<Long, Bitmap>> it = playerMaskCache.entrySet().iterator();
+            Map.Entry<Long, Bitmap> eldest = it.next();
+            it.remove();
+            Bitmap b = eldest.getValue();
+            if (b == playerMaskBitmap) {
+                playerMaskBitmap = null;
+                playerMaskKey = Long.MIN_VALUE;
+            }
+            if (b != null && b != bmp && !b.isRecycled()) {
+                b.recycle();
+            }
+        }
     }
 
     private void clearLightMaskCaches() {
+        maskEpoch++;
+        torchMaskPending.clear();
+        playerMaskPending.clear();
+        maskMapSnapshot = null;
         for (Bitmap b : torchMaskCache.values()) {
             if (b != null && !b.isRecycled()) {
                 b.recycle();
             }
         }
         torchMaskCache.clear();
-        if (playerMaskBitmap != null) {
-            if (!playerMaskBitmap.isRecycled()) {
-                playerMaskBitmap.recycle();
+        for (Bitmap b : playerMaskCache.values()) {
+            if (b != null && !b.isRecycled()) {
+                b.recycle();
             }
-            playerMaskBitmap = null;
         }
-        playerMaskTileX = Integer.MIN_VALUE;
-        playerMaskTileY = Integer.MIN_VALUE;
+        playerMaskCache.clear();
+        if (playerMaskBitmap != null && !playerMaskBitmap.isRecycled()) {
+            playerMaskBitmap.recycle();
+        }
+        playerMaskBitmap = null;
+        playerMaskKey = Long.MIN_VALUE;
+    }
+
+    private void detachMaskWorker() {
+        maskDetached = true;
+        clearLightMaskCaches();
+        occluderSignature = Long.MIN_VALUE;
+        ExecutorService ex = maskExecutor;
+        maskExecutor = null;
+        if (ex != null) {
+            ex.shutdownNow();
+        }
     }
 
     private static int clampAlpha(float v) {
@@ -1464,7 +1716,7 @@ public final class GameView extends View implements Observer {
     }
 
     private void drawLighting(Canvas canvas, char[][] mapRef, boolean[][] fogRef,
-                              PlayerSnap ps, long now) {
+                              int playerX, int playerY, long now) {
         ensureLightBitmaps();
         float worldW = VIEWPORTWIDTH * FIELDSIZE;
         float worldH = VIEWPORTHEIGHT * FIELDSIZE;
@@ -1472,10 +1724,10 @@ public final class GameView extends View implements Observer {
         float ly = LIGHTMAP_H / worldH;
         lightBitmap.eraseColor(DARK_OVERLAY_COLOR);
 
-        float pcx = ps.x - viewportx + FIELDSIZE / 2f;
-        float pcy = ps.y - viewporty + FIELDSIZE / 2f;
+        float pcx = playerX - viewportx + FIELDSIZE / 2f;
+        float pcy = playerY - viewporty + FIELDSIZE / 2f;
         float pulse = LightingLayout.playerPulse(now);
-        Bitmap pMask = getPlayerMask(mapRef, ps);
+        Bitmap pMask = getPlayerMask(mapRef, playerX, playerY);
         float playerR = PLAYER_LIGHT_RADIUS_TILES * FIELDSIZE * pulse;
         cutMaskLight(pMask, pcx, pcy, playerR, 1f, lx, ly);
 
@@ -1549,9 +1801,9 @@ public final class GameView extends View implements Observer {
     // ------------------------------------------------------------ atmosphere
 
     /** Spawnt bei Tile-Wechsel des Spielers (nicht beim ersten Snapshot) Laufstaub. */
-    private void updateFootstepDust(PlayerSnap ps, long now) {
-        float px = ps.x;
-        float py = ps.y;
+    private void updateFootstepDust(int playerX, int playerY, long now) {
+        float px = playerX;
+        float py = playerY;
         if (Atmosphere.footstepDue(lastFootX, lastFootY, px, py)) {
             int slot;
             if (footstepDustCount < Atmosphere.MAX_FOOTSTEP_PUFFS) {
