@@ -7,8 +7,15 @@ die Ressourcen unter `../src/resources` werden als Assets unter
 `resources/...` verpackt. Es gibt keine AndroidX- oder Drittanbieter-Abhängigkeiten
 (nur JUnit für Unit-Tests).
 
-## Version 1.4.0 – Funktionen im Überblick
+## Version 1.5.0 – Funktionen im Überblick
 
+- Ruhiges Licht ohne Flacker-/Pulsmodulation: Fackel- und Spielerlichtmasken
+  haben konstante Helligkeit/Radius (Flammensprites animieren weiter);
+  der Held wirft zusätzlich einen weichen, gerichteten Lichtkegel (~9 Tiles,
+  ±34°) in Blickrichtung, der Wände und geschlossene Türen respektiert.
+- Dungeon-Props sind entsättigt, abgedunkelt und halbtransparent in den
+  Hintergrund gemalt (wie feste Deko statt aufhebbare Items); die Kisten-
+  Optik (CRATE-Frame) wird nicht mehr platziert.
 - Aufhebbare Gegenstände (Schlüssel, Münzen, Herzen, Tränke) per Überlaufen
   einsammeln; auf dem Boden liegende Items werden mit Glanz hervorgehoben.
 - Skelett-Bogenschützen mit Pfeilgeschossen samt Flugbahn, Trefferfeedback
@@ -86,10 +93,13 @@ Touch (Landscape):
   ausgeschalteter Beleuchtung ist der Button abgedunkelt und das Spiel zeigt
   wieder den klassischen hellen Look (Fog-of-War bleibt, inklusive weich
   gefeathertem Nebel). Bei aktiver Beleuchtung: tiefes kühles Ambient,
-  schattenwerfende Lichtmasken für Fackeln (warm) und Spieler (kühl, klarer
-  Halo) via DDA-Sichtbarkeit mit nahezu vollständiger Occlusion (nur echte
-  Wände und geschlossene Türen blockieren; weiche Penumbra, hinter Wänden
-  bleibt nur ein minimaler Rest), additive Lichtschicht/Bloom, weicher bilinear skalierter
+  schattenwerfende Lichtmasken für Fackeln (warm, konstant hell ohne
+  Flackern) und Spieler (kühl, klarer Halo um 5,5 Tiles plus weicher
+  gerichteter Lichtkegel von ~9 Tiles Reichweite und ~34° Halbwinkel in
+  Blickrichtung, ebenfalls konstant) via DDA-Sichtbarkeit mit nahezu
+  vollständiger Occlusion (nur echte Wände und geschlossene Türen blockieren;
+  weiche Penumbra, hinter Wänden bleibt nur ein minimaler Rest), additive
+  Lichtschicht/Bloom, weicher bilinear skalierter
   Fog-of-War (1 Pixel pro Tile), dezente Vignette, animiertes Filmkorn und
   ein pulsierender roter Rand bei ≤ 35 % HP. Zusätzlich Atmosphäre und
   Effekte nur bei aktiver Beleuchtung: langsam driftende Staubmotten,
@@ -195,25 +205,33 @@ Gegenstände herum.
   mit dezenter Tönung, Haarrisse, Pfützen, Moos und Geröll an Wänden,
   weicher Wurfschatten/Kontakt-AO an Wandkanten sowie deterministische
   Dungeon-/Gefängnis-Props aus `src/resources/props.png` (20 Frames à
-  32x32: 12 Boden-Props wie Strohmatratze, Fass, Kiste, Tisch, Hocker,
+  32x32, davon 12 Boden-Frames (11 genutzt) wie Strohmatratze, Fass, Tisch, Hocker,
   Waffenständer, Sack, Knochen, Geröll, kaputter Stuhl, Kettenhaufen und
-  Eimer an wandnahen Boden-Tiles mit Chebyshev-Abstand ≥ 2, ~17–19 % der
-  Kandidaten bzw. ~90–105 Props pro 40x40-Level; 8 Wand-Props wie
-  vergittertes Fenster, Wandketten, Fesseln, Spinnweben, Hängekäfig,
-  Moos, Wasserschaden und Gitter an Fackel-freien, türfernen Wand-Tiles,
-  ~9–12 % bzw. ~31–48 pro Level; keine Props auf Entity-/Tür-/Treppen-
-  Tiles, unter Entities/Beleuchtung/Nebel gecacht). Basiskacheln und
+  Eimer – der Kisten-Frame 3 bleibt ungenutzt – an wandnahen Boden-Tiles mit
+  Chebyshev-Abstand ≥ 2, ~17–19 % der Kandidaten bzw. ~90–105 Props pro
+  40x40-Level; 8 Wand-Props wie vergittertes Fenster, Wandketten, Fesseln,
+  Spinnweben, Hängekäfig, Moos, Wasserschaden und Gitter an Fackel-freien,
+  türfernen Wand-Tiles, ~9–12 % bzw. ~31–48 pro Level; keine Props auf
+  Entity-/Tür-/Treppen-Tiles, unter Entities/Beleuchtung/Nebel gecacht).
+  Props laufen durch einen eigenen gecachten `propsPaint` mit gedämpfter
+  ColorMatrix (Sättigung 0,50, RGB × 0,70, leichte Kühltoenung) und
+  halbtransparenter Alpha (Boden 150/255, Wände 134/255), damit sie wie in
+  den Dungeon gemalte Szenerie wirken statt wie aufhebbare Gegenstände.
+  Basiskacheln und
   Entity-Sprites laufen durch eine einmalige Kontrast-/Sättigungs-ColorMatrix
   (Kontrast 1,14, Sättigung 1,08, +4 Helligkeit); Overlays (AO, Schatten,
   Effekte, HUD) bleiben ungefiltert. Zeichnet optional die dynamische
   Beleuchtung: Low-Res-Lightmap (Höhe 200, Breite passend zum dynamischen
   Weltspektrum, z. B. 445 px bei 20:9) mit tiefem blauschwarzem Schleier
   (Alpha ~65 %), per `DST_OUT` ausgestanzten, schattenwerfenden Lichtmasken
-  (Spieler ~5,5 Tiles kühl mit Occlusion 0,91, Fackeln ~4,2 Tiles warm mit
-  0,95 und deterministischem Flackern; glatte 192er-Masken mit weicher
-  Penumbra, pro Tile gecacht: Torch- und Player-LRU-Cache je ≤ 32 Einträge),
-  additiver farbiger Lichtschicht + Kern-Bloom, 4-Frame-Fackel-Sprites
-  (`src/resources/torch.png`, 8 fps), weichem Fog-of-War (1 Pixel/Tile,
+  (Spieler ~5,5 Tiles radial + gerichteter Kegel bis 9 Tiles bei 34°
+  Halbwinkel und Stärke 0,90, Occlusion 0,91; Fackeln ~4,2 Tiles warm mit
+  0,95; beide Masken konstant hell ohne Flacker-/Pulsmultiplikation, glatte
+  192er-Masken mit weicher Penumbra; Torch-LRU ≤ 32, Player-LRU ≤ 64
+  Einträge, Player-Key aus Tile + Blickrichtung, damit Drehen sofort eine
+  neue Maske anfordert), additiver farbiger Lichtschicht + Fackel-Kern-Bloom
+  (Torch-Add-Alpha 60, Player-Add-Alpha 28), 4-Frame-Fackel-Sprites
+  (`src/resources/torch.png`, 8 fps, nur Flammensprite), weichem Fog-of-War (1 Pixel/Tile,
   bilinear auf Map-Größe skaliert) danach sowie Screen-Post-FX (Vignette,
   subtiles Filmkorn, roter Niedrig-HP-Puls) vor dem HUD. Dazwischen liegt
   die gecachte Atmosphäre (26 Staubmotten, 3 Glutfunken + Rauchfahne pro
@@ -242,7 +260,13 @@ Gegenstände herum.
   ≥ 2, hash-sortierte Auswahl ~23 % vor Abstand; Wand-Props nur auf `'*'`
   an Boden, nicht an Türen und nie auf Fackel-Tiles aus
   `LightingLayout.torchTiles`; Frame-Auswahl deterministisch mit
-  Bereichs-Themen für Gefängnis/Lager/Verlies; unit-testbar).
+  Bereichs-Themen für Gefängnis/Lager/Verlies, `CRATE` wird in keinem Pool
+  verwendet; `isFloorFrameUsed` prüft die Pool-Mitgliedschaft; unit-testbar).
+- `HeroLightCone`: reine Java-Helfer für den gerichteten Spieler-Lichtkegel
+  (Blickrichtungsvektoren aus `MainModel.Richtung`, `null`/Diagonalen fallen
+  sicher zurück, weiches Winkel-/Radialprofil mit 1 vorne auf der Achse, 0
+  hinter dem Spieler/am Rand, Kombination `max(Basis, Kegel)`; Android-frei,
+  unit-testbar).
 - `LightOcclusion`: reine Java-Helfer für schattenwerfende Lichtmasken
   (radialer Falloff `(1-(d/r)^2)^1.5` × weicher Sichtbarkeit
   `1 - strength + strength * visibility` mit DDA-Line-of-Sight, zweifach
@@ -251,9 +275,11 @@ Gegenstände herum.
   offene Türen sind transparent, der Ursprung darf seine eigene Zelle verlassen,
   konservative Eckprüfung gegen Diagonal-Leaks, `strength` 0..1 geklemmt,
   außerhalb des Radius exakt 0, `occluderSignature` erkennt Wand-/Tür-Änderungen
-  für die Cache-Invalidierung, unit-testbar). Die Masken werden auf einem
-  einzelnen Daemon-Worker-Thread aus einem auf dem UI-Thread erstellten
-  Map-Snapshot berechnet; bis zum Ergebnis zeichnet eine vorberechnete
+  für die Cache-Invalidierung, `computeHeroMask` kombiniert Radiallicht und
+  gerichteten Kegel mit derselben Occlusion, unit-testbar). Die Masken werden
+  auf einem einzelnen Daemon-Worker-Thread aus einem auf dem UI-Thread
+  erstellten Map-Snapshot berechnet (Player-Cache-Key = Tile + Blickrichtung,
+  LRU ≤ 64, Pending ≤ 8); bis zum Ergebnis zeichnet eine vorberechnete
   unoccludierte Radialmaske als Fallback, Cache-/Bitmap-Änderungen bleiben
   auf dem UI-Thread (Epoch prüft auf veraltete Ergebnisse).
 - `Atmosphere`: reine Java-Helfer für deterministische Atmosphäre/Effekte
@@ -266,7 +292,10 @@ Gegenstände herum.
   Wandrisse/-moos; sparse Schwellen, unit-testbar).
 - `LightingLayout`: reine Java-Helfer für deterministische Fackelpositionen
   (Wand-Tiles an Boden, Abstand ≥ 4 Tiles, nicht an Türen), Sichtbarkeit über
-  Fog-of-War, Flacker-/Puls-/Niedrig-HP-Kurven und Flammen-Frame (unit-testbar).
+  Fog-of-War sowie Flammen-Frame (unit-testbar). Die reinen Kurven-Helfer
+  `torchFlicker`/`playerPulse` bleiben für Kompatibilität/Tests erhalten,
+  werden von `GameView` aber nicht mehr zur Lichtmodulation verwendet (die
+  Lichtausgabe ist konstant, nur Flammensprites animieren).
 - Visuelle Animationen (`GameView` + `AnimationMath`): rein aus Snapshots
   abgeleitet, ohne Spielzustand zu ändern — Truhen-Pop mit goldenem Flash und
   Funken (~650 ms), Tür-Dunst/Warm-Flash (~350 ms), grüner Heil-Ring mit
@@ -328,8 +357,11 @@ Gegenstände herum.
 - `HoldAttackTest`: Auto-Wiederholen von Angriff/Schuss respektiert den
   Modell-Cooldown (mehrere Treffer, schnelleres Polling umgeht ihn nicht).
 - `LightingLayoutTest`: deterministische Fackelplatzierung/Abstände,
-  Wand-/Tür-Regeln, Fog-Sichtbarkeit, Flacker-/Puls-Grenzen, Niedrig-HP-Puls,
-  Flammen-Frames.
+  Wand-/Tür-Regeln, Fog-Sichtbarkeit, Flacker-/Puls-Grenzen der reinen
+  Kurven-Helfer, Niedrig-HP-Puls, Flammen-Frames.
+- `HeroLightConeTest`: vier Blickrichtungen, `null`-/Diagonal-/NaN-Fallback,
+  Symmetrie, Achse heller als Rand, 0 hinter dem Spieler, Radius-Cutoff,
+  weicher Abfall und kombinierte Basis+Kegel-Maske (`max`).
 - `ViewportMathTest`: 2400x1080/1280x720/1920x1080/1280x800,
   Tile-Maßstab, Spieler mittig an allen vier Kamerarändern ohne Klemmen,
   kleine Karten, winzige/schiefe Größen, Lightmap-Seitenverhältnis.
@@ -341,7 +373,9 @@ Gegenstände herum.
   Fackel-Ursprünge, Radius-/Falloff-Monotonie, Penumbra-Zwischenwerte,
   `occlusionStrength` (0 = reines Radiallicht, monoton steigender Schatten,
   Klemmen), Occluder-Regeln (nur `*`/`D`, Entity-Icons transparent, offene
-  Tür lässt Licht durch), `occluderSignature`, Determinismus, null/leere Karten.
+  Tür lässt Licht durch), `occluderSignature`, Determinismus, null/leere
+  Karten, Spieler-Kegelmaske (Basis+Kegel, Blickrichtungswechsel, Wand/
+  geschlossene Tür blockieren, weicher Rest bei Spielstärke).
 - `LoopTimingTest`: `sleepMillis`-Kompatibilität, feste 60-Hz-Deadline ohne
   Drift, Reset nach Pause, Klemmen bei großem Rückstand.
 - `AtmosphereTest`: Staub-Grenzen/Determinismus, Glut-Zyklus/Aufstieg/Blenden,
@@ -354,7 +388,8 @@ Gegenstände herum.
   negative/übergroße Werte, deterministische Paletten/Tints.
 - `DungeonPropsTest`: Determinismus, gültige Platzierung (Boden/Wand,
   Wandnähe, Türferne, Entity-Tiles frei), Boden-Abstand ≥ 2, Dichte-
-  grenzen auf 40x40-Räumen, Fackel-Ausschluss, leere/null Karten.
+  grenzen auf 40x40-Räumen, Fackel-Ausschluss, CRATE-Frame in keinem Pool
+  und nie platziert, leere/null Karten.
 - `AnimationMathTest`: Übergangserkennung (Truhe/Tür/HP), Fortschritts- und
   Partikelkurven, deterministische Partikel-Hashes, Todes-Puff nur bei
   verschwundenen (nicht laufenden) Monstern, beschränkter deterministischer

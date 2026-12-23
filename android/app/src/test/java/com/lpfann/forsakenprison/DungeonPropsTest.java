@@ -256,6 +256,24 @@ public class DungeonPropsTest {
     }
 
     @Test
+    public void crateFrameIsNeverUsedInFloorPoolsOrPlaced() {
+        assertTrue("CRATE bleibt als Sheet-Frame definiert", DungeonProps.CRATE >= 0);
+        assertTrue("Strohmatratze bleibt im Pool", DungeonProps.isFloorFrameUsed(DungeonProps.STRAW_BED));
+        assertTrue(DungeonProps.isFloorFrameUsed(DungeonProps.BARREL));
+        assertTrue(DungeonProps.isFloorFrameUsed(DungeonProps.SACK));
+        assertFalse("CRATE darf in keinem Boden-Pool mehr vorkommen",
+                DungeonProps.isFloorFrameUsed(DungeonProps.CRATE));
+        char[][] map = syntheticMap();
+        for (DungeonProps.Prop p : DungeonProps.floorProps(map)) {
+            assertFalse("CRATE-Frame (Kisten-Optik) darf nicht platziert werden",
+                    p.frame == DungeonProps.CRATE);
+        }
+        for (DungeonProps.Prop p : DungeonProps.wallProps(map)) {
+            assertFalse(p.frame == DungeonProps.CRATE);
+        }
+    }
+
+    @Test
     public void hashValuesAreStableAndInRange() {
         for (int y = 0; y < 10; y++) {
             for (int x = 0; x < 10; x++) {

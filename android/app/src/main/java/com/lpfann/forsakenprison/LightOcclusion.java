@@ -172,6 +172,117 @@ public final class LightOcclusion {
         return mask;
     }
 
+    /**
+     * Kombinierte Spielermaske aus Radiallicht ({@code baseRadiusTiles}) und
+     * gerichtetem Lichtkegel ({@code coneRadiusTiles}, {@code coneHalfAngleDeg})
+     * in Blickrichtung {@code (dirX, dirY)}. Beide Anteile werden pro Pixel
+     * mit derselben DDA-Sichtbarkeit und {@code occlusionStrength} gewichtet,
+     * das Maximum gebildet und wie bei {@link #computeMask} zweifach weich
+     * geblurt; ausserhalb des groesseren Radius bleibt die Maske 0.
+     */
+    public static byte[] computeHeroMask(char[][] map, float originTileX, float originTileY,
+                                         float baseRadiusTiles, float coneRadiusTiles,
+                                         float coneHalfAngleDeg, float dirX, float dirY,
+                                         float coneStrength, int size,
+                                         double occlusionStrength) {
+        if (size <= 0) {
+            return new byte[0];
+        }
+        byte[] mask = new byte[size * size];
+        if (Float.isNaN(originTileX) || Float.isNaN(originTileY)
+                || Float.isNaN(baseRadiusTiles) || Float.isNaN(coneRadiusTiles)) {
+            return mask;
+        }
+        double baseR = Math.max(0.0, baseRadiusTiles);
+        double coneR = Math.max(0.0, coneRadiusTiles);
+        double outerR = Math.max(baseR, coneR);
+        if (outerR <= 0.0) {
+            return mask;
+        }
+        double coneScale = coneStrength;
+        if (Float.isNaN(coneStrength) || coneScale < 0.0) {
+            coneScale = 0.0;
+        } else if (coneScale > 1.0) {
+            coneScale = 1.0;
+        }
+        double halfAngle = coneHalfAngleDeg;
+        if (Float.isNaN(coneHalfAngleDeg) || halfAngle < 0.0) {
+            halfAngle = 0.0;
+        } else if (halfAngle > 180.0) {
+            halfAngle = 180.0;
+        }
+        double strength = occlusionStrength;
+        if (Double.isNaN(strength) || strength < 0.0) {
+            strength = 0.0;
+        } else if (strength > 1.0) {
+            strength = 1.0;
+        }
+        double shadowFloor = 1.0 - strength;
+        boolean occluded = hasCells(map);
+        double half = size / 2.0;
+        int[] buf = new int[size * size];
+        for (int y = 0; y < size; y++) {
+            double dy = ((y + 0.5) - half) / half * outerR;
+            int row = y * size;
+            for (int x = 0; x < size; x++) {
+                double dx = ((x + 0.5) - half) / half * outerR;
+                double dist = Math.sqrt(dx * dx + dy * dy);
+                if (dist >= outerR) {
+                    continue;
+                }
+                double base = dist < baseR
+                        ? Math.pow(1.0 - (dist / baseR) * (dist / baseR), 1.5)
+                        : 0.0;
+                double cone = 0.0;
+                if (coneR > 0.0 && halfAngle > 0.0 && coneScale > 0.0) {
+                    cone = HeroLightCone.alphaFactor(dx, dy, dirX, dirY,
+                            coneR, halfAngle) * coneScale;
+                }
+                double intensity = Math.max(base, cone);
+                if (intensity <= 0.0) {
+                    continue;
+                }
+                double visibility = 1.0;
+                if (occluded && !visible(map, originTileX, originTileY,
+                        originTileX + dx, originTileY + dy)) {
+                    visibility = 0.0;
+                }
+                double factor = shadowFloor + strength * visibility;
+                int alpha = (int) Math.round(255.0 * intensity * factor);
+                if (alpha > 255) {
+                    alpha = 255;
+                }
+                if (alpha > 0) {
+                    buf[row + x] = alpha;
+                }
+            }
+        }
+        int blurRadius = Math.max(2, Math.round(size / 32f));
+        int[] tmp = new int[size * size];
+        for (int pass = 0; pass < 2; pass++) {
+            blurHorizontal(buf, tmp, size, blurRadius);
+            blurVertical(tmp, buf, size, blurRadius);
+        }
+        for (int y = 0; y < size; y++) {
+            double dy = ((y + 0.5) - half) / half * outerR;
+            int row = y * size;
+            for (int x = 0; x < size; x++) {
+                double dx = ((x + 0.5) - half) / half * outerR;
+                if (dx * dx + dy * dy >= outerR * outerR) {
+                    continue;
+                }
+                int a = buf[row + x];
+                if (a > 0) {
+                    if (a > 255) {
+                        a = 255;
+                    }
+                    mask[row + x] = (byte) a;
+                }
+            }
+        }
+        return mask;
+    }
+
     private static void blurHorizontal(int[] src, int[] dst, int size, int radius) {
         int window = 2 * radius + 1;
         for (int y = 0; y < size; y++) {

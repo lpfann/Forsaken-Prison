@@ -9,7 +9,7 @@ import java.util.Set;
 
 /**
  * Reine Java-Helfer für deterministische Dungeon-/Gefängnis-Dekoration:
- * platziert Boden-Props (Betten, Fässer, Kisten, Werkzeug, Knochen ...) an
+ * platziert Boden-Props (Betten, Fässer, Säcke, Werkzeug, Knochen ...) an
  * wandnahen Boden-Tiles und Wand-Props (vergitterte Fenster, Ketten, Fesseln,
  * Spinnweben ...) an Fackel-freien Wand-Tiles. Android-frei und unit-testbar.
  *
@@ -22,6 +22,7 @@ public final class DungeonProps {
     public static final int STRAW_BED = 0;
     public static final int BUCKET = 1;
     public static final int BARREL = 2;
+    /** Frame in props.png, wird nicht mehr platziert (erinnert an Truhe/Container). */
     public static final int CRATE = 3;
     public static final int TABLE = 4;
     public static final int STOOL = 5;
@@ -61,10 +62,10 @@ public final class DungeonProps {
             STRAW_BED, STRAW_BED, BUCKET, BONES, BROKEN_CHAIR, CHAIN_PILE, STOOL
     };
     private static final int[] STORAGE_POOL = {
-            BARREL, CRATE, CRATE, SACK, TABLE, STOOL, BUCKET
+            BARREL, BARREL, SACK, TABLE, STOOL, BUCKET, BUCKET
     };
     private static final int[] DUNGEON_POOL = {
-            BONES, RUBBLE, RUBBLE, WEAPON_RACK, CHAIN_PILE, BROKEN_CHAIR, CRATE
+            BONES, BONES, RUBBLE, RUBBLE, WEAPON_RACK, CHAIN_PILE, BROKEN_CHAIR
     };
     private static final int[] WALL_POOL = {
             BARRED_WINDOW, BARRED_WINDOW, WALL_CHAINS, MANACLES, COBWEB,
@@ -249,6 +250,28 @@ public final class DungeonProps {
             idx = WALL_POOL.length - 1;
         }
         return WALL_POOL[idx];
+    }
+
+    /**
+     * Ob ein Boden-Frame ueberhaupt in einem der Themen-Pools (inkl.
+     * Strohmatratze) verwendet wird. {@link #CRATE} ist bewusst nicht dabei.
+     */
+    public static boolean isFloorFrameUsed(int frame) {
+        if (frame == STRAW_BED) {
+            return true;
+        }
+        return inPool(PRISON_POOL, frame)
+                || inPool(STORAGE_POOL, frame)
+                || inPool(DUNGEON_POOL, frame);
+    }
+
+    private static boolean inPool(int[] pool, int frame) {
+        for (int i = 0; i < pool.length; i++) {
+            if (pool[i] == frame) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Deterministischer 64-Bit-Hash über Koordinaten und Salt. */

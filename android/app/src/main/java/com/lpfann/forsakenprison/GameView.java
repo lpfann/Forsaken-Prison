@@ -87,31 +87,40 @@ public final class GameView extends View implements Observer {
     private static final int DARK_OVERLAY_COLOR = 0xA6070A14;
     private static final int LIGHT_MASK_SIZE = 192;
     private static final int MAX_TORCH_MASKS = 32;
-    private static final int MAX_PLAYER_MASKS = 32;
+    private static final int MAX_PLAYER_MASKS = 64;
     private static final int MAX_PENDING_TORCH_MASKS = 12;
-    private static final int MAX_PENDING_PLAYER_MASKS = 4;
+    private static final int MAX_PENDING_PLAYER_MASKS = 8;
     private static final float PLAYER_LIGHT_RADIUS_TILES = 5.5f;
+    private static final float PLAYER_CONE_RADIUS_TILES = HeroLightCone.DEFAULT_RADIUS_TILES;
+    private static final float PLAYER_CONE_HALF_ANGLE_DEG = HeroLightCone.DEFAULT_HALF_ANGLE_DEG;
+    private static final float PLAYER_CONE_STRENGTH = HeroLightCone.DEFAULT_STRENGTH;
     private static final float TORCH_LIGHT_RADIUS_TILES = 4.2f;
     private static final int PLAYER_LIGHT_COLOR = 0xFFDCE4FF;
     private static final int TORCH_LIGHT_COLOR = 0xFFFFC07A;
     // Feste Schatten: fast volle Blockade, Penumbra-Blur hält die Kante weich.
     private static final double PLAYER_OCCLUSION_STRENGTH = 0.91;
     private static final double TORCH_OCCLUSION_STRENGTH = 0.95;
-    private static final float TORCH_OVERLAY_MIN_INTENSITY = 0.72f;
-    private static final float TORCH_OVERLAY_INTENSITY_GAIN = 0.28f;
+    // Ruhige Lichtausgabe: keine Flacker-/Pulsmodulation der Masken.
+    private static final float TORCH_OVERLAY_INTENSITY = 1f;
     // Additive Lichtschicht (Skalierung der Maskenfarbe pro Draw).
     private static final float TORCH_ADD_ALPHA = 60f;
     private static final float PLAYER_ADD_ALPHA = 28f;
-    // Additiver Kern-Glow (Bloom) direkt an Flamme/Spieler.
+    // Additiver Kern-Glow (Bloom) direkt an der Flamme.
     private static final float TORCH_CORE_GLOW_RADIUS_TILES = 1.1f;
-    private static final float PLAYER_CORE_GLOW_RADIUS_TILES = 1.2f;
     private static final float TORCH_CORE_GLOW_ALPHA = 68f;
-    // Kein sichtbarer Glow-Disk am Spieler (nur weiche Aufhellung über die Lichtmaske).
-    private static final float PLAYER_CORE_GLOW_ALPHA = 0f;
     // Asset-Kontrast/Sättigung (einmalig als ColorMatrix auf Basiskacheln/Sprites).
     private static final float ASSET_CONTRAST = 1.14f;
     private static final float ASSET_SATURATION = 1.08f;
     private static final float ASSET_BRIGHTNESS = 4f;
+    // Dungeon-Props werden gedimmt, entsättigt und halbtransparent in den
+    // Hintergrund-Cache gemalt (wie feste Deko, nicht wie aufhebbare Items).
+    private static final float PROP_SATURATION = 0.50f;
+    private static final float PROP_BRIGHTNESS = 0.70f;
+    private static final float PROP_RED_TINT = 0.96f;
+    private static final float PROP_GREEN_TINT = 0.99f;
+    private static final float PROP_BLUE_TINT = 1.04f;
+    private static final int FLOOR_PROP_ALPHA = 150;
+    private static final int WALL_PROP_ALPHA = 134;
     // Weich gefeatherter Fog (1 Pixel pro Tile, bilinear skaliert).
     private static final int FOG_COLOR = 0xFA02040A;
     // Post-FX (nur bei aktiver Beleuchtung).
@@ -190,7 +199,6 @@ public final class GameView extends View implements Observer {
     private Bitmap lightBitmap;
     private Canvas lightCanvas;
     private Bitmap torchGlowBitmap;
-    private Bitmap playerGlowBitmap;
     private Bitmap goldGlowBitmap;
     private Bitmap heartGlowBitmap;
     private Bitmap smokeBitmap;
@@ -299,6 +307,7 @@ public final class GameView extends View implements Observer {
     private Paint[] armorShieldPaints;
     private final Paint tileContrastPaint = new Paint();
     private final Paint spriteContrastPaint = new Paint();
+    private final Paint propsPaint = new Paint();
     private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final TextPaint hudTextPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
     private final TextPaint logTextPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
@@ -376,6 +385,10 @@ public final class GameView extends View implements Observer {
         spriteContrastPaint.setAntiAlias(false);
         spriteContrastPaint.setDither(false);
         spriteContrastPaint.setColorFilter(contrastFilter);
+        propsPaint.setFilterBitmap(false);
+        propsPaint.setAntiAlias(false);
+        propsPaint.setDither(false);
+        propsPaint.setColorFilter(new ColorMatrixColorFilter(buildPropsMatrix()));
         textPaint.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
         textPaint.setColor(Color.WHITE);
         hudTextPaint.setColor(Color.WHITE);
@@ -1172,6 +1185,8 @@ public final class GameView extends View implements Observer {
             }
             int playerX = playerEntity != null ? playerEntity.x : ps.x;
             int playerY = playerEntity != null ? playerEntity.y : ps.y;
+            MainModel.Richtung playerOrient = playerEntity != null && playerEntity.orient != null
+                    ? playerEntity.orient : ps.orient;
             updateViewport(playerX, playerY);
             updateCaches(mapRef, fogRef, dGen, fGen);
             canvas.save();
@@ -1190,7 +1205,7 @@ public final class GameView extends View implements Observer {
             }
             drawEntities(canvas, anims, nowMillis);
             if (lightingEnabled) {
-                drawLighting(canvas, mapRef, fogRef, playerX, playerY, nowMillis);
+                drawLighting(canvas, mapRef, fogRef, playerX, playerY, playerOrient);
                 drawAtmosphere(canvas, mapRef, fogRef, nowMillis);
             }
             if (fogBitmap != null) {
@@ -1555,7 +1570,8 @@ public final class GameView extends View implements Observer {
         }
         spriteDst.set(p.x * FIELDSIZE, p.y * FIELDSIZE,
                 (p.x + 1) * FIELDSIZE, (p.y + 1) * FIELDSIZE);
-        c.drawBitmap(bmp, null, spriteDst, spriteContrastPaint);
+        propsPaint.setAlpha(p.isWallProp() ? WALL_PROP_ALPHA : FLOOR_PROP_ALPHA);
+        c.drawBitmap(bmp, null, spriteDst, propsPaint);
     }
 
     private void drawTorches(Canvas canvas, char[][] mapRef, boolean[][] fogRef, long now) {
@@ -1605,9 +1621,6 @@ public final class GameView extends View implements Observer {
         }
         torchGlowBitmap = createRadialBitmap(96,
                 new int[]{0xCCFFB347, 0x55FF8A1E, 0x00FF8A1E},
-                new float[]{0f, 0.45f, 1f});
-        playerGlowBitmap = createRadialBitmap(96,
-                new int[]{0xCCFFE2AA, 0x44FFC878, 0x00FFC878},
                 new float[]{0f, 0.45f, 1f});
         goldGlowBitmap = createRadialBitmap(64,
                 new int[]{0xCCFFD24A, 0x44FFB030, 0x00FFB030},
@@ -1684,10 +1697,11 @@ public final class GameView extends View implements Observer {
         return torchFallbackMask;
     }
 
-    private Bitmap getPlayerMask(char[][] mapRef, int playerX, int playerY) {
+    private Bitmap getPlayerMask(char[][] mapRef, int playerX, int playerY,
+                                 MainModel.Richtung orient) {
         int tileX = playerX / FIELDSIZE;
         int tileY = playerY / FIELDSIZE;
-        long key = torchMaskKey(tileX, tileY);
+        long key = playerMaskKey(tileX, tileY, orient);
         if (playerMaskBitmap != null && !playerMaskBitmap.isRecycled()
                 && playerMaskKey == key) {
             return playerMaskBitmap;
@@ -1698,9 +1712,18 @@ public final class GameView extends View implements Observer {
             playerMaskKey = key;
             return cached;
         }
-        requestPlayerMask(mapRef, tileX, tileY);
+        requestPlayerMask(mapRef, tileX, tileY, orient);
         ensureFallbackMasks();
         return playerFallbackMask;
+    }
+
+    /**
+     * Key aus Tile + Blickrichtung: der gerichtete Kegel muss beim Drehen
+     * sofort eine neue Maske anfordern, nicht erst beim Tile-Wechsel.
+     */
+    private static long playerMaskKey(int tileX, int tileY, MainModel.Richtung orient) {
+        long dirBits = dirIndex(orient) & 3L;
+        return (torchMaskKey(tileX, tileY) << 2) ^ dirBits;
     }
 
     private void requestTorchMask(char[][] mapRef, final int tileX, final int tileY) {
@@ -1744,11 +1767,12 @@ public final class GameView extends View implements Observer {
         });
     }
 
-    private void requestPlayerMask(char[][] mapRef, final int tileX, final int tileY) {
+    private void requestPlayerMask(char[][] mapRef, final int tileX, final int tileY,
+                                   MainModel.Richtung orient) {
         if (maskDetached) {
             return;
         }
-        final long key = torchMaskKey(tileX, tileY);
+        final long key = playerMaskKey(tileX, tileY, orient);
         if (playerMaskPending.contains(key)
                 || playerMaskPending.size() >= MAX_PENDING_PLAYER_MASKS) {
             return;
@@ -1761,11 +1785,16 @@ public final class GameView extends View implements Observer {
         final int epoch = maskEpoch;
         final float ox = tileX + 0.5f;
         final float oy = tileY + 0.5f;
+        final float dirX = HeroLightCone.dirX(orient);
+        final float dirY = HeroLightCone.dirY(orient);
         submitMaskTask(new Runnable() {
             @Override
             public void run() {
-                final byte[] mask = LightOcclusion.computeMask(snapshot, ox, oy,
-                        PLAYER_LIGHT_RADIUS_TILES, LIGHT_MASK_SIZE, PLAYER_OCCLUSION_STRENGTH);
+                final byte[] mask = LightOcclusion.computeHeroMask(snapshot, ox, oy,
+                        PLAYER_LIGHT_RADIUS_TILES, PLAYER_CONE_RADIUS_TILES,
+                        PLAYER_CONE_HALF_ANGLE_DEG, dirX, dirY,
+                        PLAYER_CONE_STRENGTH, LIGHT_MASK_SIZE,
+                        PLAYER_OCCLUSION_STRENGTH);
                 mainHandler.post(new Runnable() {
                     @Override
                     public void run() {
@@ -1912,7 +1941,7 @@ public final class GameView extends View implements Observer {
     }
 
     private void drawLighting(Canvas canvas, char[][] mapRef, boolean[][] fogRef,
-                              int playerX, int playerY, long now) {
+                              int playerX, int playerY, MainModel.Richtung playerOrient) {
         ensureLightBitmaps();
         // Einheitlicher Pixelmaßstab in X und Y (quadratische Masken, kein Stretch).
         float lightScale = lightBitmap.getHeight() / worldH;
@@ -1922,13 +1951,16 @@ public final class GameView extends View implements Observer {
 
         float pcx = playerX - viewportx + FIELDSIZE / 2f;
         float pcy = playerY - viewporty + FIELDSIZE / 2f;
-        float pulse = LightingLayout.playerPulse(now);
-        Bitmap pMask = getPlayerMask(mapRef, playerX, playerY);
-        float playerR = PLAYER_LIGHT_RADIUS_TILES * FIELDSIZE * pulse;
+        Bitmap pMask = getPlayerMask(mapRef, playerX, playerY, playerOrient);
+        boolean fallbackMask = pMask == playerFallbackMask;
+        // Fallback ist nur die Radialmaske (5,5 Tiles); die volle gecachte
+        // Maske enthaelt Basislicht + Kegel bis PLAYER_CONE_RADIUS_TILES.
+        float playerR = (fallbackMask ? PLAYER_LIGHT_RADIUS_TILES
+                : PLAYER_CONE_RADIUS_TILES) * FIELDSIZE;
         cutMaskLight(pMask, pcx, pcy, playerR, 1f, lx, ly);
 
         boolean torchesVisible = fogRef != null && !torchTiles.isEmpty();
-        float maxTorchR = TORCH_LIGHT_RADIUS_TILES * FIELDSIZE * 1.12f;
+        float maxTorchR = TORCH_LIGHT_RADIUS_TILES * FIELDSIZE;
         if (torchesVisible) {
             for (int i = 0; i < torchTiles.size(); i++) {
                 int[] t = torchTiles.get(i);
@@ -1941,13 +1973,8 @@ public final class GameView extends View implements Observer {
                 if (!LightingLayout.isTorchLit(t[0], t[1], mapRef, fogRef)) {
                     continue;
                 }
-                float flicker = LightingLayout.torchFlicker(t[0], t[1], now);
-                float radius = TORCH_LIGHT_RADIUS_TILES * FIELDSIZE * flicker;
-                float intensity = Math.max(TORCH_OVERLAY_MIN_INTENSITY,
-                        Math.min(1f, TORCH_OVERLAY_MIN_INTENSITY
-                                + TORCH_OVERLAY_INTENSITY_GAIN * flicker));
                 Bitmap tm = getTorchMask(mapRef, t[0], t[1]);
-                cutMaskLight(tm, tcx, tcy, radius, intensity, lx, ly);
+                cutMaskLight(tm, tcx, tcy, maxTorchR, TORCH_OVERLAY_INTENSITY, lx, ly);
             }
         }
 
@@ -1967,30 +1994,21 @@ public final class GameView extends View implements Observer {
                 if (!LightingLayout.isTorchLit(t[0], t[1], mapRef, fogRef)) {
                     continue;
                 }
-                float flicker = LightingLayout.torchFlicker(t[0], t[1], now);
-                float radius = TORCH_LIGHT_RADIUS_TILES * FIELDSIZE * flicker;
                 Bitmap tm = getTorchMask(mapRef, t[0], t[1]);
-                addPaint.setAlpha(clampAlpha(TORCH_ADD_ALPHA * flicker));
-                lightDstRect.set(tcx - radius, tcy - radius, tcx + radius, tcy + radius);
+                addPaint.setAlpha(clampAlpha(TORCH_ADD_ALPHA));
+                lightDstRect.set(tcx - maxTorchR, tcy - maxTorchR,
+                        tcx + maxTorchR, tcy + maxTorchR);
                 canvas.drawBitmap(tm, null, lightDstRect, addPaint);
 
-                float coreR = TORCH_CORE_GLOW_RADIUS_TILES * FIELDSIZE * flicker;
-                addPaint.setAlpha(clampAlpha(TORCH_CORE_GLOW_ALPHA * flicker));
+                float coreR = TORCH_CORE_GLOW_RADIUS_TILES * FIELDSIZE;
+                addPaint.setAlpha(clampAlpha(TORCH_CORE_GLOW_ALPHA));
                 lightDstRect.set(tcx - coreR, tcy - coreR, tcx + coreR, tcy + coreR);
                 canvas.drawBitmap(torchGlowBitmap, null, lightDstRect, addPaint);
             }
         }
-        addPaint.setAlpha(clampAlpha(PLAYER_ADD_ALPHA * pulse));
+        addPaint.setAlpha(clampAlpha(PLAYER_ADD_ALPHA));
         lightDstRect.set(pcx - playerR, pcy - playerR, pcx + playerR, pcy + playerR);
         canvas.drawBitmap(pMask, null, lightDstRect, addPaint);
-
-        if (PLAYER_CORE_GLOW_ALPHA > 8f) {
-            float playerCoreR = PLAYER_CORE_GLOW_RADIUS_TILES * FIELDSIZE * pulse;
-            addPaint.setAlpha(clampAlpha(PLAYER_CORE_GLOW_ALPHA * pulse));
-            lightDstRect.set(pcx - playerCoreR, pcy - playerCoreR,
-                    pcx + playerCoreR, pcy + playerCoreR);
-            canvas.drawBitmap(playerGlowBitmap, null, lightDstRect, addPaint);
-        }
         addPaint.setAlpha(255);
     }
 
@@ -2143,6 +2161,29 @@ public final class GameView extends View implements Observer {
                 (lr * inv + s) * c, lg * inv * c, lb * inv * c, 0f, offset,
                 lr * inv * c, (lg * inv + s) * c, lb * inv * c, 0f, offset,
                 lr * inv * c, lg * inv * c, (lb * inv + s) * c, 0f, offset,
+                0f, 0f, 0f, 1f, 0f
+        };
+    }
+
+    /**
+     * ColorMatrix fuer Dungeon-Props: Entsaettigung, Abdunklung und leichte
+     * Kuehltoenung, damit Props in den Hintergrund zuruecktreten. Alpha kadert
+     * {@code propsPaint} separat pro Draw (Boden/Wand).
+     */
+    private static float[] buildPropsMatrix() {
+        float s = PROP_SATURATION;
+        float inv = 1f - s;
+        float lr = 0.213f;
+        float lg = 0.715f;
+        float lb = 0.072f;
+        float b = PROP_BRIGHTNESS;
+        float r = b * PROP_RED_TINT;
+        float g = b * PROP_GREEN_TINT;
+        float bl = b * PROP_BLUE_TINT;
+        return new float[]{
+                r * (lr * inv + s), r * lg * inv, r * lb * inv, 0f, 0f,
+                g * lr * inv, g * (lg * inv + s), g * lb * inv, 0f, 0f,
+                bl * lr * inv, bl * lg * inv, bl * (lb * inv + s), 0f, 0f,
                 0f, 0f, 0f, 1f, 0f
         };
     }
