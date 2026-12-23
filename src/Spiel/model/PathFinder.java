@@ -100,8 +100,49 @@ public final class PathFinder {
       return null;
    }
 
+   /**
+    * Deterministische Sichtlinie zwischen zwei Kacheln (Bresenham).
+    * Start- und Zielkachel werden nicht geprüft (dort stehen Schütze und
+    * Ziel); jede Zwischenkachel muss frei (' ') sein. Wände, geschlossene
+    * Türen und andere Belegungen blockieren die Sicht.
+    */
+   public static boolean hasLineOfSight(char[][] map, int fromX, int fromY,
+                                        int toX, int toY) {
+      if (!inBounds(map, fromX, fromY) || !inBounds(map, toX, toY)) {
+         return false;
+      }
+      if (fromX == toX && fromY == toY) {
+         return true;
+      }
+      int x = fromX;
+      int y = fromY;
+      int dx = Math.abs(toX - fromX);
+      int dy = Math.abs(toY - fromY);
+      int sx = Integer.compare(toX, fromX);
+      int sy = Integer.compare(toY, fromY);
+      int err = dx - dy;
+      while (x != toX || y != toY) {
+         int e2 = 2 * err;
+         if (e2 > -dy) {
+            err -= dy;
+            x += sx;
+         }
+         if (e2 < dx) {
+            err += dx;
+            y += sy;
+         }
+         if (x == toX && y == toY) {
+            return true;
+         }
+         if (!inBounds(map, x, y) || map[y][x] != ' ') {
+            return false;
+         }
+      }
+      return true;
+   }
+
    private static boolean inBounds(char[][] map, int x, int y) {
-      return y >= 0 && y < map.length && map[y] != null
+      return map != null && y >= 0 && y < map.length && map[y] != null
               && x >= 0 && x < map[y].length;
    }
 }

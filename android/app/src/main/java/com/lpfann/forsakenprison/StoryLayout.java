@@ -3,9 +3,9 @@ package com.lpfann.forsakenprison;
 /**
  * Reine dp-Metriken für den Story-Bildschirm. Auf breiten Landscape-Screens
  * (z. B. 2400x1080@420 und 1920x1080@420) werden die Absätze zweispaltig
- * gesetzt, sodass Titel, Zitat, alle Absätze, Schlusszeile und Start-Button
- * ohne Scrollen sichtbar sind. Auf schmalen Screens (z. B. 1280x720@320)
- * wird einspaltig gescrollt (Titel und Start-Button bleiben fix).
+ * gesetzt, sodass Titel, alle Absätze und Start-Button ohne Scrollen
+ * sichtbar sind. Auf schmalen Screens (z. B. 1280x720@320) wird einspaltig
+ * gescrollt (Titel und Start-Button bleiben fix).
  */
 public final class StoryLayout {
 
@@ -15,9 +15,7 @@ public final class StoryLayout {
     public final boolean twoColumn;
     public final boolean dense;
     public final float titleTextSp;
-    public final float quoteTextSp;
     public final float bodyTextSp;
-    public final float closingTextSp;
     public final float lineSpacingMultiplier;
     public final int panelMarginH;
     public final int panelMarginV;
@@ -26,9 +24,6 @@ public final class StoryLayout {
     public final int panelMaxWidth;
     public final int columnGap;
     public final int paragraphGap;
-    public final int quoteBottomMargin;
-    public final int closingTopMargin;
-    public final int closingBottomMargin;
     public final int startButtonHeight;
     public final int startButtonTopMargin;
     public final int hintHeight;
@@ -40,9 +35,7 @@ public final class StoryLayout {
             // Kompaktes Zweispalten-Layout für schmale Landscape-Inhaltsflächen
             // (z. B. 1920x1080@420 inkl. Cutout/Gesten-Insets ~682x355dp).
             titleTextSp = 19f;
-            quoteTextSp = 11.5f;
             bodyTextSp = 13f;
-            closingTextSp = 13f;
             lineSpacingMultiplier = 1.12f;
             panelMarginH = 4;
             panelMarginV = 3;
@@ -51,17 +44,12 @@ public final class StoryLayout {
             panelMaxWidth = 860;
             columnGap = 12;
             paragraphGap = 4;
-            quoteBottomMargin = 4;
-            closingTopMargin = 2;
-            closingBottomMargin = 2;
             startButtonHeight = 36;
             startButtonTopMargin = 4;
             hintHeight = 0;
         } else if (twoColumn) {
             titleTextSp = 22f;
-            quoteTextSp = 12.5f;
             bodyTextSp = 14f;
-            closingTextSp = 14f;
             lineSpacingMultiplier = 1.12f;
             panelMarginH = 6;
             panelMarginV = 4;
@@ -70,17 +58,12 @@ public final class StoryLayout {
             panelMaxWidth = 860;
             columnGap = 18;
             paragraphGap = 5;
-            quoteBottomMargin = 6;
-            closingTopMargin = 3;
-            closingBottomMargin = 4;
             startButtonHeight = 40;
             startButtonTopMargin = 6;
             hintHeight = 0;
         } else {
             titleTextSp = 22f;
-            quoteTextSp = 13f;
             bodyTextSp = 14f;
-            closingTextSp = 15f;
             lineSpacingMultiplier = 1.12f;
             panelMarginH = 6;
             panelMarginV = 6;
@@ -89,9 +72,6 @@ public final class StoryLayout {
             panelMaxWidth = 660;
             columnGap = 0;
             paragraphGap = 8;
-            quoteBottomMargin = 8;
-            closingTopMargin = 4;
-            closingBottomMargin = 4;
             startButtonHeight = 44;
             startButtonTopMargin = 6;
             hintHeight = 14;
@@ -129,18 +109,14 @@ public final class StoryLayout {
         return (inner - columnGap) / 2f;
     }
 
-    /** Feste Höhe oberhalb der Spalten (Titel + Zitat). */
+    /** Feste Höhe oberhalb der Spalten (Titel). */
     public float headerHeightDp() {
-        float title = titleTextSp * 1.25f + 4f;
-        float quote = quoteTextSp * 1.35f + quoteBottomMargin;
-        return title + quote;
+        return titleTextSp * 1.25f + 4f;
     }
 
-    /** Feste Höhe unterhalb der Spalten (Schlusszeile + Start-Footer). */
+    /** Feste Höhe unterhalb der Spalten (Start-Button). */
     public float footerHeightDp() {
-        float closing = closingTextSp * 1.35f + closingTopMargin + closingBottomMargin;
-        float start = startButtonHeight + startButtonTopMargin;
-        return closing + start;
+        return startButtonHeight + startButtonTopMargin;
     }
 
     /** Verfügbare Höhe für die Absatzspalten im Zweispalten-Layout. */

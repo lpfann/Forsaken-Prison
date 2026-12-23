@@ -15,12 +15,17 @@ import Spiel.model.RGB;
  */
 public class Coin extends NPC implements Usable{
 
+     private static final long serialVersionUID = 9108091947660817297L;
+
      public Coin(int x1,int y1,MainModel main){
      super(x1, y1, 'Z', main);
     }
 
     @Override
     public void use(Player p) {
+        if (isRemovethis()) {
+            return;
+        }
         this.setRemovethis(true);
         //getMain().notifyObserver(Observer.sounds.chestopen );
         int rand = UtilFunctions.randomizer(1, 10*getMain().getCurrentDungeonLevel());
@@ -30,8 +35,14 @@ public class Coin extends NPC implements Usable{
 
    @Override
    public void doLogic(long delta) {
-      if (getMain().getPlayer().getX() == getX() && getMain().getPlayer().getY() == getY() ) {
-         use(getMain().getPlayer());
+      if (isRemovethis()) {
+         return;
+      }
+      Player p = getMain().getPlayer();
+      if (p != null
+              && p.getX() / getFIELDSIZE() == getX() / getFIELDSIZE()
+              && p.getY() / getFIELDSIZE() == getY() / getFIELDSIZE()) {
+         use(p);
       }
 
 

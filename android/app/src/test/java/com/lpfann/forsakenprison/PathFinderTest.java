@@ -6,6 +6,7 @@ import Spiel.model.PathFinder;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
@@ -122,5 +123,39 @@ public class PathFinderTest {
         int[] b = PathFinder.nextStep(map, 2, 4, 6, 4);
         assertNotNull(a);
         assertArrayEquals(a, b);
+    }
+
+    @Test
+    public void lineOfSightIsBlockedByWallsAndClosedDoors() {
+        char[][] map = openMap(9, 5);
+        map[1][1] = 'S';
+        map[1][6] = 'P';
+        assertTrue(PathFinder.hasLineOfSight(map, 1, 1, 6, 1));
+
+        map[1][4] = '*';
+        assertFalse(PathFinder.hasLineOfSight(map, 1, 1, 6, 1));
+        map[1][4] = 'D';
+        assertFalse(PathFinder.hasLineOfSight(map, 1, 1, 6, 1));
+        map[1][4] = ' ';
+        assertTrue(PathFinder.hasLineOfSight(map, 1, 1, 6, 1));
+
+        map[1][4] = 'C';
+        assertFalse(PathFinder.hasLineOfSight(map, 1, 1, 6, 1));
+    }
+
+    @Test
+    public void lineOfSightHandlesDiagonalsBoundsAndSameTile() {
+        char[][] map = openMap(7, 7);
+        assertTrue(PathFinder.hasLineOfSight(map, 1, 1, 4, 4));
+        map[2][2] = '*';
+        assertFalse(PathFinder.hasLineOfSight(map, 1, 1, 4, 4));
+        map[2][2] = ' ';
+        map[3][3] = 'D';
+        assertFalse(PathFinder.hasLineOfSight(map, 1, 1, 4, 4));
+
+        assertTrue(PathFinder.hasLineOfSight(map, 2, 2, 2, 2));
+        assertFalse(PathFinder.hasLineOfSight(map, 2, 2, 7, 2));
+        assertFalse(PathFinder.hasLineOfSight(map, -1, 2, 2, 2));
+        assertFalse(PathFinder.hasLineOfSight(null, 0, 0, 1, 1));
     }
 }

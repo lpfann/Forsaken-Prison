@@ -7,7 +7,10 @@ package Spiel.model;
 import Spiel.View.Observer;
 import Spiel.View.Observer.sounds;
 import Spiel.View.Observer.transEnum;
+import Spiel.model.Entities.Arrow;
+import Spiel.model.Entities.Corpse;
 import Spiel.model.Entities.Effect;
+import Spiel.model.Entities.Monster;
 import Spiel.model.Entities.NPC;
 import Spiel.model.Entities.Player;
 import java.io.Serializable;
@@ -22,6 +25,8 @@ import java.util.logging.Logger;
  * @author Lukas
  */
 public class MainModel implements Subject, Serializable, Cloneable {
+
+    private static final long serialVersionUID = 5390610026263711710L;
 
     int breite = 40;
     int hoehe = 40;
@@ -177,6 +182,7 @@ public class MainModel implements Subject, Serializable, Cloneable {
                toberemoved.add(e);
             }
          }
+         LinkedList<Corpse> spawnedCorpses = new LinkedList<>();
          for (NPC e : toberemoved) {  //Löschen der "toten" Objekte
             //GAME OVER
             if (e instanceof Player) {
@@ -188,9 +194,22 @@ public class MainModel implements Subject, Serializable, Cloneable {
                effects.remove(e);
             } else {
                entities.remove(e);
-               map[e.getY() / FIELDSIZE][e.getX() / FIELDSIZE] = ' ';
+               if (!(e instanceof Arrow) && !(e instanceof Corpse)) {
+                  int tx = e.getX() / FIELDSIZE;
+                  int ty = e.getY() / FIELDSIZE;
+                  if (ty >= 0 && ty < map.length && map[ty] != null
+                          && tx >= 0 && tx < map[ty].length
+                          && map[ty][tx] == e.getIcon()) {
+                     map[ty][tx] = ' ';
+                  }
+               }
+               if (e instanceof Monster) {
+                  spawnedCorpses.add(new Corpse(e.getX() / FIELDSIZE,
+                          e.getY() / FIELDSIZE, e.getClass().getName(), this));
+               }
             }
          }
+         entities.addAll(spawnedCorpses);
          //Neuzeichnen des Fog-of-War wenn Flag auf True gesetzt ist
          if (fogofwarrepaint) {
             updateFogofWar();
@@ -236,6 +255,9 @@ public class MainModel implements Subject, Serializable, Cloneable {
          */
         public void placeAllNPConMap() {
                 for (NPC e : entities) {
+                        if (e instanceof Arrow || e instanceof Corpse) {
+                                continue;
+                        }
                         map[e.getY()/FIELDSIZE][e.getX()/FIELDSIZE] = e.getIcon();
                 }
                 notifyObserver(map);

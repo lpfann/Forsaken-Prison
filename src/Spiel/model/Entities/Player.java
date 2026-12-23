@@ -14,6 +14,8 @@ import java.util.LinkedList;
  */
 public final class Player extends NPC implements Attackble {
 
+   private static final long serialVersionUID = 8409386761542413356L;
+
    private int xp, lvl, mana, smallpotions, mediumpotions, bigpotions, basedamage, maxhp, coins;
    private Armor[] armor = new Armor[5];
    private Waffe weapon;
@@ -46,6 +48,21 @@ public final class Player extends NPC implements Attackble {
       startbogen.setPlayer(this);
       inventar.add(startbogen);
 
+   }
+
+   @Override
+   protected boolean canEnterTile(int tileX, int tileY) {
+      if (!inMap(tileX, tileY)) {
+         return false;
+      }
+      char tile = getMain().map[tileY][tileX];
+      if (tile == ' ') {
+         return true;
+      }
+      if (tile == '*' || tile == 'D') {
+         return false;
+      }
+      return isCollectibleAt(tileX, tileY);
    }
 
    @Override

@@ -21,6 +21,8 @@ import java.util.Random;
  */
 public abstract class NPC implements Movable, Serializable {
 
+   private static final long serialVersionUID = -8841593066230710934L;
+
    private int x;
    private int y;
    private char icon;
@@ -71,7 +73,9 @@ public abstract class NPC implements Movable, Serializable {
    @Override
    public void move() {
 
-      if (walking && movex == 0 && movey == 0 && getMain().map[fieldinFront(1)[1]][fieldinFront(1)[0]] == ' ') {
+      int[] front = fieldinFront(1);
+      if (walking && movex == 0 && movey == 0
+              && canEnterTile(front[0], front[1])) {
          main.map[targety / FIELDSIZE][targetx / FIELDSIZE] = ' ';
 
          switch (orientierung) {
@@ -179,6 +183,49 @@ public abstract class NPC implements Movable, Serializable {
 
 
    }
+   /**
+    * Prüft ob eine Kachel betreten werden darf. Standardmäßig sind nur leere
+    * Kacheln begehbar; Pickups blockieren zusätzlich auch dann, wenn ihr Icon
+    * nicht (mehr) auf der Karte steht.
+    */
+   protected boolean canEnterTile(int tileX, int tileY) {
+      if (!inMap(tileX, tileY)) {
+         return false;
+      }
+      if (main.map[tileY][tileX] != ' ') {
+         return false;
+      }
+      return !isCollectibleAt(tileX, tileY);
+   }
+
+   protected boolean inMap(int tileX, int tileY) {
+      char[][] map = main.map;
+      return map != null && tileY >= 0 && tileY < map.length
+              && map[tileY] != null && tileX >= 0 && tileX < map[tileY].length;
+   }
+
+   /**
+    * Prüft ob an der Kachel ein aufhebbares Objekt (Münze, Herz, Schlüssel)
+    * liegt. Die Erkennung erfolgt über den Typ, nicht über das Kartenzeichen
+    * (alte Schlüssel-Spielstände nutzen noch 'S').
+    */
+   protected boolean isCollectibleAt(int tileX, int tileY) {
+      if (main.getEntities() == null) {
+         return false;
+      }
+      for (NPC e : main.getEntities()) {
+         if (e == this || e.isRemovethis()) {
+            continue;
+         }
+         if ((e instanceof Coin || e instanceof Heart || e instanceof Key)
+                 && e.getX() / FIELDSIZE == tileX
+                 && e.getY() / FIELDSIZE == tileY) {
+            return true;
+         }
+      }
+      return false;
+   }
+
    /**
     * Map im Model für das Objekt ändern
     */
@@ -346,9 +393,11 @@ public abstract class NPC implements Movable, Serializable {
 
          for (ListIterator<NPC> it = main.getEntities().listIterator(); it.hasNext();) {
             NPC e = it.next();
+            if (e instanceof Arrow || e instanceof Corpse) {
+               continue;
+            }
             if (e.getX() / e.getFIELDSIZE() == x && e.getY() / e.getFIELDSIZE() == y) {
                return e;
-            } else {
             }
          }
 
@@ -373,9 +422,11 @@ public abstract class NPC implements Movable, Serializable {
 
          for (ListIterator<NPC> it = ents.listIterator(); it.hasNext();) {
             NPC e = it.next();
+            if (e instanceof Arrow || e instanceof Corpse) {
+               continue;
+            }
             if (e.getX() / e.getFIELDSIZE() == x && e.getY() / e.getFIELDSIZE() == y) {
                return e;
-            } else {
             }
          }
 

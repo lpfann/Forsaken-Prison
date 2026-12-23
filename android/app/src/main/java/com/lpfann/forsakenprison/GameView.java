@@ -45,7 +45,9 @@ import java.util.concurrent.Executors;
 import Spiel.View.Observer;
 import Spiel.model.MainModel;
 import Spiel.model.RGB;
+import Spiel.model.Entities.Arrow;
 import Spiel.model.Entities.Chest;
+import Spiel.model.Entities.Corpse;
 import Spiel.model.Entities.Door;
 import Spiel.model.Entities.Effect;
 import Spiel.model.Entities.NPC;
@@ -172,6 +174,7 @@ public final class GameView extends View implements Observer {
     private Bitmap[] torchimage;
 
     private Bitmap contactShadowBitmap;
+    private Bitmap[] corpseBitmaps;
     private final Paint shadowPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
 
     // Dynamische Beleuchtung
@@ -462,6 +465,7 @@ public final class GameView extends View implements Observer {
 
     private void loadAssets() {
         contactShadowBitmap = createContactShadowBitmap();
+        corpseBitmaps = createCorpseBitmaps();
         try {
             groundimage = decode("resources/groundDun.png");
             wallimage = decode("resources/HBlockDun.png");
@@ -556,6 +560,65 @@ public final class GameView extends View implements Observer {
         c.drawCircle(w / 2f, w / 2f, w / 4f, core);
         c.restore();
         return bmp;
+    }
+
+    /**
+     * Zwei deterministische, prozedurale Leichen-Sprites (Blutlache, Knochen,
+     * Rüstungsreste), die beim Laden einmalig erzeugt und gecacht werden.
+     */
+    private static Bitmap[] createCorpseBitmaps() {
+        Bitmap[] out = new Bitmap[2];
+        for (int variant = 0; variant < 2; variant++) {
+            Bitmap bmp = Bitmap.createBitmap(FIELDSIZE, FIELDSIZE, Bitmap.Config.ARGB_8888);
+            Canvas c = new Canvas(bmp);
+            Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(0x9E3A0B0B);
+            if (variant == 0) {
+                c.drawOval(5f, 21f, 36f, 37f, p);
+            } else {
+                c.drawOval(4f, 19f, 33f, 35f, p);
+            }
+            p.setColor(0x66200606);
+            if (variant == 0) {
+                c.drawOval(11f, 25f, 30f, 35f, p);
+            } else {
+                c.drawOval(9f, 23f, 27f, 33f, p);
+            }
+            p.setStrokeCap(Paint.Cap.ROUND);
+            p.setStrokeWidth(2.4f);
+            p.setColor(0xFFD8D2C0);
+            if (variant == 0) {
+                c.drawLine(13f, 16f, 27f, 25f, p);
+                c.drawLine(17f, 26f, 25f, 13f, p);
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(0xFFE6E0CE);
+                c.drawCircle(11f, 15f, 3.4f, p);
+                c.drawCircle(20f, 20f, 2.2f, p);
+                p.setColor(0xFF1A1410);
+                c.drawCircle(11.8f, 14.6f, 1.1f, p);
+                c.drawCircle(19.2f, 19.6f, 0.8f, p);
+            } else {
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(0xFF5E6470);
+                c.drawRoundRect(new RectF(10f, 17f, 29f, 29f), 3f, 3f, p);
+                p.setColor(0xFF3E434C);
+                c.drawRect(13f, 20f, 26f, 22f, p);
+                p.setColor(0xFFD8D2C0);
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(2.2f);
+                c.drawLine(9f, 13f, 18f, 20f, p);
+                c.drawLine(27f, 12f, 23f, 21f, p);
+                p.setStyle(Paint.Style.FILL);
+                c.drawCircle(31f, 15f, 2.2f, p);
+            }
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(0xAA15100C);
+            c.drawCircle(30f, 30f, 1.1f, p);
+            c.drawCircle(9f, 29f, 0.9f, p);
+            out[variant] = bmp;
+        }
+        return out;
     }
 
     private Bitmap decode(String path) throws IOException {
@@ -756,6 +819,12 @@ public final class GameView extends View implements Observer {
                 } else if (e instanceof Chest) {
                     s.flag = ((Chest) e).isOpened();
                     hasFlag = true;
+                } else if (e instanceof Arrow) {
+                    Arrow arrowEntity = (Arrow) e;
+                    s.dirX = (float) arrowEntity.getDirX();
+                    s.dirY = (float) arrowEntity.getDirY();
+                } else if (e instanceof Corpse) {
+                    s.variant = ((Corpse) e).getVariant();
                 }
                 snaps.add(s);
 
@@ -2071,6 +2140,18 @@ public final class GameView extends View implements Observer {
 
     private void drawEntities(Canvas canvas, List<AnimEvent> anims, long now) {
         List<EntitySnap> snaps = entitySnaps;
+        // Leichen liegen auf dem Boden unter Schatten und lebenden Sprites.
+        for (EntitySnap e : snaps) {
+            if (!"Corpse".equals(e.type)) {
+                continue;
+            }
+            if (e.x < viewportx - FIELDSIZE || e.x > viewportx + FIELDSIZE + VIEWPORTWIDTH * FIELDSIZE
+                    || e.y < viewporty - FIELDSIZE || e.y > viewporty + FIELDSIZE + VIEWPORTHEIGHT * FIELDSIZE) {
+                continue;
+            }
+            Bitmap bmp = corpseBitmaps != null ? frame1D(corpseBitmaps, e.variant) : null;
+            drawFrame(canvas, bmp, e.x - viewportx, e.y - viewporty);
+        }
         // Erster Durchgang: alle Kontaktschatten liegen unter allen Sprites.
         for (EntitySnap e : snaps) {
             if (!castsContactShadow(e.type)) {
@@ -2083,6 +2164,9 @@ public final class GameView extends View implements Observer {
             drawEntityShadow(canvas, e);
         }
         for (EntitySnap e : snaps) {
+            if ("Corpse".equals(e.type)) {
+                continue;
+            }
             if (e.x < viewportx - FIELDSIZE || e.x > viewportx + FIELDSIZE + VIEWPORTWIDTH * FIELDSIZE
                     || e.y < viewporty - FIELDSIZE || e.y > viewporty + FIELDSIZE + VIEWPORTHEIGHT * FIELDSIZE) {
                 continue;
@@ -2144,6 +2228,9 @@ public final class GameView extends View implements Observer {
                     break;
                 case "Coin":
                     drawFrame(canvas, coinimage, dx, dy);
+                    break;
+                case "Arrow":
+                    drawFlyingArrow(canvas, e, dx, dy);
                     break;
                 default:
                     break;
@@ -2524,6 +2611,64 @@ public final class GameView extends View implements Observer {
         }
     }
 
+    /** Zeichnet einen feindlichen Pfeil samt warmem Schweif in beiden Lichtmodi. */
+    private void drawFlyingArrow(Canvas canvas, EntitySnap e, float dx, float dy) {
+        float ux = e.dirX;
+        float uy = e.dirY;
+        float len = (float) Math.sqrt(ux * ux + uy * uy);
+        if (len < 0.001f) {
+            ux = 0f;
+            uy = 1f;
+        } else {
+            ux /= len;
+            uy /= len;
+        }
+        float px = -uy;
+        float py = ux;
+        float cx = dx + FIELDSIZE / 2f;
+        float cy = dy + FIELDSIZE / 2f;
+        float tipX = cx + ux * 11f;
+        float tipY = cy + uy * 11f;
+        float tailX = cx - ux * 11f;
+        float tailY = cy - uy * 11f;
+
+        if (lightingEnabled && torchGlowBitmap != null) {
+            addFxPaint.setStyle(Paint.Style.FILL);
+            addFxPaint.setAlpha(90);
+            float glowR = 12f;
+            lightDstRect.set(cx - glowR, cy - glowR, cx + glowR, cy + glowR);
+            canvas.drawBitmap(torchGlowBitmap, null, lightDstRect, addFxPaint);
+            addFxPaint.setAlpha(255);
+        }
+
+        arrowPaint.setStyle(Paint.Style.STROKE);
+        arrowPaint.setStrokeCap(Paint.Cap.ROUND);
+        arrowPaint.setStrokeWidth(3f);
+        arrowPaint.setColor(0x66FFB050);
+        canvas.drawLine(tailX - ux * 9f, tailY - uy * 9f, tailX, tailY, arrowPaint);
+        arrowPaint.setStrokeWidth(2.5f);
+        arrowPaint.setColor(0xFFFFE08A);
+        canvas.drawLine(tailX, tailY, tipX, tipY, arrowPaint);
+
+        arrowPaint.setStyle(Paint.Style.FILL);
+        arrowPaint.setColor(0xFFFFFFFF);
+        arrowPath.reset();
+        arrowPath.moveTo(tipX, tipY);
+        arrowPath.lineTo(tipX - ux * 6f + px * 3.5f, tipY - uy * 6f + py * 3.5f);
+        arrowPath.lineTo(tipX - ux * 6f - px * 3.5f, tipY - uy * 6f - py * 3.5f);
+        arrowPath.close();
+        canvas.drawPath(arrowPath, arrowPaint);
+
+        arrowPaint.setStyle(Paint.Style.STROKE);
+        arrowPaint.setStrokeWidth(2f);
+        arrowPaint.setColor(0xFFE0B050);
+        canvas.drawLine(tailX, tailY, tailX + ux * 4f + px * 3f,
+                tailY + uy * 4f + py * 3f, arrowPaint);
+        canvas.drawLine(tailX, tailY, tailX + ux * 4f - px * 3f,
+                tailY + uy * 4f - py * 3f, arrowPaint);
+        arrowPaint.setStrokeCap(Paint.Cap.BUTT);
+    }
+
     private void drawProjectile(Canvas canvas, long nowNanos) {
         ArrowSnap a = arrow;
         if (a == null) {
@@ -2890,6 +3035,9 @@ public final class GameView extends View implements Observer {
         boolean hit;
         int counter;
         boolean flag;
+        float dirX;
+        float dirY;
+        int variant;
     }
 
     private static final class EffectSnap {

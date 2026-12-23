@@ -66,17 +66,6 @@ public class MainActivity extends Activity implements GameView.Listener {
     private static final String PREFS_NAME = "forsaken_prefs";
     private static final String PREF_LIGHTING = "lighting_enabled";
 
-    private static final String STORY_TITLE = "Forsaken Prison";
-    private static final String STORY_QUOTE =
-            "„Wer hinabsteigt, findet Gold. Wer zurückkehrt, erzählt von Dunkelheit.“";
-    private static final String[] STORY_PARAGRAPHS = {
-            "Du bist ein abgebrannter Abenteurer — pleite, ohne Ruhm und mit einer letzten Münze in der Tasche. In einer verrauchten Taverne am Fuße der Berge hörst du das Geflüster der Fuhrleute: Tief in den Klippen liege ein verfluchtes Gefängnis, erbaut von einem längst vergessenen Orden. Wer seine Kammern betritt, soll auf Gold, alte Waffen und vergessene Schätze stoßen. Doch niemand, der hinabstieg, kehrte je zurück.",
-            "Du zögerst nicht lange. Du kaufst Proviant, schärfst deine Klinge und brichst noch in derselben Nacht auf.",
-            "Nach Tagen des Marsches ragt ein kahler Berg vor dir auf. In einem Tal zu seinen Füßen rotten verfallene Steinbauten vor sich hin, vom Wind zerfressen. Zwischen Wurzeln und Geröll findest du schließlich eine halb verfallene Tür, die in den Fels geschlagen wurde.",
-            "Du stemmst dich gegen das morsche Holz. Ein kalter Luftzug streift dein Gesicht — und aus der Dunkelheit dahinter flackert ein schwaches Licht."
-    };
-    private static final String STORY_CLOSING = "Willkommen in Forsaken Prison.";
-
     private static final String HELP_TEXT =
             "Bedienung:\n"
                     + "Steuerkreuz unten links - Bewegung\n"
@@ -473,7 +462,7 @@ public class MainActivity extends Activity implements GameView.Listener {
         panel.setPadding(dp(m.panelPaddingH), dp(m.panelPaddingV),
                 dp(m.panelPaddingH), dp(m.panelPaddingV));
 
-        TextView title = createText(STORY_TITLE, m.titleTextSp, COLOR_ACCENT, true, true);
+        TextView title = createText(StoryContent.TITLE, m.titleTextSp, COLOR_ACCENT, true, true);
         title.setGravity(Gravity.CENTER);
         title.setIncludeFontPadding(false);
         if (Build.VERSION.SDK_INT >= 21) {
@@ -492,29 +481,20 @@ public class MainActivity extends Activity implements GameView.Listener {
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(dp(2), 0, dp(2), 0);
 
-        TextView quote = createText(STORY_QUOTE, m.quoteTextSp, 0xFFFFD9A8, true, false);
-        quote.setTypeface(Typeface.create(Typeface.SERIF, Typeface.ITALIC));
-        quote.setGravity(Gravity.CENTER);
-        quote.setLineSpacing(0f, 1.05f);
-        LinearLayout.LayoutParams quoteLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        quoteLp.setMargins(0, 0, 0, dp(m.quoteBottomMargin));
-        content.addView(quote, quoteLp);
-
         if (m.twoColumn) {
             LinearLayout columns = new LinearLayout(this);
             columns.setOrientation(LinearLayout.HORIZONTAL);
             columns.setBaselineAligned(false);
-            String[] leftParagraphs = {STORY_PARAGRAPHS[0]};
-            String[] rightParagraphs = new String[STORY_PARAGRAPHS.length - 1];
-            System.arraycopy(STORY_PARAGRAPHS, 1, rightParagraphs, 0, rightParagraphs.length);
+            String[] leftParagraphs = {StoryContent.PARAGRAPHS[0]};
+            String[] rightParagraphs = new String[StoryContent.PARAGRAPHS.length - 1];
+            System.arraycopy(StoryContent.PARAGRAPHS, 1, rightParagraphs, 0, rightParagraphs.length);
             addStoryColumn(columns, m, leftParagraphs, 0, dp(m.columnGap));
             addStoryColumn(columns, m, rightParagraphs, dp(m.columnGap), 0);
             content.addView(columns, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         } else {
-            for (int i = 0; i < STORY_PARAGRAPHS.length; i++) {
-                TextView tv = createText(STORY_PARAGRAPHS[i], m.bodyTextSp, COLOR_TEXT, true, false);
+            for (int i = 0; i < StoryContent.PARAGRAPHS.length; i++) {
+                TextView tv = createText(StoryContent.PARAGRAPHS[i], m.bodyTextSp, COLOR_TEXT, true, false);
                 tv.setLineSpacing(0f, m.lineSpacingMultiplier);
                 tv.setGravity(Gravity.START);
                 LinearLayout.LayoutParams pLp = new LinearLayout.LayoutParams(
@@ -523,13 +503,6 @@ public class MainActivity extends Activity implements GameView.Listener {
                 content.addView(tv, pLp);
             }
         }
-
-        TextView closing = createText(STORY_CLOSING, m.closingTextSp, COLOR_WHITE, true, true);
-        closing.setGravity(Gravity.CENTER);
-        LinearLayout.LayoutParams closingLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        closingLp.setMargins(0, dp(m.closingTopMargin), 0, dp(m.closingBottomMargin));
-        content.addView(closing, closingLp);
 
         scroll.addView(content, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
