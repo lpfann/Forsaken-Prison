@@ -34,14 +34,12 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
-import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -95,7 +93,10 @@ public final class GameView extends View implements Observer {
     private static final float PLAYER_CONE_HALF_ANGLE_DEG = HeroLightCone.DEFAULT_HALF_ANGLE_DEG;
     private static final float PLAYER_CONE_STRENGTH = HeroLightCone.DEFAULT_STRENGTH;
     private static final float TORCH_LIGHT_RADIUS_TILES = 4.2f;
-    private static final int PLAYER_LIGHT_COLOR = 0xFFDCE4FF;
+    // Gerichtete Fallback-Masken decken wie die gecachte Spielermaske den
+    // vollen Kegelradius (9 Tiles) ab, nicht nur das 5,5-Tile-Basislicht.
+    private static final float PLAYER_FALLBACK_RADIUS_TILES = PLAYER_CONE_RADIUS_TILES;
+    private static final int PLAYER_LIGHT_COLOR = 0xFFE4EAFF;
     private static final int TORCH_LIGHT_COLOR = 0xFFFFC07A;
     // Feste Schatten: fast volle Blockade, Penumbra-Blur hält die Kante weich.
     private static final double PLAYER_OCCLUSION_STRENGTH = 0.91;
@@ -104,7 +105,10 @@ public final class GameView extends View implements Observer {
     private static final float TORCH_OVERLAY_INTENSITY = 1f;
     // Additive Lichtschicht (Skalierung der Maskenfarbe pro Draw).
     private static final float TORCH_ADD_ALPHA = 60f;
-    private static final float PLAYER_ADD_ALPHA = 28f;
+    private static final float PLAYER_ADD_ALPHA = 44f;
+    // Haengengebliebene Masken-Anfragen (verlorenes Worker-Ergebnis) werden
+    // nach diesem Timeout verworfen und beim naechsten Draw neu gestellt.
+    private static final long MASK_PENDING_TIMEOUT_MS = 2000L;
     // Additiver Kern-Glow (Bloom) direkt an der Flamme.
     private static final float TORCH_CORE_GLOW_RADIUS_TILES = 1.1f;
     private static final float TORCH_CORE_GLOW_ALPHA = 68f;
@@ -230,12 +234,16 @@ public final class GameView extends View implements Observer {
             new LinkedHashMap<>(MAX_TORCH_MASKS, 0.75f, true);
     private final LinkedHashMap<Long, Bitmap> playerMaskCache =
             new LinkedHashMap<>(MAX_PLAYER_MASKS, 0.75f, true);
-    private final Set<Long> torchMaskPending = new HashSet<>();
-    private final Set<Long> playerMaskPending = new HashSet<>();
+    private final LightMaskPending torchMaskPending =
+            new LightMaskPending(MAX_PENDING_TORCH_MASKS);
+    private final LightMaskPending playerMaskPending =
+            new LightMaskPending(MAX_PENDING_PLAYER_MASKS);
     private Bitmap playerMaskBitmap;
     private long playerMaskKey = Long.MIN_VALUE;
     private Bitmap torchFallbackMask;
-    private Bitmap playerFallbackMask;
+    // Vier sofort verfuegbare gerichtete Fallback-Masken (Index via
+    // LightMaskKey.dirIndex: UP, LEFT, DOWN, RIGHT).
+    private final Bitmap[] playerFallbackMasks = new Bitmap[4];
     private ExecutorService maskExecutor;
     private boolean maskDetached = false;
     private int maskEpoch = 0;
@@ -586,17 +594,39 @@ public final class GameView extends View implements Observer {
     }
 
     /**
-     * Einmalig vorberechnete, unoccludierte Radialmasken als sofortiger
-     * Ersatz, solange die Hintergrund-Berechnung einer echten Schattenmaske
-     * läuft (gleiche Größe/Format wie die gecachten Masken).
+     * Einmalig vorberechnete, unoccludierte Masken als sofortiger Ersatz,
+     * solange die Hintergrund-Berechnung einer echten Schattenmaske läuft
+     * (gleiche Größe/Format wie die gecachten Masken). Fackeln nutzen eine
+     * radiale Maske, der Spieler vier gerichtete Basis+Kegel-Masken passend
+     * zur Blickrichtung, damit der Kegel schon vor dem ersten Worker-Ergebnis
+     * (z. B. direkt nach dem Laden) sichtbar ist.
      */
     private void ensureFallbackMasks() {
         if (torchFallbackMask == null || torchFallbackMask.isRecycled()) {
             torchFallbackMask = createFallbackMaskBitmap(TORCH_LIGHT_RADIUS_TILES, TORCH_LIGHT_COLOR);
         }
-        if (playerFallbackMask == null || playerFallbackMask.isRecycled()) {
-            playerFallbackMask = createFallbackMaskBitmap(PLAYER_LIGHT_RADIUS_TILES, PLAYER_LIGHT_COLOR);
+        for (MainModel.Richtung dir : MainModel.Richtung.values()) {
+            int idx = LightMaskKey.dirIndex(dir);
+            if (playerFallbackMasks[idx] == null || playerFallbackMasks[idx].isRecycled()) {
+                byte[] mask = HeroLightCone.unoccludedMask(LIGHT_MASK_SIZE, dir,
+                        PLAYER_LIGHT_RADIUS_TILES, PLAYER_CONE_RADIUS_TILES,
+                        PLAYER_CONE_HALF_ANGLE_DEG, PLAYER_CONE_STRENGTH);
+                playerFallbackMasks[idx] = createMaskBitmap(mask, PLAYER_LIGHT_COLOR);
+            }
         }
+    }
+
+    /** Identitaetspruefung: gehoert die Bitmap zu den vorberechneten Fallbacks? */
+    private boolean isPlayerFallbackMask(Bitmap b) {
+        if (b == null) {
+            return false;
+        }
+        for (int i = 0; i < playerFallbackMasks.length; i++) {
+            if (b == playerFallbackMasks[i]) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Unoccludierte Radialmaske für den sofortigen Fallback (ohne Worker). */
@@ -1683,7 +1713,7 @@ public final class GameView extends View implements Observer {
     }
 
     private static long torchMaskKey(int tileX, int tileY) {
-        return ((long) tileY << 32) ^ (tileX & 0xFFFFFFFFL);
+        return LightMaskKey.torchKey(tileX, tileY);
     }
 
     private Bitmap getTorchMask(char[][] mapRef, int tileX, int tileY) {
@@ -1692,6 +1722,7 @@ public final class GameView extends View implements Observer {
         if (cached != null && !cached.isRecycled()) {
             return cached;
         }
+        torchMaskPending.pruneExpired(SystemClock.uptimeMillis(), MASK_PENDING_TIMEOUT_MS);
         requestTorchMask(mapRef, tileX, tileY);
         ensureFallbackMasks();
         return torchFallbackMask;
@@ -1712,9 +1743,15 @@ public final class GameView extends View implements Observer {
             playerMaskKey = key;
             return cached;
         }
-        requestPlayerMask(mapRef, tileX, tileY, orient);
         ensureFallbackMasks();
-        return playerFallbackMask;
+        playerMaskPending.pruneExpired(SystemClock.uptimeMillis(), MASK_PENDING_TIMEOUT_MS);
+        requestPlayerMask(mapRef, tileX, tileY, orient);
+        int idx = LightMaskKey.dirIndex(orient);
+        Bitmap fallback = playerFallbackMasks[idx];
+        if (fallback == null || fallback.isRecycled()) {
+            fallback = playerFallbackMasks[LightMaskKey.DIR_DOWN];
+        }
+        return fallback;
     }
 
     /**
@@ -1722,41 +1759,51 @@ public final class GameView extends View implements Observer {
      * sofort eine neue Maske anfordern, nicht erst beim Tile-Wechsel.
      */
     private static long playerMaskKey(int tileX, int tileY, MainModel.Richtung orient) {
-        long dirBits = dirIndex(orient) & 3L;
-        return (torchMaskKey(tileX, tileY) << 2) ^ dirBits;
+        return LightMaskKey.playerKey(tileX, tileY, orient);
     }
 
     private void requestTorchMask(char[][] mapRef, final int tileX, final int tileY) {
         if (maskDetached) {
             return;
         }
-        final long key = torchMaskKey(tileX, tileY);
-        if (torchMaskPending.contains(key)
-                || torchMaskPending.size() >= MAX_PENDING_TORCH_MASKS) {
-            return;
-        }
         final char[][] snapshot = snapshotMapForWorker(mapRef);
         if (snapshot == null) {
             return;
         }
-        torchMaskPending.add(key);
+        final long key = torchMaskKey(tileX, tileY);
+        final long requestId = torchMaskPending.begin(key, SystemClock.uptimeMillis());
+        if (requestId == 0L) {
+            return;
+        }
         final int epoch = maskEpoch;
         // Fackel sitzt auf dem Wand-Tile; Flammenursprung leicht unter Tile-Mitte.
         final float ox = tileX + 0.5f;
         final float oy = tileY + 0.3f;
-        submitMaskTask(new Runnable() {
+        boolean submitted = submitMaskTask(new Runnable() {
             @Override
             public void run() {
-                final byte[] mask = LightOcclusion.computeMask(snapshot, ox, oy,
-                        TORCH_LIGHT_RADIUS_TILES, LIGHT_MASK_SIZE, TORCH_OCCLUSION_STRENGTH);
+                final byte[] mask;
+                try {
+                    mask = LightOcclusion.computeMask(snapshot, ox, oy,
+                            TORCH_LIGHT_RADIUS_TILES, LIGHT_MASK_SIZE, TORCH_OCCLUSION_STRENGTH);
+                } catch (Throwable t) {
+                    mainHandler.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            torchMaskPending.complete(key, requestId);
+                            postInvalidate();
+                        }
+                    });
+                    return;
+                }
                 mainHandler.post(new Runnable() {
                     @Override
                     public void run() {
-                        if (epoch != maskEpoch) {
-                            return;
-                        }
-                        torchMaskPending.remove(key);
-                        if (maskDetached) {
+                        // Abschluss immer verbuchen (auch bei alter Epoche),
+                        // damit kein Key dauerhaft in pending haengen bleibt;
+                        // die Request-ID schuetzt neuere Anfragen desselben Keys.
+                        torchMaskPending.complete(key, requestId);
+                        if (epoch != maskEpoch || maskDetached) {
                             return;
                         }
                         putTorchMask(key, createMaskBitmap(mask, TORCH_LIGHT_COLOR));
@@ -1765,6 +1812,9 @@ public final class GameView extends View implements Observer {
                 });
             }
         });
+        if (!submitted) {
+            torchMaskPending.complete(key, requestId);
+        }
     }
 
     private void requestPlayerMask(char[][] mapRef, final int tileX, final int tileY,
@@ -1772,37 +1822,48 @@ public final class GameView extends View implements Observer {
         if (maskDetached) {
             return;
         }
-        final long key = playerMaskKey(tileX, tileY, orient);
-        if (playerMaskPending.contains(key)
-                || playerMaskPending.size() >= MAX_PENDING_PLAYER_MASKS) {
-            return;
-        }
         final char[][] snapshot = snapshotMapForWorker(mapRef);
         if (snapshot == null) {
             return;
         }
-        playerMaskPending.add(key);
+        final long key = playerMaskKey(tileX, tileY, orient);
+        final long requestId = playerMaskPending.begin(key, SystemClock.uptimeMillis());
+        if (requestId == 0L) {
+            return;
+        }
         final int epoch = maskEpoch;
         final float ox = tileX + 0.5f;
         final float oy = tileY + 0.5f;
         final float dirX = HeroLightCone.dirX(orient);
         final float dirY = HeroLightCone.dirY(orient);
-        submitMaskTask(new Runnable() {
+        boolean submitted = submitMaskTask(new Runnable() {
             @Override
             public void run() {
-                final byte[] mask = LightOcclusion.computeHeroMask(snapshot, ox, oy,
-                        PLAYER_LIGHT_RADIUS_TILES, PLAYER_CONE_RADIUS_TILES,
-                        PLAYER_CONE_HALF_ANGLE_DEG, dirX, dirY,
-                        PLAYER_CONE_STRENGTH, LIGHT_MASK_SIZE,
-                        PLAYER_OCCLUSION_STRENGTH);
+                final byte[] mask;
+                try {
+                    mask = LightOcclusion.computeHeroMask(snapshot, ox, oy,
+                            PLAYER_LIGHT_RADIUS_TILES, PLAYER_CONE_RADIUS_TILES,
+                            PLAYER_CONE_HALF_ANGLE_DEG, dirX, dirY,
+                            PLAYER_CONE_STRENGTH, LIGHT_MASK_SIZE,
+                            PLAYER_OCCLUSION_STRENGTH);
+                } catch (Throwable t) {
+                    mainHandler.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            playerMaskPending.complete(key, requestId);
+                            postInvalidate();
+                        }
+                    });
+                    return;
+                }
                 mainHandler.post(new Runnable() {
                     @Override
                     public void run() {
-                        if (epoch != maskEpoch) {
-                            return;
-                        }
-                        playerMaskPending.remove(key);
-                        if (maskDetached) {
+                        // Abschluss immer verbuchen (auch bei alter Epoche),
+                        // damit kein Key dauerhaft in pending haengen bleibt;
+                        // die Request-ID schuetzt neuere Anfragen desselben Keys.
+                        playerMaskPending.complete(key, requestId);
+                        if (epoch != maskEpoch || maskDetached) {
                             return;
                         }
                         putPlayerMask(key, createMaskBitmap(mask, PLAYER_LIGHT_COLOR));
@@ -1811,6 +1872,9 @@ public final class GameView extends View implements Observer {
                 });
             }
         });
+        if (!submitted) {
+            playerMaskPending.complete(key, requestId);
+        }
     }
 
     private char[][] snapshotMapForWorker(char[][] mapRef) {
@@ -1828,9 +1892,9 @@ public final class GameView extends View implements Observer {
         return maskMapSnapshot;
     }
 
-    private void submitMaskTask(Runnable task) {
+    private boolean submitMaskTask(Runnable task) {
         if (maskDetached) {
-            return;
+            return false;
         }
         if (maskExecutor == null) {
             maskExecutor = Executors.newSingleThreadExecutor(runnable -> {
@@ -1839,7 +1903,12 @@ public final class GameView extends View implements Observer {
                 return t;
             });
         }
-        maskExecutor.execute(task);
+        try {
+            maskExecutor.execute(task);
+            return true;
+        } catch (RuntimeException e) {
+            return false;
+        }
     }
 
     private void putTorchMask(long key, Bitmap bmp) {
@@ -1895,6 +1964,7 @@ public final class GameView extends View implements Observer {
         torchMaskPending.clear();
         playerMaskPending.clear();
         maskMapSnapshot = null;
+        // Fallback-Masken sind kartenunabhaengig und bleiben erhalten.
         for (Bitmap b : torchMaskCache.values()) {
             if (b != null && !b.isRecycled()) {
                 b.recycle();
@@ -1952,10 +2022,11 @@ public final class GameView extends View implements Observer {
         float pcx = playerX - viewportx + FIELDSIZE / 2f;
         float pcy = playerY - viewporty + FIELDSIZE / 2f;
         Bitmap pMask = getPlayerMask(mapRef, playerX, playerY, playerOrient);
-        boolean fallbackMask = pMask == playerFallbackMask;
-        // Fallback ist nur die Radialmaske (5,5 Tiles); die volle gecachte
-        // Maske enthaelt Basislicht + Kegel bis PLAYER_CONE_RADIUS_TILES.
-        float playerR = (fallbackMask ? PLAYER_LIGHT_RADIUS_TILES
+        // Fallback-Masken sind gerichtet und decken denselben Kegelradius ab
+        // wie die gecachte Maske; Erkennung per Identitaet statt ueber den
+        // (kleineren) Basisradius.
+        boolean fallbackMask = isPlayerFallbackMask(pMask);
+        float playerR = (fallbackMask ? PLAYER_FALLBACK_RADIUS_TILES
                 : PLAYER_CONE_RADIUS_TILES) * FIELDSIZE;
         cutMaskLight(pMask, pcx, pcy, playerR, 1f, lx, ly);
 
@@ -2882,21 +2953,7 @@ public final class GameView extends View implements Observer {
     }
 
     private static int dirIndex(MainModel.Richtung r) {
-        if (r == null) {
-            return 2;
-        }
-        switch (r) {
-            case UP:
-                return 0;
-            case LEFT:
-                return 1;
-            case DOWN:
-                return 2;
-            case RIGHT:
-                return 3;
-            default:
-                return 2;
-        }
+        return LightMaskKey.dirIndex(r);
     }
 
     private static int orkIndex(MainModel.Richtung r) {

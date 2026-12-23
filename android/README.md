@@ -12,7 +12,10 @@ die Ressourcen unter `../src/resources` werden als Assets unter
 - Ruhiges Licht ohne Flacker-/Pulsmodulation: Fackel- und Spielerlichtmasken
   haben konstante Helligkeit/Radius (Flammensprites animieren weiter);
   der Held wirft zusätzlich einen weichen, gerichteten Lichtkegel (~9 Tiles,
-  ±34°) in Blickrichtung, der Wände und geschlossene Türen respektiert.
+  ±34°, volle Kegelstärke 1,0) in Blickrichtung, der Wände und geschlossene
+  Türen respektiert. Direkt nach Laden/Drehen zeichnet eine passende
+  vorberechnete gerichtete Fallback-Maske (Basis + Kegel, 9 Tiles), bis die
+  schattenwerfende Worker-Maske eintrifft.
 - Dungeon-Props sind entsättigt, abgedunkelt und halbtransparent in den
   Hintergrund gemalt (wie feste Deko statt aufhebbare Items); die Kisten-
   Optik (CRATE-Frame) wird nicht mehr platziert.
@@ -225,12 +228,12 @@ Gegenstände herum.
   Weltspektrum, z. B. 445 px bei 20:9) mit tiefem blauschwarzem Schleier
   (Alpha ~65 %), per `DST_OUT` ausgestanzten, schattenwerfenden Lichtmasken
   (Spieler ~5,5 Tiles radial + gerichteter Kegel bis 9 Tiles bei 34°
-  Halbwinkel und Stärke 0,90, Occlusion 0,91; Fackeln ~4,2 Tiles warm mit
+  Halbwinkel und Stärke 1,0, Occlusion 0,91; Fackeln ~4,2 Tiles warm mit
   0,95; beide Masken konstant hell ohne Flacker-/Pulsmultiplikation, glatte
   192er-Masken mit weicher Penumbra; Torch-LRU ≤ 32, Player-LRU ≤ 64
   Einträge, Player-Key aus Tile + Blickrichtung, damit Drehen sofort eine
   neue Maske anfordert), additiver farbiger Lichtschicht + Fackel-Kern-Bloom
-  (Torch-Add-Alpha 60, Player-Add-Alpha 28), 4-Frame-Fackel-Sprites
+  (Torch-Add-Alpha 60, Player-Add-Alpha 44), 4-Frame-Fackel-Sprites
   (`src/resources/torch.png`, 8 fps, nur Flammensprite), weichem Fog-of-War (1 Pixel/Tile,
   bilinear auf Map-Größe skaliert) danach sowie Screen-Post-FX (Vignette,
   subtiles Filmkorn, roter Niedrig-HP-Puls) vor dem HUD. Dazwischen liegt
@@ -279,9 +282,12 @@ Gegenstände herum.
   gerichteten Kegel mit derselben Occlusion, unit-testbar). Die Masken werden
   auf einem einzelnen Daemon-Worker-Thread aus einem auf dem UI-Thread
   erstellten Map-Snapshot berechnet (Player-Cache-Key = Tile + Blickrichtung,
-  LRU ≤ 64, Pending ≤ 8); bis zum Ergebnis zeichnet eine vorberechnete
-  unoccludierte Radialmaske als Fallback, Cache-/Bitmap-Änderungen bleiben
-  auf dem UI-Thread (Epoch prüft auf veraltete Ergebnisse).
+  LRU ≤ 64, Pending ≤ 8 mit monotoner Request-ID und 2-s-Timeout);
+  bis zum Ergebnis zeichnet eine der vier vorberechneten unoccludierten
+  gerichteten Fallback-Masken (Basis + Kegel bis 9 Tiles, `HeroLightCone`
+  `unoccludedMask`) passend zur Blickrichtung; Cache-/Bitmap-Änderungen
+  bleiben auf dem UI-Thread (Epoch prüft auf veraltete Ergebnisse, jeder
+  Abschluss räumt seinen Pending-Eintrag unabhängig von der Epoche auf).
 - `Atmosphere`: reine Java-Helfer für deterministische Atmosphäre/Effekte
   (Staub-Drift/Wrap/Größe/Alpha, Glut-Zyklus/Aufstieg/Drift/Blenden,
   Rauchfahne, Nebel-Wrap, Laufstaub-Schwelle/Fade, Loot-Puls, Funkenzahl/

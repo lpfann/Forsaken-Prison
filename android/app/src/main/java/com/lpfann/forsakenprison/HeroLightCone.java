@@ -16,7 +16,7 @@ public final class HeroLightCone {
     /** Standard-Halbwinkel des Kegels in Grad. */
     public static final float DEFAULT_HALF_ANGLE_DEG = 34f;
     /** Standard-Stärke des Kegels relativ zur vollen Lichtmaske (0..1). */
-    public static final float DEFAULT_STRENGTH = 0.90f;
+    public static final float DEFAULT_STRENGTH = 1.0f;
 
     private HeroLightCone() {
     }
@@ -149,5 +149,58 @@ public final class HeroLightCone {
                                        double halfAngleDeg) {
         return combinedAlpha(dx, dy, dir, baseRadiusTiles, coneRadiusTiles,
                 halfAngleDeg, DEFAULT_STRENGTH);
+    }
+
+    /**
+     * Erzeugt eine unoccludierte, weiche Maske ({@code size x size}, row-major,
+     * Byte-Alpha 0..255) aus Basis-Radiallicht plus gerichtetem Kegel mit
+     * demselben Profil wie {@link #combinedAlpha}: 1 im Zentrum/vorne auf der
+     * Achse, 0 hinter dem Spieler bzw. ausserhalb des groesseren Radius. Dient
+     * als sofortiger Fallback in Blickrichtung, solange die schattenwerfende
+     * Maske im Hintergrund berechnet wird. Android-frei, unit-testbar.
+     */
+    public static byte[] unoccludedMask(int size, MainModel.Richtung dir,
+                                        double baseRadiusTiles, double coneRadiusTiles,
+                                        double halfAngleDeg, double coneStrength) {
+        if (size <= 0) {
+            return new byte[0];
+        }
+        byte[] mask = new byte[size * size];
+        double baseR = baseRadiusTiles;
+        double coneR = coneRadiusTiles;
+        if (Double.isNaN(baseR) || baseR < 0.0) {
+            baseR = 0.0;
+        }
+        if (Double.isNaN(coneR) || coneR < 0.0) {
+            coneR = 0.0;
+        }
+        double outerR = Math.max(baseR, coneR);
+        if (outerR <= 0.0 || Double.isInfinite(outerR)) {
+            return mask;
+        }
+        double half = size / 2.0;
+        for (int y = 0; y < size; y++) {
+            double dy = ((y + 0.5) - half) / half * outerR;
+            int row = y * size;
+            for (int x = 0; x < size; x++) {
+                double dx = ((x + 0.5) - half) / half * outerR;
+                if (dx * dx + dy * dy >= outerR * outerR) {
+                    continue;
+                }
+                double alpha = combinedAlpha(dx, dy, dir, baseR, coneR,
+                        halfAngleDeg, coneStrength);
+                if (alpha <= 0.0) {
+                    continue;
+                }
+                int a = (int) Math.round(255.0 * alpha);
+                if (a > 255) {
+                    a = 255;
+                }
+                if (a > 0) {
+                    mask[row + x] = (byte) a;
+                }
+            }
+        }
+        return mask;
     }
 }
