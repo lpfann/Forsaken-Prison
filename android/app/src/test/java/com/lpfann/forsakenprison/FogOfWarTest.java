@@ -13,6 +13,7 @@ import Spiel.model.Vision;
 import Spiel.model.Entities.Door;
 import Spiel.model.Entities.Player;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
@@ -76,7 +77,7 @@ public class FogOfWarTest {
         MainModel.fogofwarrepaint = false;
         door.opencloseDoorSwitch();
         assertTrue("Türwechsel markiert Fog-Repaint", MainModel.fogofwarrepaint);
-        door.changeMapforObject();
+        assertEquals("Direkter Türwechsel schreibt die Karte", 'D', model.map[5][8]);
         model.doSpiellogik();
 
         assertTrue("Geschlossene Tür verdeckt den Raum wieder",
