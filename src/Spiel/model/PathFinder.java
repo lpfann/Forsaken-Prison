@@ -119,7 +119,12 @@ public final class PathFinder {
       int[] first = new int[map.length * width];
       java.util.Arrays.fill(cost, Integer.MAX_VALUE);
       java.util.PriorityQueue<int[]> queue =
-              new java.util.PriorityQueue<>(64, (a, b) -> Integer.compare(a[0], b[0]));
+              new java.util.PriorityQueue<>(64, new java.util.Comparator<int[]>() {
+                 @Override
+                 public int compare(int[] a, int[] b) {
+                    return Integer.compare(a[0], b[0]);
+                 }
+              });
       cost[start] = 0;
       queue.add(new int[]{0, start});
       while (!queue.isEmpty()) {
