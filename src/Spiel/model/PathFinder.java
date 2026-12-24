@@ -101,6 +101,66 @@ public final class PathFinder {
    }
 
    /**
+    * Günstigster Weg zum besten von mehreren Zielen (Dijkstra). Von Monstern
+    * belegte Kacheln sind passierbar, aber teuer, damit Nachrücker ausweichen.
+    *
+    * @param goals {@code {x, y}}; {@code penalty} verteuert ein Ziel
+    * @return {@code {dx, dy, zielX, zielY}} oder {@code null}
+    */
+   public static int[] route(char[][] map, boolean[][] occupied, boolean[][] blocked,
+                             int[][] penalty, int fromX, int fromY,
+                             java.util.List<int[]> goals) {
+      if (goals.isEmpty() || !inBounds(map, fromX, fromY)) {
+         return null;
+      }
+      int width = map[0].length;
+      int start = fromY * width + fromX;
+      int[] cost = new int[map.length * width];
+      int[] first = new int[map.length * width];
+      java.util.Arrays.fill(cost, Integer.MAX_VALUE);
+      java.util.PriorityQueue<int[]> queue =
+              new java.util.PriorityQueue<>(64, (a, b) -> Integer.compare(a[0], b[0]));
+      cost[start] = 0;
+      queue.add(new int[]{0, start});
+      while (!queue.isEmpty()) {
+         int[] next = queue.remove();
+         int cell = next[1];
+         if (next[0] > cost[cell]) {
+            continue;
+         }
+         for (int i = 0; i < DIRECTIONS.length; i++) {
+            int x = cell % width + DIRECTIONS[i][0];
+            int y = cell / width + DIRECTIONS[i][1];
+            if (!inBounds(map, x, y) || blocked[y][x]
+                    || (map[y][x] != ' ' && !occupied[y][x])) {
+               continue;
+            }
+            int total = cost[cell] + (occupied[y][x] ? 4 : 1);
+            if (total < cost[y * width + x]) {
+               cost[y * width + x] = total;
+               first[y * width + x] = cell == start ? i : first[cell];
+               queue.add(new int[]{total, y * width + x});
+            }
+         }
+      }
+      int[] best = null;
+      long bestCost = Long.MAX_VALUE;
+      for (int[] goal : goals) {
+         int cell = goal[1] * width + goal[0];
+         if (cell == start || cost[cell] == Integer.MAX_VALUE) {
+            continue;
+         }
+         long total = (long) cost[cell] + penalty[goal[1]][goal[0]];
+         if (total < bestCost) {
+            bestCost = total;
+            int[] step = DIRECTIONS[first[cell]];
+            best = new int[]{step[0], step[1], goal[0], goal[1]};
+         }
+      }
+      return best;
+   }
+
+   /**
     * Deterministische Sichtlinie zwischen zwei Kacheln (Bresenham).
     * Start- und Zielkachel werden nicht geprüft (dort stehen Schütze und
     * Ziel); jede Zwischenkachel muss frei (' ') sein. Wände, geschlossene

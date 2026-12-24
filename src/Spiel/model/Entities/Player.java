@@ -24,6 +24,8 @@ public final class Player extends NPC implements Attackble {
    private Bogen bogen;
    private LinkedList<Item> inventar = new LinkedList<>();
    boolean walking;
+   /** Zuletzt erlittener Schaden, baut sich mit der Zeit ab (nicht gespeichert). */
+   private transient double recentDamage;
    private final int[] levelups = {100, 250, 500, 750, 1000, 1300, 1700, 2000, 2500, 3000, 3600, 4500,5500};
    private boolean up, down, left, right;
 
@@ -70,6 +72,8 @@ public final class Player extends NPC implements Attackble {
    @Override
    public void doLogic(long delta) {
       super.doLogic(delta);
+      recentDamage = Math.max(0,
+              recentDamage - damageLimit() * Math.max(0L, delta) / 1e9);
 
       if (up || down || left || right) {
          setWalking(true);
@@ -514,6 +518,17 @@ public final class Player extends NPC implements Attackble {
 
 
 
+   }
+
+   /** Höchstens ein Viertel der vollen HP je Sekunde, egal wie viele angreifen. */
+   private double damageLimit() {
+      return maxhp * 0.25;
+   }
+
+   int limitDamage(int damage) {
+      int allowed = Math.max(0, Math.min(damage, (int) (damageLimit() - recentDamage)));
+      recentDamage += allowed;
+      return allowed;
    }
 
    @Override

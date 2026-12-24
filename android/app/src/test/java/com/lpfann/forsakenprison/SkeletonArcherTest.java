@@ -246,7 +246,10 @@ public class SkeletonArcherTest {
         model.getEntities().add(monster);
         model.getEntities().add(player);
 
-        monster.doLogic(2_300_000_000L);
+        // Erst ausholen, dann trifft der Schlag.
+        monster.doLogic(500_000_000L);
+        assertEquals(100, player.getHp());
+        monster.doLogic(500_000_000L);
 
         assertTrue(monster.isAttacking());
         assertEquals(96, player.getHp());

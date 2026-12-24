@@ -41,7 +41,9 @@ public class MonsterPathfindingTest {
         model.getEntities().add(monster);
         model.getEntities().add(player);
 
-        // 500 ms + 500 ms: Schwelle (700 ms * 0.85..1.0) ist sicher erreicht.
+        // Ohne Sicht keine Aggro; ein Treffer alarmiert das Monster.
+        monster.setHit(true);
+        // 500 ms + 500 ms: die Reaktionszeit ist sicher abgelaufen.
         monster.doLogic(500_000_000L);
         monster.doLogic(500_000_000L);
 

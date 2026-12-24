@@ -525,6 +525,12 @@ public abstract class NPC implements Movable, Serializable {
       int puredmg = (int) reduceddmg;
       // Der Rest wird ausgewürfelt:
       int schaden = puredmg + bernoulli(reduceddmg-puredmg);
+      if (d instanceof Player && schaden > 0) {
+         schaden = ((Player) d).limitDamage(schaden);
+         if (schaden == 0) {
+            return;
+         }
+      }
 
       if (Spiel.model.UtilFunctions.distance(a, d) > 3) {
          System.out.println("Ausser Reichweite");

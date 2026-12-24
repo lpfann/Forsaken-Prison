@@ -273,6 +273,15 @@ public class MainModel implements Subject, Serializable, Cloneable {
                           && map[ty][tx] == e.getIcon()) {
                      map[ty][tx] = ' ';
                   }
+                  // Mitten im Schritt gestorben: auch die Zielkachel räumen.
+                  if (e instanceof Monster
+                          && (e.getMovex() != 0 || e.getMovey() != 0)) {
+                     int gx = e.getTargetx() / FIELDSIZE;
+                     int gy = e.getTargety() / FIELDSIZE;
+                     if (map[gy][gx] == e.getIcon()) {
+                        map[gy][gx] = ' ';
+                     }
+                  }
                }
                if (e instanceof Monster) {
                   spawnedCorpses.add(new Corpse(e.getX() / FIELDSIZE,

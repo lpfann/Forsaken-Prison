@@ -1332,6 +1332,9 @@ public final class GameView extends View implements Observer {
                 s.attacking = e.isAttacking();
                 s.hit = e.isHit();
                 s.counter = e.getCounter();
+                if (e instanceof Spiel.model.Entities.Monster) {
+                    s.windup = ((Spiel.model.Entities.Monster) e).getWindupProgress();
+                }
                 boolean hasFlag = false;
                 if (e instanceof Door) {
                     s.flag = ((Door) e).getOpen();
@@ -3330,6 +3333,15 @@ public final class GameView extends View implements Observer {
                 default:
                     break;
             }
+            if (e.windup > 0f) {
+                // Ausholen: roter Kreis wächst bis zum Schlag.
+                fxPaint.setStyle(Paint.Style.STROKE);
+                fxPaint.setStrokeWidth(3f);
+                fxPaint.setColor(0xE6FF3020);
+                canvas.drawCircle(dx + FIELDSIZE / 2f, dy + FIELDSIZE / 2f,
+                        FIELDSIZE * (0.2f + 0.4f * e.windup), fxPaint);
+                fxPaint.setStyle(Paint.Style.FILL);
+            }
             if (e.hit) {
                 drawFrame(canvas, frame1D(bloodimage, e.counter), dx, dy);
             }
@@ -4538,6 +4550,7 @@ public final class GameView extends View implements Observer {
         boolean attacking;
         boolean hit;
         int counter;
+        float windup;
         boolean flag;
         float dirX;
         float dirY;
