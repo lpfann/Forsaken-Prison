@@ -5,6 +5,7 @@
 package Spiel.model.Entities;
 
 import Spiel.model.Terrain;
+import Spiel.model.FloorCurve;
 import Spiel.View.Observer;
 import Spiel.model.Entities.Items.Item;
 import Spiel.model.Entities.monsterpack.EvilMonk;
@@ -74,18 +75,23 @@ public abstract class Monster extends NPC implements Attackble {
       super(x, y, icon, main);
       //Monster werden stärker desto Tiefer im Dungeon sie erstellt werden
       monsterlvl = main.getCurrentDungeonLevel();
-      setHp((int) (hp + (hp * monsterlvl * statmultiplier)));
-      setDmg((int) (dmg + (dmg * monsterlvl * statmultiplier)));
+      setHp(FloorCurve.hp(hp, monsterlvl));
+      setDmg(FloorCurve.damage(dmg, monsterlvl));
       setName(name);
       maxHp = getHp();
    }
 
    /** Macht aus dem Monster den Zwischenboss des Levels. */
    public void makeElite(Trait t) {
+      makeElite(t, getHp() * 3, (int) Math.ceil(getDmg() * 1.4));
+   }
+
+   /** Wie oben, aber mit den Werten der Ebene (siehe {@link FloorCurve}). */
+   public void makeElite(Trait t, int hp, int dmg) {
       trait = t;
-      maxHp = getHp() * 3;
+      maxHp = hp;
       setHp(maxHp);
-      setDmg((int) Math.ceil(getDmg() * 1.4));
+      setDmg(dmg);
       setXp(getXp() * 4);
       if (t == Trait.GEPANZERT) {
          setDefence(2 + monsterlvl * 2);
@@ -214,7 +220,8 @@ public abstract class Monster extends NPC implements Attackble {
 
       int dx = px - x;
       int dy = py - y;
-      if (dx * dx + dy * dy <= SIGHT_TILES * SIGHT_TILES
+      // Kurz nach der Ankunft bemerkt niemand den Helden von selbst.
+      if (!getMain().isArrivalGrace() && dx * dx + dy * dy <= SIGHT_TILES * SIGHT_TILES
               && PathFinder.hasSightLine(getMain().map, x, y, px, py)) {
          if (b.seenX < 0) {
             b.reaction = b.between(0, 250);
@@ -264,7 +271,8 @@ public abstract class Monster extends NPC implements Attackble {
       if (this instanceof Skelett && dist < 3 && retreat(x, y, px, py)) {
          return;
       }
-      if (this instanceof Ork && b.cooldown <= 0 && (dx == 0 || dy == 0)
+      if (this instanceof Ork && monsterlvl >= FloorCurve.ORK_CHARGE_FLOOR
+              && b.cooldown <= 0 && (dx == 0 || dy == 0)
               && dist >= 3 && dist <= 5 && clearLane(x, y, px, py)) {
          setWalking(false);
          face(dx, dy);

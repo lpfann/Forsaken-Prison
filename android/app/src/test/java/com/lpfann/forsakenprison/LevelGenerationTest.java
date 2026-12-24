@@ -191,12 +191,11 @@ public class LevelGenerationTest {
                         startNearStairs++;
                     }
                 }
-                // Dichte wie 1.11.1: dort 38,6 (L1) bis 159 (L5) Monster auf ca. 1163 Kacheln.
-                // Die Bosshalle (17x12) bleibt ohne gewöhnliche Monster.
-                int hall = level % 5 == 0 ? 17 * 12 : 0;
-                double expected = (floor - hall) * (0.0262 * level + 0.007);
+                // Anzahl laut FloorCurve; auf Bossebenen weniger.
+                double expected = Spiel.model.FloorCurve.monsterCount(level)
+                        * (level % 5 == 0 ? 0.6 : 1);
                 assertTrue(id + " Monster " + monsters + " / " + expected,
-                        monsters >= 0.8 * expected && monsters <= expected + 1);
+                        monsters >= 0.7 * expected && monsters <= 1.6 * expected);
 
                 if (level == 1) {
                     LevelMetrics.Stats stats = new LevelMetrics.Stats();

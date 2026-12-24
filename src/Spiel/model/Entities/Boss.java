@@ -71,8 +71,10 @@ public class Boss extends Monster {
       top = room.getY1() + 1;
       right = room.getX1() + room.getBreite() - 1;
       bottom = room.getY1() + room.getHoehe() - 1;
-      initMaxHp((int) (getHp() * (1 + 0.6 * tier)));
-      setDmg((int) (getDmg() * (1 + 0.35 * tier)));
+      // Bosse behalten ihre eigene, steilere Skalierung.
+      double floorFactor = 1 + 0.2 * main.getCurrentDungeonLevel();
+      initMaxHp((int) ((int) (kind.hp * floorFactor) * (1 + 0.6 * tier)));
+      setDmg((int) ((int) (kind.dmg * floorFactor) * (1 + 0.35 * tier)));
       setDefence(2);
       setXp(kind.xp * (1 + tier));
       if (tier > 0) {

@@ -2,6 +2,7 @@ package Spiel.model.Entities;
 
 import Spiel.model.DungeonGenerator;
 import Spiel.model.Terrain;
+import Spiel.model.FloorCurve;
 import Spiel.View.Observer;
 import Spiel.model.Entities.Items.*;
 import Spiel.model.Entities.Items.Armor.Armor;
@@ -189,7 +190,7 @@ public final class Player extends NPC implements Attackble {
       }
       if (terrain == Terrain.LAVA && burnWait <= 0) {
          burnWait = 600;
-         hazardDamage(6);
+         hazardDamage(FloorCurve.lavaPercent(getMain().getCurrentDungeonLevel()));
       } else if (terrain == Terrain.RUNE && burnWait <= 0 && mana > 0) {
          burnWait = 600;
          mana = Math.max(0, mana - 6);
@@ -206,7 +207,7 @@ public final class Player extends NPC implements Attackble {
                  / (Terrain.SPIKE_IDLE + Terrain.SPIKE_WARN + Terrain.SPIKE_UP));
          if (cycle != spikeHit) {
             spikeHit = cycle;
-            hazardDamage(10);
+            hazardDamage(FloorCurve.spikePercent(getMain().getCurrentDungeonLevel()));
          }
       }
    }

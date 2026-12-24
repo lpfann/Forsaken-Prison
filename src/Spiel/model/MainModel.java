@@ -54,6 +54,9 @@ public class MainModel implements Subject, Serializable, Cloneable {
     public static boolean fogofwarrepaint = true;
     public static boolean dungeonrepaint = true;
     private int currentDungeonLevel = 1;
+    /** Restliche Schonfrist nach der Ankunft; alte Spielstände: 0. */
+    private double arrivalGrace;
+    private static final double ARRIVAL_GRACE_MS = 3000;
     /** Sieg über den dritten Boss, der Siegbildschirm ist noch nicht bestätigt. */
     private boolean victoryPending;
     // Ab hier neu; alte Spielstände bekommen 0.
@@ -162,6 +165,7 @@ public class MainModel implements Subject, Serializable, Cloneable {
            dungeon.addEntities();
            entities.addAll(dungeon.getEntitiesinLevel());
            dungeon.placePlayer(player);
+           startArrivalGrace();
            entities.add(player);
            visitedRooms.add(player.findRoomLocation());
            ensureKeyAndStairs();
@@ -204,6 +208,15 @@ public class MainModel implements Subject, Serializable, Cloneable {
                 }
                 return false;
         }
+
+	/** Beim Betreten einer Ebene: Monster bemerken den Helden noch nicht. */
+	public void startArrivalGrace() {
+		arrivalGrace = ARRIVAL_GRACE_MS;
+	}
+
+	public boolean isArrivalGrace() {
+		return arrivalGrace > 0;
+	}
 
 	public Biome getBiome() {
 		return dungeon == null ? Biome.KERKER : dungeon.getBiome();
@@ -350,6 +363,7 @@ public class MainModel implements Subject, Serializable, Cloneable {
 
    private void doSpiellogik(boolean publish) {
       if (!gameover) {
+         arrivalGrace = Math.max(0, arrivalGrace - Math.max(0L, delta) / 1e6);
          LinkedList<NPC> toberemoved = new LinkedList<>(); //Liste der Objekte die gelöscht werden
          LinkedList<NPC> pendingEntities = new LinkedList<>(entities);
          drainTempEntities(pendingEntities);

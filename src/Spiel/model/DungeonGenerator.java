@@ -31,13 +31,12 @@ public class DungeonGenerator implements Serializable {
 
    /** Gepinnt auf den impliziten Wert von 1.11.1, damit alte Spielstände laden. */
    private static final long serialVersionUID = -4090967503601374543L;
-   /** Monster je Bodenkachel: {@code LEVEL * Dungeonlevel + Sockel} (Dichte wie 1.11.1). */
-   private static final double MONSTERS_PER_FLOOR_AND_LEVEL = 0.0262;
-   private static final double MONSTERS_PER_FLOOR = 0.007;
    /** Eine Truhe je Level, gelegentlich eine zweite. */
    private static final double SECOND_CHEST_CHANCE = 0.35;
-   /** Kein Monster innerhalb dieser Schrittzahl um den Startplatz. */
-   private static final int SAFE_DISTANCE = 7;
+   /** Kein Monster innerhalb dieses Abstands (Kacheln) um den Startplatz. */
+   private static final int SAFE_DISTANCE = 8;
+   /** Weiter sieht kein Monster: bis hier auch keine Sichtlinie zum Start. */
+   private static final int MONSTER_SIGHT = 10;
 
    private char[][] map;
    private LinkedList rooms;
@@ -133,8 +132,7 @@ public class DungeonGenerator implements Serializable {
       for (char[] row : terrain) {
          Arrays.fill(row, Terrain.NONE);
       }
-      // Die erste Ebene bleibt zum Eingewöhnen ohne Gefahren.
-      if (biome.getHazard() == Terrain.NONE || main.getCurrentDungeonLevel() == 1) {
+      if (biome.getHazard() == Terrain.NONE) {
          return;
       }
       boolean[][] taken = new boolean[height][];
@@ -153,7 +151,8 @@ public class DungeonGenerator implements Serializable {
          }
       }
       Collections.shuffle(seeds, random);
-      int wanted = (int) Math.round(seeds.size() * biome.getCoverage());
+      int wanted = (int) Math.round(seeds.size() * biome.getCoverage()
+              * FloorCurve.hazardDensity(main.getCurrentDungeonLevel()));
       int patch = biome.getHazard() == Terrain.SPIKE || biome.getHazard() == Terrain.RUNE ? 3 : 12;
       int placed = 0;
       for (int i = 0; i < seeds.size() && placed < wanted; i++) {
@@ -255,11 +254,12 @@ public class DungeonGenerator implements Serializable {
       Monster monster = monsters.get(random.nextInt(monsters.size()));
       Monster.Trait[] traits = Monster.Trait.values();
       Monster.Trait trait = traits[random.nextInt(traits.length)];
+      int level = main.getCurrentDungeonLevel();
       // Pfeile heilen den Schützen nicht.
       if (trait == Monster.Trait.VAMPIRISCH && monster instanceof Skelett) {
          trait = Monster.Trait.SCHNELL;
       }
-      monster.makeElite(trait);
+      monster.makeElite(trait, FloorCurve.miniBossHp(level), FloorCurve.miniBossDamage(level));
    }
 
    /**
@@ -326,6 +326,21 @@ public class DungeonGenerator implements Serializable {
                   pool.add(t);
                }
             }
+         }
+      }
+      if (bossRoom != null) {
+         // Auch der Boss in der Hallenmitte hält den Sicherheitsabstand.
+         int cx = bossRoom.getX1() + bossRoom.getBreite() / 2;
+         int cy = bossRoom.getY1() + bossRoom.getHoehe() / 2;
+         List<int[]> away = new ArrayList<>();
+         for (int[] t : pool) {
+            if ((t[0] - cx) * (t[0] - cx) + (t[1] - cy) * (t[1] - cy)
+                    > (SAFE_DISTANCE + 2) * (SAFE_DISTANCE + 2)) {
+               away.add(t);
+            }
+         }
+         if (!away.isEmpty()) {
+            pool = away;
          }
       }
       for (int wanted = 24; wanted > 0; wanted -= 6) {
@@ -407,7 +422,6 @@ public class DungeonGenerator implements Serializable {
     * frei), mit Sicherheitsabstand zum Startplatz.
     */
    private List<Monster> placeMonsters() {
-      int[][] fromStart = walkingDistance(startx, starty);
       List<int[]> tiles = new ArrayList<>();
       List<Room> owners = new ArrayList<>();
       for (Room room : dungeonTree) {
@@ -416,7 +430,7 @@ public class DungeonGenerator implements Serializable {
          }
          for (int y = room.getY1() + 1; y < room.getY1() + room.getHoehe(); y++) {
             for (int x = room.getX1() + 1; x < room.getX1() + room.getBreite(); x++) {
-               if (map[y][x] == ' ' && fromStart[y][x] > SAFE_DISTANCE && !nextToDoor(x, y)) {
+               if (map[y][x] == ' ' && safeFromStart(x, y) && !nextToDoor(x, y)) {
                   tiles.add(new int[]{x, y, owners.size()});
                   owners.add(room);
                }
@@ -424,19 +438,25 @@ public class DungeonGenerator implements Serializable {
          }
       }
       Collections.shuffle(tiles, random);
-      double density = MONSTERS_PER_FLOOR_AND_LEVEL * main.getCurrentDungeonLevel()
-              + MONSTERS_PER_FLOOR;
-      int hall = bossRoom == null ? 0
-              : (bossRoom.getBreite() - 1) * (bossRoom.getHoehe() - 1);
-      int wanted = (int) Math.round((floorCount() - hall) * Math.max(0, density));
-      wanted = Math.min(wanted, tiles.size() * 3 / 5);
+      List<FloorCurve.Kind> roster = FloorCurve.roster(
+              main.getCurrentDungeonLevel(), getBiome(), random);
+      int wanted = Math.min(roster.size(), tiles.size());
       MonsterFactory factory = new MonsterFactory(main);
       List<Monster> monsters = new ArrayList<>();
       for (int i = 0; i < wanted; i++) {
          int[] t = tiles.get(i);
-         monsters.add(factory.createMonster(owners.get(t[2]), t[0], t[1], random));
+         monsters.add(factory.createMonster(owners.get(t[2]), t[0], t[1], roster.get(i)));
       }
       return monsters;
+   }
+
+   private boolean safeFromStart(int x, int y) {
+      int dx = x - startx;
+      int dy = y - starty;
+      int square = dx * dx + dy * dy;
+      return square > SAFE_DISTANCE * SAFE_DISTANCE
+              && (square > MONSTER_SIGHT * MONSTER_SIGHT
+              || !PathFinder.hasSightLine(map, x, y, startx, starty));
    }
 
    private List<Room> shuffledRooms() {

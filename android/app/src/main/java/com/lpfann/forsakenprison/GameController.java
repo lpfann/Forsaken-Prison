@@ -64,6 +64,7 @@ public final class GameController {
         this.appContext = app;
         this.legacy = app == null ? null : new LegacyBank(new LegacyPrefs(app));
         this.model = new MainModel();
+        this.model.startArrivalGrace();
         ModelLifecycle.prepareForDisplay(this.model);
         this.thread = new Thread(new Runnable() {
             @Override
@@ -257,6 +258,7 @@ public final class GameController {
         model.setWait(true);
         MainModel fresh = new MainModel();
         fresh.setWait(true);
+        fresh.startArrivalGrace();
         if (legacy != null) {
             legacy.applyTo(fresh);
         }
