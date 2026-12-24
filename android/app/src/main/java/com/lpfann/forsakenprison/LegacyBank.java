@@ -53,6 +53,9 @@ final class LegacyBank {
         final long runId;
         final int depth, miniBosses, bosses, coins, level;
 
+        /** Entwickler-Lauf: zählt weder für Steine noch für Rekorde. */
+        boolean cheated;
+
         RunResult(long runId, int depth, int miniBosses, int bosses, int coins, int level) {
             this.runId = runId;
             this.depth = depth;
@@ -68,6 +71,8 @@ final class LegacyBank {
         final int stones;
         /** false: schon früher gutgeschrieben (Sieg oder neu geladener Stand). */
         final boolean fresh;
+
+        boolean cheated;
 
         Award(int stones, boolean fresh) {
             this.stones = stones;
@@ -105,9 +110,20 @@ final class LegacyBank {
 
     static RunResult resultOf(MainModel model) {
         Player p = model.getPlayer();
-        return new RunResult(model.getRunId(), model.getCurrentDungeonLevel(),
+        RunResult run = new RunResult(model.getRunId(), model.getCurrentDungeonLevel(),
                 model.getMiniBossesDefeated(), model.getBossesDefeated(),
                 Math.max(0, p.getCoins() - model.getStartCoins()), p.getLvl());
+        run.cheated = model.isCheated();
+        return run;
+    }
+
+    /** Nur für den Entwickler-Modus. */
+    void addStones(int amount) {
+        synchronized (LOCK) {
+            Profile p = decode(store.read());
+            p.stones = Math.max(0, p.stones + amount);
+            store.write(encode(p));
+        }
     }
 
     Profile profile() {
@@ -118,6 +134,11 @@ final class LegacyBank {
 
     /** Schreibt die Steine eines Laufs höchstens einmal gut; Rekorde immer. */
     Award settle(RunResult run) {
+        if (run.cheated) {
+            Award none = new Award(0, false);
+            none.cheated = true;
+            return none;
+        }
         synchronized (LOCK) {
             Profile p = decode(store.read());
             String before = encode(p);

@@ -11,6 +11,7 @@ import android.content.ClipboardManager;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.ApplicationInfo;
 import android.content.pm.ConfigurationInfo;
 import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
@@ -59,6 +60,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.TimeZone;
 
+import Spiel.model.MainModel;
 import Spiel.model.Skill;
 import Spiel.model.Entities.Items.Armor.Armor;
 import Spiel.model.Entities.Items.Armor.Armor.Armortype;
@@ -235,6 +237,13 @@ public class MainActivity extends Activity implements GameView.Listener {
     private Screen screen = Screen.MENU;
     private boolean hasStartedGame = false;
     private boolean pauseOpen = false;
+    private static final String[] DEV_EXTRAS = {"dev_floor", "dev_tp", "dev_god", "dev_level",
+            "dev_coins", "dev_key", "dev_fill", "dev_reveal", "dev_kill", "dev_stones"};
+    /** Debug-Build; sonst ist der Entwickler-Modus unsichtbar und wirkungslos. */
+    private boolean devEnabled;
+    private boolean devMapTap;
+    private int devFloor = 1;
+    private View devOverlay;
     private boolean inventoryOpen = false;
     /** Nicht {@code null}, solange der Laden offen ist. */
     private View shopOverlay;
@@ -285,6 +294,8 @@ public class MainActivity extends Activity implements GameView.Listener {
         gameView.setPixelGridEnabled(pixelGridEnabled);
         gameView.setShaderFrameSource(hardwareWorldFrame);
         gameView.setListener(this);
+        devEnabled = (getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0;
+        gameView.setDevBuild(devEnabled);
         soundPlayer = new SoundPlayer(this);
         controller.setObserver(gameView);
         controller.addObserver(soundPlayer);
@@ -338,6 +349,9 @@ public class MainActivity extends Activity implements GameView.Listener {
         applyFrameRateRequest(targetFps);
         hideSystemUi();
         restoreInitialScreen(savedInstanceState, prefs);
+        if (savedInstanceState == null) {
+            handleDevIntent(getIntent());
+        }
         CrashReporter.Report unseen = CrashReporter.takeUnseenReport(this);
         if (unseen != null && !isFinishing()) {
             showCrashReportDialog(unseen);
@@ -911,6 +925,15 @@ public class MainActivity extends Activity implements GameView.Listener {
                 toggleRenderDebug();
             }
         });
+        if (devEnabled) {
+            Button dev = addButton(col, "Entwickler", 320, 46, 3);
+            dev.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    showDev();
+                }
+            });
+        }
         Button back = addButton(col, "Zurück", 320, 46, 10);
         back.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -935,6 +958,7 @@ public class MainActivity extends Activity implements GameView.Listener {
     }
 
     private void closeSettings() {
+        closeDev();
         if (settingsOverlay != null) {
             root.removeView(settingsOverlay);
             settingsOverlay = null;
@@ -943,6 +967,325 @@ public class MainActivity extends Activity implements GameView.Listener {
             settingsPixelGridButton = null;
             settingsRenderDebugButton = null;
         }
+    }
+
+    // ------------------------------------------------------------ developer
+
+    /** Ein Lauf, auf den Cheats wirken können. */
+    private boolean devRunLive() {
+        return hasStartedGame && !controller.isGameOver();
+    }
+
+    private void showDev() {
+        if (!devEnabled || devOverlay != null) {
+            return;
+        }
+        devOverlay = buildDevOverlay();
+        root.addView(devOverlay, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    private void closeDev() {
+        if (devOverlay != null) {
+            root.removeView(devOverlay);
+            devOverlay = null;
+        }
+    }
+
+    private void refreshDev() {
+        closeDev();
+        showDev();
+    }
+
+    private void devButton(LinearLayout row, String text, boolean enabled,
+            final Runnable action) {
+        Button b = addGridButton(row, text);
+        b.setEnabled(enabled);
+        b.setAlpha(enabled ? 1f : 0.5f);
+        b.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                action.run();
+            }
+        });
+    }
+
+    /** Cheat mit anschließend aktualisiertem Entwickler-Bildschirm. */
+    private Runnable devStat(final GameController.ModelAction action) {
+        return new Runnable() {
+            @Override
+            public void run() {
+                controller.withModel(action);
+                refreshDev();
+            }
+        };
+    }
+
+    private Runnable devFloorStep(final int step) {
+        return new Runnable() {
+            @Override
+            public void run() {
+                devFloor = Math.max(1, Math.min(DevTools.MAX_FLOOR, devFloor + step));
+                refreshDev();
+            }
+        };
+    }
+
+    private View buildDevOverlay() {
+        final boolean live = devRunLive();
+        final boolean[] god = new boolean[1];
+        final boolean[] present = new boolean[DevTools.Target.values().length];
+        controller.withModel(new GameController.ModelAction() {
+            @Override
+            public void run(MainModel m) {
+                god[0] = live && m.isGodMode();
+                for (DevTools.Target t : DevTools.Target.values()) {
+                    present[t.ordinal()] = live && DevTools.has(m, t);
+                }
+            }
+        });
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.setBackgroundColor(COLOR_BG);
+        scroll.setFillViewport(true);
+        scroll.setClickable(true);
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setGravity(Gravity.CENTER);
+        col.setPadding(dp(12), dp(8), dp(12), dp(8));
+
+        TextView title = createText("Entwickler", 24f, UiStyle.GOLD, true, true);
+        title.setGravity(Gravity.CENTER);
+        col.addView(title);
+        TextView hint = createText(live ? "Cheats: Der Lauf zählt nicht für Steine und Rekorde."
+                : "Kein laufendes Spiel: Ein Ebenensprung startet einen neuen Lauf.",
+                12f, UiStyle.TEXT_MUTED, true, false);
+        hint.setGravity(Gravity.CENTER);
+        col.addView(hint);
+
+        LinearLayout row = addGridRow(col);
+        devButton(row, "-10 Ebenen", true, devFloorStep(-10));
+        devButton(row, "-1 Ebene", true, devFloorStep(-1));
+        devButton(row, "+1 Ebene", true, devFloorStep(1));
+        devButton(row, "+10 Ebenen", true, devFloorStep(10));
+        row = addGridRow(col);
+        devButton(row, "Zu Ebene " + devFloor, true, new Runnable() {
+            @Override
+            public void run() {
+                final int floor = devFloor;
+                devPlay(new GameController.ModelAction() {
+                    @Override
+                    public void run(MainModel m) {
+                        DevTools.jumpToFloor(m, floor);
+                    }
+                });
+            }
+        });
+
+        DevTools.Target[] targets = DevTools.Target.values();
+        for (int i = 0; i < targets.length; i++) {
+            if (i % 3 == 0) {
+                row = addGridRow(col);
+            }
+            final DevTools.Target target = targets[i];
+            devButton(row, "Zu: " + target.label, present[i], new Runnable() {
+                @Override
+                public void run() {
+                    devPlay(new GameController.ModelAction() {
+                        @Override
+                        public void run(MainModel m) {
+                            DevTools.teleportNear(m, target);
+                        }
+                    });
+                }
+            });
+        }
+
+        row = addGridRow(col);
+        devButton(row, "Gottmodus: " + (god[0] ? "An" : "Aus"), live,
+                devStat(new GameController.ModelAction() {
+                    @Override
+                    public void run(MainModel m) {
+                        DevTools.setGod(m, !god[0]);
+                    }
+                }));
+        devButton(row, "Karten-Teleport: " + (devMapTap ? "An" : "Aus"), true, new Runnable() {
+            @Override
+            public void run() {
+                devMapTap = !devMapTap;
+                refreshDev();
+            }
+        });
+        devButton(row, "+1 Stufe", live, devStat(new GameController.ModelAction() {
+            @Override
+            public void run(MainModel m) {
+                DevTools.levelUp(m);
+            }
+        }));
+        row = addGridRow(col);
+        devButton(row, "+100 Münzen", live, devStat(new GameController.ModelAction() {
+            @Override
+            public void run(MainModel m) {
+                DevTools.addCoins(m, 100);
+            }
+        }));
+        devButton(row, "+50 Seelensteine", controller.legacy() != null, new Runnable() {
+            @Override
+            public void run() {
+                controller.legacy().addStones(50);
+                Toast.makeText(MainActivity.this, "Seelensteine: "
+                        + controller.legacy().profile().stones, Toast.LENGTH_SHORT).show();
+            }
+        });
+        devButton(row, "Schlüssel geben", live, devStat(new GameController.ModelAction() {
+            @Override
+            public void run(MainModel m) {
+                DevTools.giveKey(m);
+            }
+        }));
+        row = addGridRow(col);
+        devButton(row, "Mana/HP füllen", live, devStat(new GameController.ModelAction() {
+            @Override
+            public void run(MainModel m) {
+                DevTools.fill(m);
+            }
+        }));
+        devButton(row, "Karte aufdecken", live, devStat(new GameController.ModelAction() {
+            @Override
+            public void run(MainModel m) {
+                DevTools.revealMap(m);
+            }
+        }));
+        devButton(row, "Monster nah töten", live, devStat(new GameController.ModelAction() {
+            @Override
+            public void run(MainModel m) {
+                DevTools.killNearby(m);
+            }
+        }));
+        row = addGridRow(col);
+        devButton(row, "Zurück", true, new Runnable() {
+            @Override
+            public void run() {
+                closeDev();
+            }
+        });
+
+        scroll.addView(col, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        return scroll;
+    }
+
+    /**
+     * Schließt alle Menüs, führt die Änderung im laufenden Spiel aus (sonst in
+     * einem neuen) und spielt weiter.
+     */
+    private void devPlay(GameController.ModelAction action) {
+        closeSettings();
+        closeHelp();
+        closeCredits();
+        closeLegacy();
+        removeShopOverlay();
+        removeMapOverlay();
+        closeInventoryIfOpen();
+        removePauseOverlay();
+        if (!devRunLive()) {
+            hideGameOver();
+            startGame();
+        } else if (screen != Screen.GAME) {
+            showGame();
+        }
+        controller.withModel(action);
+        gameView.cancelTouches();
+        gameView.clearArrow();
+        gameView.clearAnimations();
+        clearKeyboardDirection();
+        gameView.setWaypointGuideVisible(true);
+        pausedByLifecycle = false;
+        controller.resumeGame();
+        gameView.requestFocus();
+        applyGameState();
+        updateCrashState();
+    }
+
+    private void devTapTile(final int x, final int y) {
+        final boolean[] moved = new boolean[1];
+        controller.withModel(new GameController.ModelAction() {
+            @Override
+            public void run(MainModel m) {
+                moved[0] = DevTools.teleport(m, x, y);
+            }
+        });
+        if (moved[0]) {
+            gameView.clearAnimations();
+            closeMapAndResume();
+        } else {
+            Toast.makeText(this, "Kein freier Boden", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        handleDevIntent(intent);
+    }
+
+    /** adb-Steuerung im Debug-Build, siehe README „Entwickler-Modus“. */
+    private void handleDevIntent(Intent intent) {
+        if (!devEnabled || intent == null || victoryDialog != null) {
+            return;
+        }
+        final Bundle extras = intent.getExtras();
+        if (extras == null) {
+            return;
+        }
+        int found = 0;
+        for (String key : DEV_EXTRAS) {
+            if (extras.containsKey(key)) {
+                found++;
+                // Nur einmal ausführen, auch wenn die Activity neu entsteht.
+                intent.removeExtra(key);
+            }
+        }
+        if (extras.containsKey("dev_stones") && controller.legacy() != null) {
+            controller.legacy().addStones(extras.getInt("dev_stones"));
+            found--;
+        }
+        if (found <= 0) {
+            return;
+        }
+        devPlay(new GameController.ModelAction() {
+            @Override
+            public void run(MainModel m) {
+                if (extras.containsKey("dev_floor")) {
+                    DevTools.jumpToFloor(m, extras.getInt("dev_floor"));
+                }
+                if (extras.containsKey("dev_god")) {
+                    DevTools.setGod(m, extras.getBoolean("dev_god"));
+                }
+                for (int i = 0; i < Math.min(50, extras.getInt("dev_level")); i++) {
+                    DevTools.levelUp(m);
+                }
+                if (extras.containsKey("dev_coins")) {
+                    DevTools.addCoins(m, extras.getInt("dev_coins"));
+                }
+                if (extras.getBoolean("dev_key")) {
+                    DevTools.giveKey(m);
+                }
+                if (extras.getBoolean("dev_fill")) {
+                    DevTools.fill(m);
+                }
+                if (extras.getBoolean("dev_reveal")) {
+                    DevTools.revealMap(m);
+                }
+                DevTools.Target target = DevTools.Target.parse(extras.getString("dev_tp"));
+                if (target != null) {
+                    DevTools.teleportNear(m, target);
+                }
+                if (extras.getBoolean("dev_kill")) {
+                    DevTools.killNearby(m);
+                }
+            }
+        });
     }
 
     private LinearLayout addGridRow(LinearLayout parent) {
@@ -1124,6 +1467,9 @@ public class MainActivity extends Activity implements GameView.Listener {
             return "";
         }
         LegacyBank.Profile p = controller.legacy().profile();
+        if (award.cheated) {
+            return "\n\nEntwickler-Lauf: keine Seelensteine und Rekorde.";
+        }
         return "\n\nSeelensteine für diesen Lauf: " + award.stones
                 + " (Vorrat: " + p.stones + ")\n" + recordText(p);
     }
@@ -2225,7 +2571,16 @@ public class MainActivity extends Activity implements GameView.Listener {
         });
         col.addView(header);
 
-        col.addView(new DungeonMapView(this, snapshot), new LinearLayout.LayoutParams(
+        DungeonMapView mapView = new DungeonMapView(this, snapshot);
+        if (devEnabled && devMapTap) {
+            mapView.setTileListener(new DungeonMapView.TileListener() {
+                @Override
+                public void onTile(int x, int y) {
+                    devTapTile(x, y);
+                }
+            });
+        }
+        col.addView(mapView, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         LinearLayout legend = null;
@@ -3582,6 +3937,10 @@ public class MainActivity extends Activity implements GameView.Listener {
 
     @Override
     public void onBackPressed() {
+        if (devOverlay != null) {
+            closeDev();
+            return;
+        }
         if (settingsOverlay != null) {
             closeSettings();
             return;

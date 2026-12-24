@@ -374,6 +374,12 @@ public final class GameView extends View implements Observer {
     private volatile List<EntitySnap> entitySnaps = Collections.emptyList();
     private volatile List<EffectSnap> effectSnaps = Collections.emptyList();
     private volatile PlayerSnap playerSnap;
+    /** Debug-Build: DEV-Marke für Entwickler-Läufe. */
+    private volatile boolean devBuild;
+
+    void setDevBuild(boolean devBuild) {
+        this.devBuild = devBuild;
+    }
     private volatile int animCounter = 0;
     private volatile boolean gameoverNotified = false;
     private volatile boolean victoryNotified = false;
@@ -1491,6 +1497,7 @@ public final class GameView extends View implements Observer {
         ps.dmg = p.getDmg();
         ps.defence = p.getDefence();
         ps.coins = p.getCoins();
+        ps.dev = devBuild && mm.isCheated();
         ps.mana = p.getMana();
         ps.maxMana = p.getMaxMana();
         ps.manaPotions = p.getManapotions();
@@ -4624,6 +4631,11 @@ public final class GameView extends View implements Observer {
         drawManaBar(canvas, L, ps, dp);
         drawXpBar(canvas, w, h, L, ps, now, dp);
         drawSecondaryStats(canvas, L, ps, dp);
+        if (ps.dev) {
+            hudTextPaint.setTextSize(13f * dp);
+            hudTextPaint.setColor(0xFFFF5060);
+            canvas.drawText("DEV", L.left + L.width + 6f * dp, L.top + 14f * dp, hudTextPaint);
+        }
     }
 
     private void drawManaBar(Canvas canvas, HudLayout L, PlayerSnap ps, float dp) {
@@ -5146,6 +5158,7 @@ public final class GameView extends View implements Observer {
         int dmg;
         int defence;
         int coins;
+        boolean dev;
         boolean keyFound;
         int mana;
         int maxMana;

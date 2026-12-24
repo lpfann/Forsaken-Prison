@@ -41,6 +41,30 @@ final class DungeonMapView extends View {
         setContentDescription("Karte der erkundeten Bereiche");
     }
 
+    /** Nur Entwickler-Modus: angetippte Kachel. */
+    interface TileListener {
+        void onTile(int x, int y);
+    }
+
+    private TileListener tileListener;
+    private float tileSize, tileOriginX, tileOriginY;
+
+    void setTileListener(TileListener listener) {
+        tileListener = listener;
+    }
+
+    @Override
+    public boolean onTouchEvent(android.view.MotionEvent event) {
+        if (tileListener == null || tileSize <= 0f) {
+            return super.onTouchEvent(event);
+        }
+        if (event.getActionMasked() == android.view.MotionEvent.ACTION_UP) {
+            tileListener.onTile((int) Math.floor((event.getX() - tileOriginX) / tileSize),
+                    (int) Math.floor((event.getY() - tileOriginY) / tileSize));
+        }
+        return true;
+    }
+
     @Override
     protected void onDraw(Canvas canvas) {
         int minX = map.width;
@@ -65,6 +89,9 @@ final class DungeonMapView extends View {
         float tile = Math.min(getWidth() / spanX, getHeight() / spanY);
         float originX = getWidth() / 2f - (minX + maxX + 1) / 2f * tile;
         float originY = getHeight() / 2f - (minY + maxY + 1) / 2f * tile;
+        tileSize = tile;
+        tileOriginX = originX;
+        tileOriginY = originY;
 
         for (int y = minY; y <= maxY; y++) {
             for (int x = minX; x <= maxX; x++) {

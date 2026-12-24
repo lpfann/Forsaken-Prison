@@ -113,6 +113,15 @@ public final class GameController {
         return waypointGuide;
     }
 
+    interface ModelAction {
+        void run(MainModel model);
+    }
+
+    /** Führt eine Änderung unter der Sperre des Game-Loops aus. */
+    synchronized void withModel(ModelAction action) {
+        action.run(model);
+    }
+
     synchronized MapSnapshot mapSnapshot() {
         return MapSnapshot.of(model);
     }

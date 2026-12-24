@@ -391,6 +391,30 @@ einen SoundPool-`Observer` (`SoundPlayer`) und folgen der Schrittschritt-Kadenz
 aus `Spiel.View.Sounds`; die Audioausgabe wird bei `onPause`/`onResume`
 pausiert/fortgesetzt und bei `onDestroy` freigegeben.
 
+## Entwickler-Modus
+
+Nur in debugfähigen Builds (`assembleDebug`); sonst unsichtbar und wirkungslos.
+Unter *Einstellungen → Entwickler* (Haupt- und Pausenmenü): Ebenensprung 1–30,
+Teleport neben Treppe, Schlüssel, Händler, Zwischenboss, Boss und Bosstruhe,
+Karten-Teleport (Kachel auf der Karte antippen), Gottmodus (wird nicht
+gespeichert) und diverse Cheats. Ein Lauf, in dem gecheatet wurde, zeigt „DEV“
+in der Anzeige und bringt keine Seelensteine und Rekorde. „+50 Seelensteine“
+schreibt direkt gut und markiert den Lauf nicht.
+
+Per adb (`--activity-single-top` erreicht auch die laufende App; ohne laufendes
+Spiel wird ein neues gestartet):
+
+```sh
+APP=com.lpfann.forsakenprison/.MainActivity
+adb shell am start --activity-single-top -n $APP --ei dev_floor 10 --es dev_tp boss --ez dev_god true
+adb shell am start --activity-single-top -n $APP --ei dev_level 5 --ei dev_coins 500 --ez dev_fill true
+adb shell am start --activity-single-top -n $APP --ez dev_key true --es dev_tp stairs
+adb shell am start --activity-single-top -n $APP --ez dev_reveal true --ez dev_kill true
+adb shell am start --activity-single-top -n $APP --ei dev_stones 50
+```
+
+`dev_tp`: `stairs`, `key`, `merchant`, `miniboss`, `boss`, `bosschest`.
+
 ## Speicherstand
 
 Der Spielstand wird als Java-Serialisierung in `getFilesDir()/save.ser`

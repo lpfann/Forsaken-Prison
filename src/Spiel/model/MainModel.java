@@ -57,6 +57,33 @@ public class MainModel implements Subject, Serializable, Cloneable {
     // Ab hier neu; alte Spielstände bekommen 0.
     private long runId;
     private int miniBossesDefeated, bossesDefeated, startCoins;
+    /** Entwickler-Modus benutzt: der Lauf zählt nicht. */
+    private boolean cheated;
+    private transient boolean godMode;
+
+    public boolean isCheated() {
+        return cheated;
+    }
+
+    public void markCheated() {
+        cheated = true;
+    }
+
+    public boolean isGodMode() {
+        return godMode;
+    }
+
+    public void setGodMode(boolean godMode) {
+        this.godMode = godMode;
+    }
+
+    /** Deckt das Erkundungsgedächtnis des ganzen Levels auf. */
+    public void revealMap() {
+        for (boolean[] row : fogofwar) {
+            java.util.Arrays.fill(row, false);
+        }
+        fogofwarrepaint = true;
+    }
     private transient Thread thread;
     private transient int lastFogPlayerX;
     private transient int lastFogPlayerY;

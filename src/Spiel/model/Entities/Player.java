@@ -547,7 +547,7 @@ public final class Player extends NPC implements Attackble {
    }
 
    int limitDamage(int damage) {
-      if (isInvulnerable()) {
+      if (isInvulnerable() || getMain().isGodMode()) {
          return 0;
       }
       int allowed = Math.max(0, Math.min(damage, (int) (damageLimit() - recentDamage)));
@@ -581,6 +581,9 @@ public final class Player extends NPC implements Attackble {
    public void setHp(int hp) {
       // Nach dem Tod heilt nichts mehr (Herz oder Levelaufstieg im selben Tick).
       if (hp > 0 && getMain().isGameover()) {
+         return;
+      }
+      if (getMain().isGodMode() && hp < getHp()) {
          return;
       }
       if (hp < 1) {
