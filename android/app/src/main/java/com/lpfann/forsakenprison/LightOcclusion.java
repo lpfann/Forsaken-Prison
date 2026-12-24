@@ -175,10 +175,13 @@ public final class LightOcclusion {
     /**
      * Kombinierte Spielermaske aus Radiallicht ({@code baseRadiusTiles}) und
      * gerichtetem Lichtkegel ({@code coneRadiusTiles}, {@code coneHalfAngleDeg})
-     * in Blickrichtung {@code (dirX, dirY)}. Beide Anteile werden pro Pixel
-     * mit derselben DDA-Sichtbarkeit und {@code occlusionStrength} gewichtet,
-     * das Maximum gebildet und wie bei {@link #computeMask} zweifach weich
-     * geblurt; ausserhalb des groesseren Radius bleibt die Maske 0.
+     * in Blickrichtung {@code (dirX, dirY)}. Beide Anteile nutzen
+     * {@link HeroLightCone#distanceAttenuation(double)} und werden pro Pixel
+     * mit derselben DDA-Sichtbarkeit und {@code occlusionStrength} gewichtet.
+     * Wand-/Tuerpixel erhalten zusaetzlich die Lambert-Antwort aus
+     * {@link #wallLightResponse}. Das Maximum wird wie bei
+     * {@link #computeMask} zweifach weich geblurt; ausserhalb des groesseren
+     * Radius bleibt die Maske 0.
      */
     public static byte[] computeHeroMask(char[][] map, float originTileX, float originTileY,
                                          float baseRadiusTiles, float coneRadiusTiles,
@@ -232,6 +235,7 @@ public final class LightOcclusion {
                 }
                 double base = dist < baseR
                         ? Math.pow(1.0 - (dist / baseR) * (dist / baseR), 1.5)
+                        * HeroLightCone.distanceAttenuation(dist)
                         : 0.0;
                 double cone = 0.0;
                 if (coneR > 0.0 && halfAngle > 0.0 && coneScale > 0.0) {
@@ -242,13 +246,20 @@ public final class LightOcclusion {
                 if (intensity <= 0.0) {
                     continue;
                 }
+                double targetX = originTileX + dx;
+                double targetY = originTileY + dy;
+                double surface = occluded
+                        ? wallLightResponse(map, originTileX, originTileY, targetX, targetY)
+                        : 1.0;
+                if (surface <= 0.0) {
+                    continue;
+                }
                 double visibility = 1.0;
-                if (occluded && !visible(map, originTileX, originTileY,
-                        originTileX + dx, originTileY + dy)) {
+                if (occluded && !visible(map, originTileX, originTileY, targetX, targetY)) {
                     visibility = 0.0;
                 }
                 double factor = shadowFloor + strength * visibility;
-                int alpha = (int) Math.round(255.0 * intensity * factor);
+                int alpha = (int) Math.round(255.0 * intensity * surface * factor);
                 if (alpha > 255) {
                     alpha = 255;
                 }
@@ -281,6 +292,53 @@ public final class LightOcclusion {
             }
         }
         return mask;
+    }
+
+    /**
+     * Lambert-artige direkte Wandantwort fuer die Spielermaske. Boden und
+     * Entity-Zellen liefern 1. Auf einer Wand/geschlossenen Tuer wird die
+     * beste zur Karte hin freiliegende 4-Nachbar-Flaechennormale verwendet;
+     * ihre Antwort ist {@code max(0, normal dot toLight)}. Dadurch werden
+     * streifend oder von hinten getroffene Wandflächen gedimmt, ohne Fackeln
+     * oder die unoccludierte Fallback-Maske zu veraendern.
+     */
+    public static double wallLightResponse(char[][] map, double originX, double originY,
+                                           double targetX, double targetY) {
+        if (!hasCells(map)) {
+            return 1.0;
+        }
+        if (!Double.isFinite(originX) || !Double.isFinite(originY)
+                || !Double.isFinite(targetX) || !Double.isFinite(targetY)) {
+            return 0.0;
+        }
+        int tileX = (int) Math.floor(targetX);
+        int tileY = (int) Math.floor(targetY);
+        if (!blocking(map, tileX, tileY)) {
+            return 1.0;
+        }
+        double lightX = originX - targetX;
+        double lightY = originY - targetY;
+        double distance = Math.sqrt(lightX * lightX + lightY * lightY);
+        if (!Double.isFinite(distance)) {
+            return 0.0;
+        }
+        if (distance < 1e-9) {
+            return 1.0;
+        }
+        double best = 0.0;
+        if (!blocking(map, tileX - 1, tileY)) {
+            best = Math.max(best, -lightX / distance);
+        }
+        if (!blocking(map, tileX + 1, tileY)) {
+            best = Math.max(best, lightX / distance);
+        }
+        if (!blocking(map, tileX, tileY - 1)) {
+            best = Math.max(best, -lightY / distance);
+        }
+        if (!blocking(map, tileX, tileY + 1)) {
+            best = Math.max(best, lightY / distance);
+        }
+        return Math.min(1.0, Math.max(0.0, best));
     }
 
     private static void blurHorizontal(int[] src, int[] dst, int size, int radius) {

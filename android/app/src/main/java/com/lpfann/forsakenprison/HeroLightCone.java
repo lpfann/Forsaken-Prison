@@ -7,15 +7,18 @@ import Spiel.model.MainModel;
  * Blickrichtungsvektoren aus {@link MainModel.Richtung} und ein weiches,
  * deterministisches Tropfenprofil (vor dem Spieler liegende Ellipse mit
  * Fokus 1,8 Tiles voraus, 7 Tiles Reichweite, halber Breite aus 33°
- * Halbwinkel, Falloff {@code (1 - q^2)^1.5}), das mit dem radialen Basislicht
+ * Halbwinkel, Falloff {@code (1 - q^2)^1.5}) und einer am Fokus normierten,
+ * invers-quadratischen Entfernungsdämpfung, das mit dem radialen Basislicht
  * per Maximum verschmilzt. Android-frei und unit-testbar.
  */
 public final class HeroLightCone {
 
     /** Standard-Vorwaertsreichweite des Lichts in Tiles (7 Tiles voraus). */
     public static final float DEFAULT_RADIUS_TILES = 7.0f;
-    /** Fokuspunkt der Ellipse in Tiles vor dem Spieler. */
+    /** Fokuspunkt der Ellipse und Normierungsabstand der Dämpfung in Tiles. */
     public static final float FOCUS_OFFSET_TILES = 1.8f;
+    /** Abstandsskala der invers-quadratischen Dämpfung in Tiles. */
+    public static final float DISTANCE_SCALE_TILES = 2.0f;
     /** Standard-Halbwinkel fuer die laterale Halbachse der Ellipse in Grad. */
     public static final float DEFAULT_HALF_ANGLE_DEG = 33f;
     /** Standard-Stärke des Lichts relativ zur vollen Lichtmaske (0..1). */
@@ -72,8 +75,11 @@ public final class HeroLightCone {
      * ein Nullvektor faellt auf DOWN (0,1) zurueck. Die Ellipse liegt um
      * {@link #FOCUS_OFFSET_TILES} vor dem Spieler mit Vorwaerts-Halbachse
      * {@code radiusTiles - FOCUS_OFFSET_TILES} und lateraler Halbachse
-     * {@code rx * tan(halfAngleDeg)}. Pixel ausserhalb ({@code q^2 >= 1}) oder
-     * mit ungueltigen Eingaben liefern exakt 0.
+     * {@code rx * tan(halfAngleDeg)}. Die geometrische Weichkante wird mit
+     * {@code min(1, (1 + (focus / 2)^2) / (1 + (distance / 2)^2))}
+     * multipliziert: Der Fokus bleibt auf 1 normiert, ferne Flächen fallen
+     * annähernd mit {@code 1 / distance^2} ab. Pixel ausserhalb
+     * ({@code q^2 >= 1}) oder mit ungueltigen Eingaben liefern exakt 0.
      */
     public static double alphaFactor(double dx, double dy, float dirX, float dirY,
                                      double radiusTiles, double halfAngleDeg) {
@@ -118,12 +124,32 @@ public final class HeroLightCone {
         if (!Double.isFinite(q2) || q2 >= 1.0) {
             return 0.0;
         }
-        return Math.pow(1.0 - q2, 1.5);
+        double shape = Math.pow(1.0 - q2, 1.5);
+        double distance = Math.sqrt(dx * dx + dy * dy);
+        return shape * distanceAttenuation(distance);
+    }
+
+    /**
+     * Am Fokus normierte, gedaempfte inverse quadratische Attenuation.
+     * {@code A(d) = min(1, (1 + (1.8 / 2)^2) / (1 + (d / 2)^2))}.
+     * Dadurch bleibt das Nahfeld auf maximal 1 begrenzt, waehrend der Fernteil
+     * ohne harten Radius-Sprung ungefaehr mit {@code 1 / d^2} abfaellt.
+     */
+    public static double distanceAttenuation(double distanceTiles) {
+        if (!Double.isFinite(distanceTiles) || distanceTiles < 0.0) {
+            return 0.0;
+        }
+        double scale = DISTANCE_SCALE_TILES;
+        double reference = FOCUS_OFFSET_TILES;
+        double attenuation = (1.0 + (reference * reference) / (scale * scale))
+                / (1.0 + (distanceTiles * distanceTiles) / (scale * scale));
+        return Math.min(1.0, attenuation);
     }
 
     /**
      * Kombinierte Helligkeit aus Basis-Radiallicht und gerichtetem Tropfen:
-     * {@code max(radial(base), cone * strength)}.
+     * {@code max(A(d) * radial(base), A(d) * coneShape * strength)} mit
+     * derselben {@link #distanceAttenuation(double)} fuer beide Anteile.
      */
     public static double combinedAlpha(double dx, double dy, MainModel.Richtung dir,
                                        double baseRadiusTiles, double coneRadiusTiles,
@@ -135,6 +161,7 @@ public final class HeroLightCone {
         double base = Double.isFinite(baseRadiusTiles)
                 && baseRadiusTiles > 0.0
                 ? LightOcclusion.radialFalloff(dist, baseRadiusTiles)
+                * distanceAttenuation(dist)
                 : 0.0;
         double strength = coneStrength;
         if (Double.isNaN(strength) || strength < 0.0) {

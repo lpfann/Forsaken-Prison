@@ -388,7 +388,8 @@ public class LightOcclusionTest {
         int coneAtCutoff = alphaAt(right, SIZE, coneR, 7f, 0f);
         int outsideLateral = alphaAt(right, SIZE, coneR, 3f, 4.5f);
         assertTrue("Zentrum hell: " + center, center >= 220);
-        assertTrue("Basislicht bleibt hinter dem Spieler: " + behindBase, behindBase > 30);
+        assertTrue("Gedaempftes Basislicht bleibt hinter dem Spieler: " + behindBase,
+                behindBase > 10);
         assertEquals("Hinter/ausserhalb Basis+Kegel dunkel", 0, behindFar);
         assertEquals("Seitlich ausserhalb Basis/Kegel dunkel", 0, sideFar);
         assertEquals("Seitlich ausserhalb der Tropfenform dunkel", 0, outsideLateral);
@@ -460,6 +461,79 @@ public class LightOcclusionTest {
                 + behind, behind >= 0);
         assertTrue("Rest deutlich unter offenem Kegel: behind=" + behind
                 + " open=" + openAhead, behind < openAhead * 0.25);
+    }
+
+    @Test
+    public void heroMaskDimsFarWallMuchMoreThanNearWall() {
+        char[][] map = openMap(20, 15);
+        map[6][12] = '*';
+        map[7][12] = '*';
+        map[8][12] = '*';
+        float coneR = HeroLightCone.DEFAULT_RADIUS_TILES;
+        float halfAngle = HeroLightCone.DEFAULT_HALF_ANGLE_DEG;
+        byte[] near = LightOcclusion.computeHeroMask(map, 10.5f, 7.5f,
+                5.0f, coneR, halfAngle, 1f, 0f, 1f, 192, 0.91);
+        byte[] far = LightOcclusion.computeHeroMask(map, 6.5f, 7.5f,
+                5.0f, coneR, halfAngle, 1f, 0f, 1f, 192, 0.91);
+        int nearWall = alphaAt(near, 192, coneR, 2.0f, 0f);
+        int farWall = alphaAt(far, 192, coneR, 6.0f, 0f);
+
+        assertTrue("Near wall is visibly lit: " + nearWall, nearWall > 150);
+        assertTrue("Far wall is much dimmer: near=" + nearWall + " far=" + farWall,
+                farWall < nearWall * 0.20);
+        assertTrue("Far wall is not a bright uniform cutout: " + farWall, farWall < 40);
+    }
+
+    @Test
+    public void heroMaskDimsGrazingWallAtTheSameDistance() {
+        char[][] map = openMap(15, 15);
+        map[7][9] = '*';
+        map[6][9] = '*';
+        map[8][9] = '*';
+        map[7][10] = '*';
+        double tx = 9.1;
+        double ty = 7.1;
+        float coneR = HeroLightCone.DEFAULT_RADIUS_TILES;
+        float halfAngle = HeroLightCone.DEFAULT_HALF_ANGLE_DEG;
+        double dirX = 0.5;
+        double dirY = -Math.sqrt(3.0) / 2.0;
+        byte[] head = LightOcclusion.computeHeroMask(map, (float) (tx - 2.0), (float) ty,
+                5.0f, coneR, halfAngle, 1f, 0f, 1f, 192, 1.0);
+        byte[] grazing = LightOcclusion.computeHeroMask(map,
+                (float) (tx - 1.0), (float) (ty + Math.sqrt(3.0)),
+                5.0f, coneR, halfAngle, (float) dirX, (float) dirY,
+                1f, 192, 1.0);
+        int headAlpha = alphaAt(head, 192, coneR, 2.0f, 0f);
+        int grazingAlpha = alphaAt(grazing, 192, coneR, 1.0f,
+                (float) -Math.sqrt(3.0));
+
+        assertTrue("Face-on wall is lit: " + headAlpha, headAlpha > 150);
+        assertTrue("Grazing wall remains softly visible: " + grazingAlpha, grazingAlpha > 0);
+        assertTrue("Same-distance grazing wall is dimmer: head=" + headAlpha
+                + " grazing=" + grazingAlpha, grazingAlpha < headAlpha * 0.75);
+    }
+
+    @Test
+    public void wallLightResponseFollowsLambertCosineAndLeavesFloorUnchanged() {
+        char[][] map = openMap(15, 15);
+        map[7][9] = '*';
+        map[6][9] = '*';
+        map[8][9] = '*';
+        map[7][10] = '*';
+        double tx = 9.1;
+        double ty = 7.1;
+        double headOn = LightOcclusion.wallLightResponse(map,
+                tx - 2.0, ty, tx, ty);
+        double grazing = LightOcclusion.wallLightResponse(map,
+                tx - 1.0, ty + Math.sqrt(3.0), tx, ty);
+        double backFace = LightOcclusion.wallLightResponse(map,
+                tx + 2.0, ty, tx, ty);
+
+        assertEquals("Face-on wall receives full direct response", 1.0, headOn, 1e-12);
+        assertEquals("Sixty-degree incidence follows cos(theta)", 0.5, grazing, 1e-12);
+        assertEquals("Unexposed/back face receives no direct light", 0.0, backFace, 1e-12);
+        assertEquals("Floor keeps the radial/cone response", 1.0,
+                LightOcclusion.wallLightResponse(map, 7.1, 7.1, 8.1, 7.1), 1e-12);
     }
 
     @Test
