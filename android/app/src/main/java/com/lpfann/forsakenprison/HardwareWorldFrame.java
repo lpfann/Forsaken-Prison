@@ -5,6 +5,7 @@ import android.graphics.HardwareRenderer;
 import android.graphics.RenderNode;
 import android.graphics.SurfaceTexture;
 import android.os.Handler;
+import android.os.HandlerThread;
 import android.os.Looper;
 import android.util.Log;
 import android.view.Surface;
@@ -75,6 +76,10 @@ public final class HardwareWorldFrame {
     private final WorldFrameState frameState = new WorldFrameState();
     private final WorldLightingState lightingState = new WorldLightingState();
     private final Object frameLock = new Object();
+    private final Object frameThreadLock = new Object();
+
+    private HandlerThread frameThread;
+    private Handler frameHandler;
 
     private volatile Runnable requestRenderCallback;
     private volatile FailureListener failureListener;
@@ -89,6 +94,20 @@ public final class HardwareWorldFrame {
 
     public void setRequestRenderCallback(Runnable callback) {
         requestRenderCallback = callback;
+        if (callback != null && hasUnconsumedFrame()) {
+            invokeRequestRender(callback);
+        }
+    }
+
+    private static void invokeRequestRender(Runnable callback) {
+        if (callback == null) {
+            return;
+        }
+        try {
+            callback.run();
+        } catch (Throwable t) {
+            Log.w(TAG, "requestRender callback failed", t);
+        }
     }
 
     public void setFailureListener(FailureListener listener) {
@@ -146,9 +165,45 @@ public final class HardwareWorldFrame {
         synchronized (frameLock) {
             channel.frameAvailable.set(true);
         }
-        Runnable callback = requestRenderCallback;
-        if (callback != null) {
-            callback.run();
+        invokeRequestRender(requestRenderCallback);
+    }
+
+    private Handler ensureFrameThread() {
+        synchronized (frameThreadLock) {
+            if (frameThread != null && frameHandler != null && frameThread.isAlive()) {
+                return frameHandler;
+            }
+            if (frameThread != null) {
+                try {
+                    frameThread.quitSafely();
+                } catch (Throwable ignored) {
+                }
+            }
+            HandlerThread thread = new HandlerThread("ForsakenWorldFrames");
+            thread.start();
+            frameThread = thread;
+            frameHandler = new Handler(thread.getLooper());
+            return frameHandler;
+        }
+    }
+
+    private void stopFrameThread() {
+        HandlerThread thread;
+        Handler handler;
+        synchronized (frameThreadLock) {
+            thread = frameThread;
+            handler = frameHandler;
+            frameThread = null;
+            frameHandler = null;
+        }
+        if (handler != null) {
+            handler.removeCallbacksAndMessages(null);
+        }
+        if (thread != null) {
+            try {
+                thread.quitSafely();
+            } catch (Throwable ignored) {
+            }
         }
     }
 
@@ -174,6 +229,22 @@ public final class HardwareWorldFrame {
     }
 
     /**
+     * true, solange beide Kanäle einen noch nicht von GL konsumierten Frame
+     * melden. Dient als begrenzte Backpressure: der UI-Thread überspringt
+     * dann einen neuen Submit, statt RenderThread/Surface-Queues zu blockieren.
+     */
+    public boolean hasUnconsumedFrame() {
+        Channel base = baseChannel;
+        Channel overlay = overlayChannel;
+        if (failed || base == null || overlay == null) {
+            return false;
+        }
+        synchronized (frameLock) {
+            return base.frameAvailable.get() && overlay.frameAvailable.get();
+        }
+    }
+
+    /**
      * Beginnt die Aufnahme der opaken Basisschicht in deren RenderNode.
      * Liefert {@code null}, wenn deaktiviert/fehlgeschlagen/ungültige Größe.
      */
@@ -193,6 +264,9 @@ public final class HardwareWorldFrame {
                     || overlayChannel.surfaceTexture == null
                     || overlayChannel.surface == null) {
                 ensureCreated(width, height);
+            }
+            if (hasUnconsumedFrame()) {
+                return null;
             }
             applySize(baseChannel, width, height);
             applySize(overlayChannel, width, height);
@@ -298,10 +372,7 @@ public final class HardwareWorldFrame {
                 fail("HWUI " + label + " syncAndDraw status " + status);
                 return -1f;
             } else if ((status & HardwareRenderer.SYNC_REDRAW_REQUESTED) != 0) {
-                Runnable callback = requestRenderCallback;
-                if (callback != null) {
-                    callback.run();
-                }
+                invokeRequestRender(requestRenderCallback);
             }
             return ms;
         } catch (Throwable t) {
@@ -384,6 +455,7 @@ public final class HardwareWorldFrame {
         } catch (Throwable t) {
             releaseChannel(base);
             releaseChannel(overlay);
+            stopFrameThread();
             throw t instanceof RuntimeException
                     ? (RuntimeException) t
                     : new RuntimeException(t);
@@ -408,13 +480,18 @@ public final class HardwareWorldFrame {
         channel.surface = new Surface(channel.surfaceTexture);
         channel.hardwareRenderer.setSurface(channel.surface);
         channel.hardwareRenderer.setContentRoot(channel.renderNode);
+        Handler listenerHandler = ensureFrameThread();
         channel.surfaceTexture.setOnFrameAvailableListener(
                 new SurfaceTexture.OnFrameAvailableListener() {
                     @Override
                     public void onFrameAvailable(SurfaceTexture surfaceTexture) {
-                        markFrameAvailable(channel);
+                        try {
+                            markFrameAvailable(channel);
+                        } catch (Throwable t) {
+                            Log.w(TAG, "world frame listener failed", t);
+                        }
                     }
-                }, mainHandler);
+                }, listenerHandler);
         channel.hardwareRenderer.start();
         channel.width = width;
         channel.height = height;
@@ -441,6 +518,7 @@ public final class HardwareWorldFrame {
             baseChannel = null;
             overlayChannel = null;
         }
+        stopFrameThread();
         releaseChannel(base);
         releaseChannel(overlay);
         frameSubmitMs = 0f;
@@ -481,6 +559,10 @@ public final class HardwareWorldFrame {
             }
         }
         if (texture != null) {
+            try {
+                texture.setOnFrameAvailableListener(null);
+            } catch (Throwable ignored) {
+            }
             try {
                 if (!texture.isReleased()) {
                     texture.release();

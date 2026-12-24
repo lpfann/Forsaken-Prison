@@ -254,12 +254,11 @@ public class MainActivity extends Activity implements GameView.Listener {
             shaderView.setRenderDebugStats(gameView.getRenderDebugStats());
             shaderView.setTargetFrameRate(targetFps);
             shaderView.setVisibility(View.GONE);
+            final ShaderRenderView frameView = shaderView;
             hardwareWorldFrame.setRequestRenderCallback(new Runnable() {
                 @Override
                 public void run() {
-                    if (shaderView != null && isShaderActive()) {
-                        shaderView.requestRender();
-                    }
+                    frameView.requestRenderFromAnyThread();
                 }
             });
             hardwareWorldFrame.setFailureListener(new HardwareWorldFrame.FailureListener() {
@@ -2271,6 +2270,7 @@ public class MainActivity extends Activity implements GameView.Listener {
             gameView.setShaderOverlayEnabled(active);
         }
         if (shaderView != null) {
+            shaderView.setRenderRequestsAllowed(active);
             if (active) {
                 shaderView.setVisibility(View.VISIBLE);
                 shaderView.requestRender();

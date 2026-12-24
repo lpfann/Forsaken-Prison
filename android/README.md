@@ -7,8 +7,20 @@ die Ressourcen unter `../src/resources` werden als Assets unter
 `resources/...` verpackt. Es gibt keine AndroidX- oder Drittanbieter-Abhängigkeiten
 (nur JUnit für Unit-Tests).
 
-## Version 1.10.0 – Funktionen im Überblick
+## Version 1.10.1 – Funktionen im Überblick
 
+- **ANR-Fix im GPU-Welt-Handoff + 120-Hz-Backpressure**:
+  Die `SurfaceTexture`-Frame-Listener beider Kanäle laufen nicht mehr auf
+  dem Main-Looper, sondern auf einem eigenen `ForsakenWorldFrames`-
+  `HandlerThread`; der Callback setzt nur die atomare Frame-Flagge und ruft
+  `GLSurfaceView.requestRender()` direkt (exception-sicher, ohne UI-Zustand
+  oder Views zu berühren). Damit blockiert ein wartender RenderThread nicht
+  mehr den Main-Thread und der GL-Thread konsumiert neue Frames auch bei
+  120 Hz zeitnah. `beginFrame` überspringt außerdem neue Submits, solange
+  beide Kanäle noch einen nicht konsumierten Frame melden (kein
+  `syncAndDraw`/keine Metadaten-Veröffentlichung in diesem Tick); der
+  Frame-Thread wird mit den Kanälen sauber beendet und bei `retry()` neu
+  angelegt.
 - **Lokale Absturzberichte (kein automatisches Hochladen)**:
   `ForsakenPrisonApp` installiert beim Start `CrashReporter` (globaler
   `UncaughtExceptionHandler`, idempotent; vorheriger Handler wird immer
@@ -529,10 +541,14 @@ Gegenstände herum.
   Dunkelfarbe, Lightmap-/Szenenmaße, Cutout-Quellen in Lightmap-Pixeln,
   additive Quellen in Welt-Low-Res-Pixeln, jeweils gekappt auf 48/96,
   Alpha 0..255 geklemmt/normiert, Sequenz, Latest-Wins, ohne Quellen bei
-  disabled). `OnFrameAvailableListener` (Main-Handler) markiert die
-  Frame-Verfügbarkeit je Kanal und fordert einen GL-Draw an; GL konsumiert
-  beide Flaggen nur gemeinsam. `onHidden()` verwirft wartende Frames,
-  `retry()`/`release()` räumen beide Kanäle in AndroidX-Reihenfolge auf;
+  disabled). `OnFrameAvailableListener` (eigener `ForsakenWorldFrames`-
+  `HandlerThread`, nicht Main-Looper) markiert die Frame-Verfügbarkeit je
+  Kanal und fordert einen GL-Draw direkt per `requestRender()` an; GL
+  konsumiert beide Flaggen nur gemeinsam. Sind beide Flaggen noch gesetzt,
+  überspringt `beginFrame` den nächsten Submit als Backpressure-Schutz
+  (keine `syncAndDraw`-Blockade, keine neuen Metadaten). `onHidden()`
+  verwirft wartende Frames, `retry()`/`release()` räumen beide Kanäle in
+  AndroidX-Reihenfolge auf und beenden den Frame-Thread;
   Fehler werden geloggt und per Listener an den Main-Thread gemeldet
   (klassischer Fallback).
 - `ShaderRenderView` / `PixelShaderRenderer`: GLSurfaceView (EGL 8/8/8/8,

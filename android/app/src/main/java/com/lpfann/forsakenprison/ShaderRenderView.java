@@ -35,6 +35,7 @@ public final class ShaderRenderView extends GLSurfaceView {
     private String failureReason;
     private boolean failureDelivered;
     private volatile int targetFrameRate = TargetFps.HZ_60;
+    private volatile boolean renderRequestsAllowed = true;
 
     public ShaderRenderView(Context context, HardwareWorldFrame frame) {
         super(context);
@@ -146,6 +147,22 @@ public final class ShaderRenderView extends GLSurfaceView {
     public void surfaceChanged(SurfaceHolder holder, int format, int w, int h) {
         super.surfaceChanged(holder, format, w, h);
         applySurfaceFrameRate();
+    }
+
+    /** Erlaubt/verbietet Frame-Callback-Renderanforderungen (UI-Thread setzt dies). */
+    public void setRenderRequestsAllowed(boolean allowed) {
+        renderRequestsAllowed = allowed;
+    }
+
+    /**
+     * Direkt vom World-Frame-Handler-Thread aufrufbar: liest nur das volatile
+     * Gate und ruft das thread-sichere {@link GLSurfaceView#requestRender()}.
+     */
+    public void requestRenderFromAnyThread() {
+        if (!renderRequestsAllowed) {
+            return;
+        }
+        requestRender();
     }
 
     public boolean hasFailed() {

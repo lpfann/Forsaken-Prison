@@ -1583,6 +1583,9 @@ public final class GameView extends View implements Observer {
                                    int playerX, int playerY,
                                    MainModel.Richtung playerOrient,
                                    PlayerSnap ps, long nowMillis) {
+        if (shaderFrame.hasUnconsumedFrame()) {
+            return;
+        }
         int lowW = ShaderPipelineMath.frameWidth(worldW);
         int lowH = ShaderPipelineMath.frameHeight(worldH);
         float lowHp = ps != null
@@ -1594,13 +1597,14 @@ public final class GameView extends View implements Observer {
             buildLightingBuffer(mapRef, fogRef, playerX, playerY, playerOrient);
         }
         int lmW = ViewportMath.lightmapWidth(worldW, worldH, LIGHTMAP_H);
-        if (!shaderFrame.getLightingState().publish(lightingEnabled,
-                DARK_OVERLAY_COLOR, lmW, LIGHTMAP_H, lowW, lowH, lightingBuffer)) {
-            return;
-        }
         Canvas frameCanvas = shaderFrame.beginFrame(lowW, lowH, lowHp,
                 lightingEnabled, pixelGridEnabled, nowMillis);
         if (frameCanvas == null) {
+            return;
+        }
+        if (!shaderFrame.getLightingState().publish(lightingEnabled,
+                DARK_OVERLAY_COLOR, lmW, LIGHTMAP_H, lowW, lowH, lightingBuffer)) {
+            shaderFrame.cancelFrame();
             return;
         }
         try {
