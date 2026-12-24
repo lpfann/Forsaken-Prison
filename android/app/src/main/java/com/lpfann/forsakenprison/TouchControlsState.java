@@ -10,7 +10,7 @@ import java.util.Map;
 public final class TouchControlsState {
 
     public enum Action {
-        ATTACK, ACTION, POTION, SHOOT, SLASH, MENU, INVENTORY
+        ATTACK, ACTION, POTION, SHOOT, SLASH, MENU, INVENTORY, MAP
     }
 
     public interface Listener {
@@ -38,6 +38,7 @@ public final class TouchControlsState {
     private float slashCx, slashCy, slashRadius;
     private float menuLeft, menuTop, menuRight, menuBottom;
     private float inventoryLeft, inventoryTop, inventoryRight, inventoryBottom;
+    private float mapLeft, mapTop, mapRight, mapBottom;
 
     private int dpadPointerId = -1;
     private int direction = DIR_NONE;
@@ -94,6 +95,10 @@ public final class TouchControlsState {
         inventoryLeft = inventoryRight - menuW;
         inventoryTop = menuTop;
         inventoryBottom = menuBottom;
+        mapRight = inventoryLeft - 8f * dp;
+        mapLeft = mapRight - menuW;
+        mapTop = menuTop;
+        mapBottom = menuBottom;
     }
 
     public float getDpadCx() { return dpadCx; }
@@ -123,8 +128,13 @@ public final class TouchControlsState {
     public float getInventoryRight() { return inventoryRight; }
     public float getInventoryBottom() { return inventoryBottom; }
 
-    /** Linke Kante der oberen rechten Buttongruppe (Inventar + Menü). */
-    public float getTopRightLeft() { return inventoryLeft; }
+    public float getMapLeft() { return mapLeft; }
+    public float getMapTop() { return mapTop; }
+    public float getMapRight() { return mapRight; }
+    public float getMapBottom() { return mapBottom; }
+
+    /** Linke Kante der oberen rechten Buttongruppe (Karte + Inventar + Menü). */
+    public float getTopRightLeft() { return mapLeft; }
 
     public int getDirection() {
         return direction;
@@ -237,6 +247,9 @@ public final class TouchControlsState {
     }
 
     public Action hitTestButton(float x, float y) {
+        if (x >= mapLeft && x <= mapRight && y >= mapTop && y <= mapBottom) {
+            return Action.MAP;
+        }
         if (x >= inventoryLeft && x <= inventoryRight && y >= inventoryTop && y <= inventoryBottom) {
             return Action.INVENTORY;
         }

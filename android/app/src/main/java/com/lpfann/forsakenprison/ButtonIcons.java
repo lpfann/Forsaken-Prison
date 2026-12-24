@@ -48,6 +48,9 @@ final class ButtonIcons {
             case INVENTORY:
                 backpack(canvas);
                 break;
+            case MAP:
+                foldedMap(canvas);
+                break;
             case MENU:
                 line.setStrokeWidth(2.4f);
                 canvas.drawLine(-7f, -5f, 7f, -5f, line);
@@ -128,6 +131,24 @@ final class ButtonIcons {
         line.setColor(UiStyle.GOLD);
         c.drawArc(-6f, -2f, 6f, 10f, 205f, 130f, false, line);
         c.drawArc(-3f, 3f, 3f, 9f, 210f, 120f, false, line);
+    }
+
+    private void foldedMap(Canvas c) {
+        path.rewind();
+        path.moveTo(-9f, -6f);
+        path.lineTo(-3f, -8.5f);
+        path.lineTo(3f, -6f);
+        path.lineTo(9f, -8.5f);
+        path.lineTo(9f, 6f);
+        path.lineTo(3f, 8.5f);
+        path.lineTo(-3f, 6f);
+        path.lineTo(-9f, 8.5f);
+        path.close();
+        c.drawPath(path, line);
+        c.drawLine(-3f, -8.5f, -3f, 6f, line);
+        c.drawLine(3f, -6f, 3f, 8.5f, line);
+        fill.setColor(UiStyle.GOLD);
+        c.drawCircle(5.8f, -1f, 1.8f, fill);
     }
 
     private void backpack(Canvas c) {

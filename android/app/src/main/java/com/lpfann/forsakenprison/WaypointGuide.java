@@ -8,8 +8,11 @@ package com.lpfann.forsakenprison;
 public final class WaypointGuide {
     public static final long KEY_HINT_DELAY_MS = 180_000L;
     public static final long STAIRS_HINT_DELAY_MS = 9_000L;
+    public static final long EXPLORED_KEY_HINT_DELAY_MS = 30_000L;
 
     private static final long NANOS_PER_MILLI = 1_000_000L;
+    private static final long EXPLORED_KEY_HINT_DELAY_NANOS =
+            EXPLORED_KEY_HINT_DELAY_MS * NANOS_PER_MILLI;
     private static final long KEY_HINT_DELAY_NANOS = KEY_HINT_DELAY_MS * NANOS_PER_MILLI;
     private static final long STAIRS_HINT_DELAY_NANOS = STAIRS_HINT_DELAY_MS * NANOS_PER_MILLI;
 
@@ -20,6 +23,8 @@ public final class WaypointGuide {
     private long activeNanos;
     private long stairsDiscoveredAtNanos = -1L;
     private boolean stairsDiscovered;
+    private boolean keyExplored;
+    private Object levelToken;
 
     private boolean keyPresent;
     private float keyX;
@@ -34,6 +39,7 @@ public final class WaypointGuide {
     /** Starts a fresh level/new game/load: all hints and discovery are forgotten. */
     public synchronized void resetLevel() {
         activeNanos = 0L;
+        keyExplored = false;
         stairsDiscoveredAtNanos = -1L;
         stairsDiscovered = false;
         keyPresent = false;
@@ -58,11 +64,47 @@ public final class WaypointGuide {
         }
     }
 
+    /** Resets whenever the token (the level's dungeon object) changes. */
+    synchronized void beginLevel(Object token) {
+        if (token != levelToken) {
+            levelToken = token;
+            resetLevel();
+        }
+    }
+
+    /** Continues a saved level: {@code stairsAt} is negative if not yet discovered. */
+    synchronized void restore(Object token, long active, long stairsAt) {
+        resetLevel();
+        levelToken = token;
+        activeNanos = Math.max(0L, active);
+        if (stairsAt >= 0L) {
+            stairsDiscovered = true;
+            stairsDiscoveredAtNanos = Math.min(stairsAt, activeNanos);
+        }
+    }
+
+    /** @return {active time, stairs discovery time or -1} of the given level */
+    synchronized long[] exportTimes(Object token) {
+        if (token != levelToken) {
+            return new long[]{0L, -1L};
+        }
+        return new long[]{activeNanos, stairsDiscoveredAtNanos};
+    }
+
+    public synchronized void update(boolean keyPresent, float keyX, float keyY,
+                                    boolean keyFound, boolean stairsPresent,
+                                    float stairsX, float stairsY,
+                                    boolean stairsExplored) {
+        update(keyPresent, keyX, keyY, keyFound, stairsPresent, stairsX, stairsY,
+                stairsExplored, false);
+    }
+
     /** Updates the current model snapshot and latches key/stair discoveries for this level. */
     public synchronized void update(boolean keyPresent, float keyX, float keyY,
                                     boolean keyFound, boolean stairsPresent,
                                     float stairsX, float stairsY,
-                                    boolean stairsCurrentlyVisible) {
+                                    boolean stairsExplored, boolean keyExplored) {
+        this.keyExplored = keyExplored;
         this.keyPresent = keyPresent;
         this.keyX = keyX;
         this.keyY = keyY;
@@ -70,7 +112,7 @@ public final class WaypointGuide {
         this.stairsPresent = stairsPresent;
         this.stairsX = stairsX;
         this.stairsY = stairsY;
-        if (stairsPresent && stairsCurrentlyVisible && !stairsDiscovered) {
+        if (stairsPresent && stairsExplored && !stairsDiscovered) {
             stairsDiscovered = true;
             stairsDiscoveredAtNanos = activeNanos;
         }
@@ -90,7 +132,8 @@ public final class WaypointGuide {
     }
 
     private void selectTarget() {
-        if (!keyFound && keyPresent && activeNanos >= KEY_HINT_DELAY_NANOS) {
+        if (!keyFound && keyPresent && (activeNanos >= KEY_HINT_DELAY_NANOS
+                || keyExplored && activeNanos >= EXPLORED_KEY_HINT_DELAY_NANOS)) {
             icon = Icon.KEY;
             return;
         }

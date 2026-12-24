@@ -163,7 +163,11 @@ public class TouchControlsStateTest {
 
     @Test
     public void inventoryButtonSitsLeftOfMenuWithoutOverlap() {
-        assertEquals(state.getInventoryLeft(), state.getTopRightLeft(), 0.001f);
+        assertEquals(state.getMapLeft(), state.getTopRightLeft(), 0.001f);
+        assertTrue(state.getMapRight() < state.getInventoryLeft());
+        assertEquals(TouchControlsState.Action.MAP, state.hitTestButton(
+                (state.getMapLeft() + state.getMapRight()) / 2f,
+                (state.getMapTop() + state.getMapBottom()) / 2f));
         assertEquals(state.getMenuLeft() - 8f * 2f, state.getInventoryRight(), 0.001f);
         assertTrue(state.getInventoryLeft() < state.getInventoryRight());
         assertTrue(state.getInventoryRight() < state.getMenuLeft());

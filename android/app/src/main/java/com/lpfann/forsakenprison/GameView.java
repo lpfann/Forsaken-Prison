@@ -61,12 +61,10 @@ import Spiel.model.Entities.Chest;
 import Spiel.model.Entities.Corpse;
 import Spiel.model.Entities.Door;
 import Spiel.model.Entities.Effect;
-import Spiel.model.Entities.Key;
 import Spiel.model.Entities.Merchant;
 import Spiel.model.Room;
 import Spiel.model.Entities.NPC;
 import Spiel.model.Entities.Player;
-import Spiel.model.Entities.Stairs;
 import Spiel.model.Entities.Items.Armor.Armor;
 import Spiel.model.Entities.Items.Armor.Armor.Armortype;
 
@@ -82,6 +80,8 @@ public final class GameView extends View implements Observer {
         void onMenuRequested();
 
         void onInventoryRequested();
+
+        void onMapRequested();
 
         void onShopRequested(Merchant merchant);
     }
@@ -420,11 +420,10 @@ public final class GameView extends View implements Observer {
     private final XpBarAnimator xpAnimator = new XpBarAnimator();
     private final Paint xpPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
-    // Kompass-Wegweiser: rein transient, Levelidentitaet = Dungeongenerator.
-    private final WaypointGuide waypointGuide = new WaypointGuide();
+    // Kompass-Wegweiser: gehört dem Controller, der seine Zeit mit speichert.
+    private final WaypointGuide waypointGuide;
     private final WaypointGuide.RenderState waypointRenderState = new WaypointGuide.RenderState();
     private final Paint waypointIconPaint = new Paint();
-    private Object waypointLevelToken;
     private boolean waypointGuideVisible = true;
 
     // Render-Debug-Overlay (nur aktiv, wenn im Pausenmenü eingeschaltet).
@@ -442,6 +441,7 @@ public final class GameView extends View implements Observer {
     public GameView(Context context, GameController controller) {
         super(context);
         this.controller = controller;
+        this.waypointGuide = controller.getWaypointGuide();
         this.assets = context.getAssets();
         this.density = context.getResources().getDisplayMetrics().density;
         captureDeviceInfo(context);
@@ -634,6 +634,11 @@ public final class GameView extends View implements Observer {
             case INVENTORY:
                 if (listener != null) {
                     listener.onInventoryRequested();
+                }
+                break;
+            case MAP:
+                if (listener != null) {
+                    listener.onMapRequested();
                 }
                 break;
         }
@@ -1288,50 +1293,11 @@ public final class GameView extends View implements Observer {
         arrow = a;
     }
 
-    /**
-     * Liest Zielpositionen und Sichtbarkeit im Loop-Thread. Der Dungeon ist ein
-     * stabiles Identitaetstoken pro Ebene und wechselt bei Neustart/Laden/Ebene,
-     * auch wenn MainModel.notifyObserver einen flachen Model-Klon uebergibt.
-     */
+    /** Liest Ziele und Erkundung im Loop-Thread; Zeit zählt nur in aktiven Ticks. */
     private void updateWaypointGuide(MainModel mm, boolean advanceActiveTime) {
-        if (mm == null) {
-            return;
+        if (mm != null) {
+            WaypointTracker.update(waypointGuide, mm, advanceActiveTime ? mm.getDelta() : 0L);
         }
-        Object levelToken = mm.getDungeon();
-        if (levelToken != waypointLevelToken) {
-            waypointLevelToken = levelToken;
-            waypointGuide.resetLevel();
-        }
-        if (advanceActiveTime) {
-            waypointGuide.advanceActiveTimeNanos(mm.getDelta());
-        }
-
-        Stairs stairs = mm.getDungeon() != null ? mm.getDungeon().getStairs() : null;
-        Key key = null;
-        List<NPC> entities = mm.getEntities();
-        if (entities != null) {
-            for (NPC e : entities) {
-                if (e instanceof Key && !e.isRemovethis()) {
-                    key = (Key) e;
-                    break;
-                }
-            }
-        }
-        boolean keyPresent = key != null;
-        boolean keyFound = stairs != null && !stairs.isLocked();
-        float keyX = keyPresent ? key.getX() + FIELDSIZE / 2f : 0f;
-        float keyY = keyPresent ? key.getY() + FIELDSIZE / 2f : 0f;
-        float stairsX = stairs != null ? stairs.getX() + FIELDSIZE / 2f : 0f;
-        float stairsY = stairs != null ? stairs.getY() + FIELDSIZE / 2f : 0f;
-        boolean stairsVisible = stairs != null && isWaypointTileVisible(mm.getFogofwar(),
-                stairs.getX() / FIELDSIZE, stairs.getY() / FIELDSIZE);
-        waypointGuide.update(keyPresent, keyX, keyY, keyFound,
-                stairs != null, stairsX, stairsY, stairsVisible);
-    }
-
-    private static boolean isWaypointTileVisible(boolean[][] fog, int tileX, int tileY) {
-        return fog != null && tileY >= 0 && tileY < fog.length && fog[tileY] != null
-                && tileX >= 0 && tileX < fog[tileY].length && !fog[tileY][tileX];
     }
 
     private void snapshotThemes(MainModel mm) {
@@ -4593,6 +4559,8 @@ public final class GameView extends View implements Observer {
                 TouchControlsState.Action.SHOOT);
         drawRoundButton(canvas, touch.getSlashCx(), touch.getSlashCy(), touch.getSlashRadius(),
                 TouchControlsState.Action.SLASH);
+        drawTopRightButton(canvas, touch.getMapLeft(), touch.getMapTop(),
+                touch.getMapRight(), touch.getMapBottom(), TouchControlsState.Action.MAP);
         drawTopRightButton(canvas, touch.getInventoryLeft(), touch.getInventoryTop(),
                 touch.getInventoryRight(), touch.getInventoryBottom(),
                 TouchControlsState.Action.INVENTORY);

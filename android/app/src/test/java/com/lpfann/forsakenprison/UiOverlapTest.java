@@ -24,6 +24,7 @@ public class UiOverlapTest {
                 {c.getInventoryLeft(), c.getInventoryTop(), c.getInventoryRight(),
                         c.getInventoryBottom()},
                 {c.getMenuLeft(), c.getMenuTop(), c.getMenuRight(), c.getMenuBottom()},
+                {c.getMapLeft(), c.getMapTop(), c.getMapRight(), c.getMapBottom()},
         };
         for (int i = 0; i < boxes.length; i++) {
             float[] a = boxes[i];

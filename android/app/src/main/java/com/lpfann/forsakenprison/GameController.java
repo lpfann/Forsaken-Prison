@@ -72,6 +72,20 @@ public final class GameController {
         this.thread.start();
     }
 
+    private final WaypointGuide waypointGuide = new WaypointGuide();
+
+    WaypointGuide getWaypointGuide() {
+        return waypointGuide;
+    }
+
+    synchronized MapSnapshot mapSnapshot() {
+        return MapSnapshot.of(model);
+    }
+
+    private File guideFile() {
+        return new File(saveFile.getPath() + ".guide");
+    }
+
     public int getTargetFps() {
         return targetFps;
     }
@@ -394,6 +408,7 @@ public final class GameController {
         attachObservers(loaded);
         ModelLifecycle.prepareForDisplay(loaded);
         model = loaded;
+        WaypointTracker.restore(guideFile(), waypointGuide, loaded);
         loaded.notifyAllObservers();
     }
 
@@ -406,6 +421,12 @@ public final class GameController {
 
     private void writeModel(MainModel m) throws IOException {
         AtomicSaveFile.writeObject(saveFile, m);
+        try {
+            WaypointTracker.save(guideFile(), waypointGuide, m);
+        } catch (IOException e) {
+            android.util.Log.w("ForsakenPrison",
+                    "Wegweiser-Zeit nicht gespeichert: " + messageOf(e));
+        }
     }
 
     private static boolean isIncompatibleSave(Throwable t) {

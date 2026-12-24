@@ -114,6 +114,7 @@ public class MainActivity extends Activity implements GameView.Listener {
                     + "Schuss - Pfeil mit dem ausgerüsteten Bogen schießen (Bogen im Inventar ausrüsten; gedrückt halten = automatisch nachladen/schießen)\n"
                     + "Aktion - Türen/Truhen/Gegenstände benutzen\n"
                     + "Trank - Heiltrank benutzen\n"
+                    + "Karte (M) - erkundete Gebiete und noch Unerkundetes\n"
                     + "Menü - Pausenmenü\n"
                     + "Inventar - Ausrüstung und Items verwalten\n"
                     + "Einstellungen (Haupt- und Pausenmenü) - Licht an/aus\n"
@@ -225,6 +226,8 @@ public class MainActivity extends Activity implements GameView.Listener {
     private boolean inventoryOpen = false;
     /** Nicht {@code null}, solange der Laden offen ist. */
     private View shopOverlay;
+    /** Nicht {@code null}, solange die Karte offen ist. */
+    private View mapOverlay;
     private boolean gameOverVisible = false;
     private boolean pausedByLifecycle = false;
     private boolean explicitExit = false;
@@ -1863,8 +1866,8 @@ public class MainActivity extends Activity implements GameView.Listener {
     }
 
     private void showInventory() {
-        if (inventoryOpen || shopOverlay != null || screen != Screen.GAME || pauseOpen
-                || gameOverVisible) {
+        if (inventoryOpen || shopOverlay != null || mapOverlay != null || screen != Screen.GAME
+                || pauseOpen || gameOverVisible) {
             return;
         }
         inventoryOpen = true;
@@ -1918,13 +1921,101 @@ public class MainActivity extends Activity implements GameView.Listener {
             removeInventoryOverlay();
         }
         removeShopOverlay();
+        removeMapOverlay();
+    }
+
+    // ------------------------------------------------------------------- map
+
+    private void showMap() {
+        if (mapOverlay != null || shopOverlay != null || inventoryOpen || pauseOpen
+                || gameOverVisible || screen != Screen.GAME) {
+            return;
+        }
+        controller.pauseGame();
+        gameView.cancelTouches();
+        gameView.clearArrow();
+        gameView.setWaypointGuideVisible(false);
+        clearKeyboardDirection();
+        mapOverlay = buildMapOverlay(controller.mapSnapshot());
+        root.addView(mapOverlay, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        applyGameState();
+        updateCrashState();
+    }
+
+    private void removeMapOverlay() {
+        if (mapOverlay == null) {
+            return;
+        }
+        root.removeView(mapOverlay);
+        mapOverlay = null;
+        applyGameState();
+        if (screen == Screen.GAME) {
+            updateCrashState();
+        }
+    }
+
+    private void closeMapAndResume() {
+        removeMapOverlay();
+        gameView.setWaypointGuideVisible(true);
+        controller.resumeGame();
+        gameView.requestFocus();
+    }
+
+    private View buildMapOverlay(MapSnapshot snapshot) {
+        // Die Safe-Insets ersetzen das Padding der Wurzel, daher der innere Container.
+        FrameLayout overlay = new FrameLayout(this);
+        overlay.setBackgroundColor(COLOR_BG);
+        overlay.setClickable(true);
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(dp(12), dp(8), dp(12), dp(8));
+
+        LinearLayout header = new LinearLayout(this);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.addView(createText("Karte", 22f, UiStyle.GOLD, true, true),
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        Button close = addButton(header, "Schließen", 130, 44, 0);
+        close.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                closeMapAndResume();
+            }
+        });
+        col.addView(header);
+
+        col.addView(new DungeonMapView(this, snapshot), new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        LinearLayout legend = null;
+        DungeonMapView.Legend[] entries = DungeonMapView.Legend.values();
+        for (int i = 0; i < entries.length; i++) {
+            if (i % 4 == 0) {
+                legend = new LinearLayout(this);
+                legend.setGravity(Gravity.CENTER_VERTICAL);
+                col.addView(legend);
+            }
+            LinearLayout item = new LinearLayout(this);
+            item.setGravity(Gravity.CENTER_VERTICAL);
+            item.addView(new DungeonMapView.Swatch(this, entries[i]),
+                    new LinearLayout.LayoutParams(dp(16), dp(16)));
+            TextView label = createText(entries[i].label, 12f, UiStyle.TEXT_MUTED,
+                    false, false);
+            label.setPadding(dp(5), dp(1), 0, dp(1));
+            item.addView(label);
+            legend.addView(item, new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        }
+        overlay.addView(col, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        return overlay;
     }
 
     // ------------------------------------------------------------------ shop
 
     @Override
     public void onShopRequested(Merchant merchant) {
-        if (shopOverlay != null || inventoryOpen || pauseOpen || gameOverVisible
+        if (shopOverlay != null || mapOverlay != null || inventoryOpen || pauseOpen || gameOverVisible
                 || screen != Screen.GAME) {
             return;
         }
@@ -2093,6 +2184,8 @@ public class MainActivity extends Activity implements GameView.Listener {
                     showPause();
                 } else if (resumeState == SessionResumePolicy.INVENTORY) {
                     showInventory();
+                } else if (resumeState == SessionResumePolicy.MAP) {
+                    showMap();
                 } else {
                     pausedByLifecycle = false;
                     controller.resumeGame();
@@ -2135,6 +2228,8 @@ public class MainActivity extends Activity implements GameView.Listener {
             state = "Story";
         } else if (gameOverVisible) {
             state = "Spiel (Game Over)";
+        } else if (mapOverlay != null) {
+            state = "Spiel (Karte)";
         } else if (inventoryOpen) {
             state = "Spiel (Inventar)";
         } else if (pauseOpen) {
@@ -2489,8 +2584,8 @@ public class MainActivity extends Activity implements GameView.Listener {
         if (screen != Screen.GAME) {
             return GameState.MODE_CONTENT;
         }
-        if (pauseOpen || inventoryOpen || shopOverlay != null || gameOverVisible
-                || pausedByLifecycle) {
+        if (pauseOpen || inventoryOpen || shopOverlay != null || mapOverlay != null
+                || gameOverVisible || pausedByLifecycle) {
             return GameState.MODE_GAMEPLAY_INTERRUPTIBLE;
         }
         return GameState.MODE_GAMEPLAY_UNINTERRUPTIBLE;
@@ -2619,8 +2714,8 @@ public class MainActivity extends Activity implements GameView.Listener {
     }
 
     private void showPause() {
-        if (pauseOpen || inventoryOpen || shopOverlay != null || screen != Screen.GAME
-                || gameOverVisible) {
+        if (pauseOpen || inventoryOpen || shopOverlay != null || mapOverlay != null
+                || screen != Screen.GAME || gameOverVisible) {
             return;
         }
         pauseOpen = true;
@@ -2867,9 +2962,14 @@ public class MainActivity extends Activity implements GameView.Listener {
     @Override
     public void onMenuRequested() {
         if (screen == Screen.GAME && !pauseOpen && !inventoryOpen && shopOverlay == null
-                && !gameOverVisible) {
+                && mapOverlay == null && !gameOverVisible) {
             showPause();
         }
+    }
+
+    @Override
+    public void onMapRequested() {
+        showMap();
     }
 
     @Override
@@ -2911,6 +3011,20 @@ public class MainActivity extends Activity implements GameView.Listener {
                         && (keyCode == KeyEvent.KEYCODE_E || keyCode == KeyEvent.KEYCODE_ESCAPE
                         || keyCode == KeyEvent.KEYCODE_BACK)) {
                     closeShopAndResume();
+                }
+                return true;
+            }
+            if (mapOverlay != null) {
+                if (action == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0
+                        && (keyCode == KeyEvent.KEYCODE_M || keyCode == KeyEvent.KEYCODE_ESCAPE
+                        || keyCode == KeyEvent.KEYCODE_BACK)) {
+                    closeMapAndResume();
+                }
+                return true;
+            }
+            if (keyCode == KeyEvent.KEYCODE_M) {
+                if (action == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+                    showMap();
                 }
                 return true;
             }
@@ -3069,7 +3183,7 @@ public class MainActivity extends Activity implements GameView.Listener {
         outState.putBoolean(STATE_RESUME_ACTIVE, resumableGame);
         // Ein offener Laden kehrt als Pause zurück.
         outState.putInt(STATE_RESUME_STATE, SessionResumePolicy.backgroundState(
-                pauseOpen || shopOverlay != null, inventoryOpen));
+                pauseOpen || shopOverlay != null, inventoryOpen, mapOverlay != null));
         outState.putBoolean(STATE_STORY_VISIBLE, screen == Screen.STORY);
         outState.putBoolean(STATE_HAS_STARTED_GAME, hasStartedGame);
         super.onSaveInstanceState(outState);
@@ -3086,7 +3200,7 @@ public class MainActivity extends Activity implements GameView.Listener {
             soundPlayer.autoPause();
         }
         if (screen == Screen.GAME && !pauseOpen && !inventoryOpen && shopOverlay == null
-                && !gameOverVisible) {
+                && mapOverlay == null && !gameOverVisible) {
             controller.pauseGame();
             pausedByLifecycle = true;
             gameView.cancelTouches();
@@ -3098,7 +3212,7 @@ public class MainActivity extends Activity implements GameView.Listener {
         if (!explicitExit && controller != null && BackgroundSavePolicy.shouldSaveOnPause(
                 screen == Screen.GAME, gameOverVisible, controller.isGameOver())) {
             int resumeState = SessionResumePolicy.backgroundState(
-                    pauseOpen || shopOverlay != null, inventoryOpen);
+                    pauseOpen || shopOverlay != null, inventoryOpen, mapOverlay != null);
             if (controller.saveForBackground()) {
                 // commit(), nicht apply(): Marker und Spielstand liegen vor super.onPause fest.
                 markResumableSession(resumeState);
@@ -3130,7 +3244,7 @@ public class MainActivity extends Activity implements GameView.Listener {
         gameModeHandler.removeCallbacks(gameModePoll);
         gameModeHandler.postDelayed(gameModePoll, 1000L);
         if (pausedByLifecycle && screen == Screen.GAME && !pauseOpen && !inventoryOpen
-                && shopOverlay == null && !gameOverVisible) {
+                && shopOverlay == null && mapOverlay == null && !gameOverVisible) {
             controller.resumeGame();
             pausedByLifecycle = false;
             applyGameState();
@@ -3175,6 +3289,10 @@ public class MainActivity extends Activity implements GameView.Listener {
         }
         if (shopOverlay != null) {
             closeShopAndResume();
+            return;
+        }
+        if (mapOverlay != null) {
+            closeMapAndResume();
             return;
         }
         if (inventoryOpen) {

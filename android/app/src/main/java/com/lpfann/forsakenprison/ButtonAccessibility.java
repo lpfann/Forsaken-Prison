@@ -39,6 +39,8 @@ final class ButtonAccessibility extends AccessibilityNodeProvider {
                 return "Feger";
             case INVENTORY:
                 return "Inventar";
+            case MAP:
+                return "Karte";
             default:
                 return "Menü";
         }
@@ -133,6 +135,9 @@ final class ButtonAccessibility extends AccessibilityNodeProvider {
             case INVENTORY:
                 return new Rect((int) touch.getInventoryLeft(), (int) touch.getInventoryTop(),
                         (int) touch.getInventoryRight(), (int) touch.getInventoryBottom());
+            case MAP:
+                return new Rect((int) touch.getMapLeft(), (int) touch.getMapTop(),
+                        (int) touch.getMapRight(), (int) touch.getMapBottom());
             default:
                 return new Rect((int) touch.getMenuLeft(), (int) touch.getMenuTop(),
                         (int) touch.getMenuRight(), (int) touch.getMenuBottom());
