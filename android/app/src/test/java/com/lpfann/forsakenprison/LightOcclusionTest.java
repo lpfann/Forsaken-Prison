@@ -510,11 +510,11 @@ public class LightOcclusionTest {
         assertTrue("Face-on wall is lit: " + headAlpha, headAlpha > 150);
         assertTrue("Grazing wall remains softly visible: " + grazingAlpha, grazingAlpha > 0);
         assertTrue("Same-distance grazing wall is dimmer: head=" + headAlpha
-                + " grazing=" + grazingAlpha, grazingAlpha < headAlpha * 0.75);
+                + " grazing=" + grazingAlpha, grazingAlpha < headAlpha * 0.9);
     }
 
     @Test
-    public void wallLightResponseFollowsLambertCosineAndLeavesFloorUnchanged() {
+    public void wallLightResponseUsesWrappedCosineAndLeavesFloorUnchanged() {
         char[][] map = openMap(15, 15);
         map[7][9] = '*';
         map[6][9] = '*';
@@ -530,10 +530,119 @@ public class LightOcclusionTest {
                 tx + 2.0, ty, tx, ty);
 
         assertEquals("Face-on wall receives full direct response", 1.0, headOn, 1e-12);
-        assertEquals("Sixty-degree incidence follows cos(theta)", 0.5, grazing, 1e-12);
+        // Winkel am auf die Fläche (x = 9) projizierten Punkt, Wrap 0.5 + 0.5 cos.
+        double cos = 0.9 / Math.hypot(0.9, Math.sqrt(3.0));
+        assertEquals("Grazing incidence follows the wrapped cosine",
+                0.5 + 0.5 * cos, grazing, 1e-12);
         assertEquals("Unexposed/back face receives no direct light", 0.0, backFace, 1e-12);
         assertEquals("Floor keeps the radial/cone response", 1.0,
                 LightOcclusion.wallLightResponse(map, 7.1, 7.1, 8.1, 7.1), 1e-12);
+    }
+
+    // ------------------------------------------------ Wandflächen (Kontinuität)
+
+    private static final int HERO_SIZE = 192;
+
+    /** Wandreihen y 3..5 auf sonst offener Karte. */
+    private static char[][] longWall() {
+        char[][] map = openMap(31, 20);
+        for (int y = 3; y <= 5; y++) {
+            Arrays.fill(map[y], '*');
+        }
+        return map;
+    }
+
+    private static byte[] hero(float ox, float oy, float dirX, float dirY) {
+        return LightOcclusion.computeHeroMask(longWall(), ox, oy, 5.0f,
+                HeroLightCone.DEFAULT_RADIUS_TILES, HeroLightCone.DEFAULT_HALF_ANGLE_DEG,
+                dirX, dirY, HeroLightCone.DEFAULT_STRENGTH, HERO_SIZE, PLAYER);
+    }
+
+    /** Läuft pixelweise entlang der Zeile {@code dy} von dx=0 weg. */
+    private static void assertSmoothAndFalling(byte[] mask, float radius, float toDx,
+                                               float dy, String label) {
+        float step = Math.signum(toDx) * 2f * radius / HERO_SIZE;
+        int prev = -1;
+        for (float d = step / 2f; Math.abs(d) <= Math.abs(toDx); d += step) {
+            int a = alphaAt(mask, HERO_SIZE, radius, d, dy);
+            if (prev >= 0) {
+                assertTrue(label + " steigt bei dx=" + d + ": " + prev + " -> " + a,
+                        a <= prev + 1);
+                assertTrue(label + " Sprung bei dx=" + d + ": " + prev + " -> " + a,
+                        prev - a <= 9);
+            }
+            prev = a;
+        }
+    }
+
+    @Test
+    public void heroWallBrightnessIsContinuousAndFallsAwayFromHero() {
+        float r = HeroLightCone.DEFAULT_RADIUS_TILES;
+        float[][] dirs = {{0f, -1f}, {0f, 1f}};
+        for (int h = 1; h <= 4; h++) {
+            for (float[] dir : dirs) {
+                byte[] mask = hero(15.5f, 5.5f + h, dir[0], dir[1]);
+                String label = "h=" + h + " dirY=" + dir[1];
+                assertSmoothAndFalling(mask, r, 6f, -h + 0.25f, label);
+                assertSmoothAndFalling(mask, r, -6f, -h + 0.25f, label);
+            }
+            // Blick entlang der Wand: hinter dem Helden fällt das Licht ab.
+            assertSmoothAndFalling(hero(15.5f, 5.5f + h, 1f, 0f), r, -6f, -h + 0.25f,
+                    "h=" + h + " rueckwaerts");
+        }
+    }
+
+    @Test
+    public void heroAdjacentToWallLightsNeighbourWallTiles() {
+        float r = HeroLightCone.DEFAULT_RADIUS_TILES;
+        byte[] mask = hero(15.5f, 6.5f, 0f, -1f);
+        int front = alphaAt(mask, HERO_SIZE, r, 0f, -0.75f);
+        for (int dx = -2; dx <= 2; dx++) {
+            int a = alphaAt(mask, HERO_SIZE, r, dx, -0.75f);
+            assertTrue("dx=" + dx + " klar beleuchtet: " + a + " front=" + front,
+                    a > 90 && a > front * 0.4);
+        }
+    }
+
+    @Test
+    public void wallInFrontNeverGetsBrighterWhenSteppingBack() {
+        float r = HeroLightCone.DEFAULT_RADIUS_TILES;
+        for (float depth : new float[]{0.25f, 0.5f}) {
+            int prev = 255;
+            // Schritte in ganzen Maskenpixeln: Wandkanten und Messpunkt behalten
+            // dieselbe Subpixel-Phase, sonst misst der Test das Resampling.
+            float step = 2f * (2f * r / HERO_SIZE);
+            for (float back = 1f; back <= 4f; back += step) {
+                byte[] mask = hero(15.5f, 5.5f + back, 0f, -1f);
+                int a = alphaAt(mask, HERO_SIZE, r, 0f, -back + 0.5f - depth);
+                assertTrue("back=" + back + " depth=" + depth + ": " + prev + " -> " + a,
+                        a <= prev + 1);
+                prev = a;
+            }
+        }
+    }
+
+    @Test
+    public void backSideOfThickWallStaysDark() {
+        float r = HeroLightCone.DEFAULT_RADIUS_TILES;
+        byte[] mask = hero(15.5f, 6.5f, 0f, -1f);
+        for (int dx = -2; dx <= 2; dx++) {
+            assertEquals(0, alphaAt(mask, HERO_SIZE, r, dx, -3.0f));
+        }
+    }
+
+    @Test
+    public void torchLightsNeighbourWallTilesContinuously() {
+        byte[] mask = LightOcclusion.computeMask(longWall(), 15.5f, 5.3f, RADIUS,
+                HERO_SIZE, TORCH);
+        assertSmoothAndFalling(mask, RADIUS, 3.5f, 0.45f, "Fackel rechts");
+        assertSmoothAndFalling(mask, RADIUS, -3.5f, 0.45f, "Fackel links");
+        for (int dx = -2; dx <= 2; dx++) {
+            int wall = alphaAt(mask, HERO_SIZE, RADIUS, dx, 0.45f);
+            int floor = alphaAt(mask, HERO_SIZE, RADIUS, dx, 1.2f);
+            assertTrue("Wandkachel dx=" + dx + " beleuchtet: " + wall + " Boden=" + floor,
+                    wall > floor * 0.7);
+        }
     }
 
     @Test

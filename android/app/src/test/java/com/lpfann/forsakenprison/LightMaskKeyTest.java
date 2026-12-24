@@ -37,6 +37,47 @@ public class LightMaskKeyTest {
     }
 
     @Test
+    public void subStepRoundsHeroCentreToEighthTiles() {
+        assertEquals(8, LightMaskKey.SUB_STEPS);
+        assertEquals(3 * 8 + 4, LightMaskKey.subStep(3 * 40, 40));
+        assertEquals(3.5f, LightMaskKey.subOrigin(LightMaskKey.subStep(3 * 40, 40)), 0f);
+        assertEquals(3 * 8 + 4, LightMaskKey.subStep(3 * 40 + 2, 40));
+        assertEquals(3 * 8 + 5, LightMaskKey.subStep(3 * 40 + 3, 40));
+        assertEquals(3 * 8 + 3, LightMaskKey.subStep(3 * 40 - 3, 40));
+    }
+
+    @Test
+    public void crossingTileBoundaryMovesOriginByOneSubStepOnly() {
+        for (int px = -80; px < 400; px++) {
+            int delta = LightMaskKey.subStep(px + 1, 40) - LightMaskKey.subStep(px, 40);
+            assertTrue("px=" + px + " delta=" + delta, delta == 0 || delta == 1);
+        }
+    }
+
+    @Test
+    public void distinctSubStepsGiveDistinctPlayerKeys() {
+        java.util.HashSet<Long> keys = new java.util.HashSet<>();
+        int count = 0;
+        for (int y = -9; y <= 17; y++) {
+            for (int x = -9; x <= 17; x++) {
+                for (MainModel.Richtung r : MainModel.Richtung.values()) {
+                    keys.add(LightMaskKey.playerKey(x, y, r));
+                    count++;
+                }
+            }
+        }
+        assertEquals(count, keys.size());
+    }
+
+    @Test
+    public void staleMaskIsReusableOnlyWithinOneTile() {
+        assertTrue(LightMaskKey.isReusable(100, 100, 100, 100));
+        assertTrue(LightMaskKey.isReusable(100, 100, 108, 92));
+        assertTrue(!LightMaskKey.isReusable(100, 100, 109, 100));
+        assertTrue(!LightMaskKey.isReusable(100, 100, 100, 91));
+    }
+
+    @Test
     public void torchKeysAreDistinctPerTile() {
         assertNotEquals(LightMaskKey.torchKey(0, 0), LightMaskKey.torchKey(1, 0));
         assertNotEquals(LightMaskKey.torchKey(0, 0), LightMaskKey.torchKey(0, 1));

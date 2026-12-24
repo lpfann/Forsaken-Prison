@@ -37,6 +37,7 @@ import android.view.View;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.Iterator;
@@ -93,7 +94,7 @@ public final class GameView extends View implements Observer {
     private static final int MAX_TORCH_MASKS = 32;
     private static final int MAX_PLAYER_MASKS = 64;
     private static final int MAX_PENDING_TORCH_MASKS = 12;
-    private static final int MAX_PENDING_PLAYER_MASKS = 8;
+    private static final int MAX_PENDING_PLAYER_MASKS = 1;
     private static final float PLAYER_LIGHT_RADIUS_TILES = 5.0f;
     private static final float PLAYER_CONE_RADIUS_TILES = HeroLightCone.DEFAULT_RADIUS_TILES;
     private static final float PLAYER_CONE_HALF_ANGLE_DEG = HeroLightCone.DEFAULT_HALF_ANGLE_DEG;
@@ -241,14 +242,30 @@ public final class GameView extends View implements Observer {
     // Gecachte schattenwerfende Lichtmasken (nur UI-Thread).
     private final LinkedHashMap<Long, Bitmap> torchMaskCache =
             new LinkedHashMap<>(MAX_TORCH_MASKS, 0.75f, true);
-    private final LinkedHashMap<Long, Bitmap> playerMaskCache =
+    private final LinkedHashMap<Long, PlayerMask> playerMaskCache =
             new LinkedHashMap<>(MAX_PLAYER_MASKS, 0.75f, true);
     private final LightMaskPending torchMaskPending =
             new LightMaskPending(MAX_PENDING_TORCH_MASKS);
     private final LightMaskPending playerMaskPending =
             new LightMaskPending(MAX_PENDING_PLAYER_MASKS);
-    private Bitmap playerMaskBitmap;
-    private long playerMaskKey = Long.MIN_VALUE;
+    /** Spielermaske samt quantisiertem Ursprung, für den sie berechnet wurde. */
+    private static final class PlayerMask {
+        final Bitmap bitmap;
+        final int subX;
+        final int subY;
+
+        PlayerMask(Bitmap bitmap, int subX, int subY) {
+            this.bitmap = bitmap;
+            this.subX = subX;
+            this.subY = subY;
+        }
+    }
+
+    // Letzte echte Maske je Blickrichtung (Ersatz bei Cache-Miss).
+    private final PlayerMask[] lastPlayerMasks = new PlayerMask[4];
+    // Weltposition der zuletzt von getPlayerMask gelieferten Maske.
+    private float playerMaskWorldX;
+    private float playerMaskWorldY;
     private Bitmap torchFallbackMask;
     // Vier sofort verfuegbare gerichtete Fallback-Masken (Index via
     // LightMaskKey.dirIndex: UP, LEFT, DOWN, RIGHT).
@@ -2277,38 +2294,38 @@ public final class GameView extends View implements Observer {
         return torchFallbackMask;
     }
 
+    /**
+     * Liefert die Spielermaske und setzt {@link #playerMaskWorldX}/{@code Y}
+     * auf die Weltposition, für die sie berechnet wurde: Schatten bleiben so
+     * an der Welt verankert. Bei einem Cache-Miss dient die letzte echte Maske
+     * derselben Richtung in höchstens einem Tile Abstand; nur ohne sie folgt
+     * der unoccludierte Fallback an der aktuellen Heldenposition.
+     */
     private Bitmap getPlayerMask(char[][] mapRef, int playerX, int playerY,
                                  MainModel.Richtung orient) {
-        int tileX = playerX / FIELDSIZE;
-        int tileY = playerY / FIELDSIZE;
-        long key = playerMaskKey(tileX, tileY, orient);
-        if (playerMaskBitmap != null && !playerMaskBitmap.isRecycled()
-                && playerMaskKey == key) {
-            return playerMaskBitmap;
+        int subX = LightMaskKey.subStep(playerX, FIELDSIZE);
+        int subY = LightMaskKey.subStep(playerY, FIELDSIZE);
+        int idx = LightMaskKey.dirIndex(orient);
+        PlayerMask mask = playerMaskCache.get(LightMaskKey.playerKey(subX, subY, orient));
+        if (mask != null) {
+            lastPlayerMasks[idx] = mask;
+        } else {
+            playerMaskPending.pruneExpired(SystemClock.uptimeMillis(), MASK_PENDING_TIMEOUT_MS);
+            requestPlayerMask(mapRef, subX, subY, orient);
+            PlayerMask last = lastPlayerMasks[idx];
+            if (last != null && LightMaskKey.isReusable(last.subX, last.subY, subX, subY)) {
+                mask = last;
+            }
         }
-        Bitmap cached = playerMaskCache.get(key);
-        if (cached != null && !cached.isRecycled()) {
-            playerMaskBitmap = cached;
-            playerMaskKey = key;
-            return cached;
+        if (mask != null) {
+            playerMaskWorldX = LightMaskKey.subOrigin(mask.subX) * FIELDSIZE;
+            playerMaskWorldY = LightMaskKey.subOrigin(mask.subY) * FIELDSIZE;
+            return mask.bitmap;
         }
         ensureFallbackMasks();
-        playerMaskPending.pruneExpired(SystemClock.uptimeMillis(), MASK_PENDING_TIMEOUT_MS);
-        requestPlayerMask(mapRef, tileX, tileY, orient);
-        int idx = LightMaskKey.dirIndex(orient);
-        Bitmap fallback = playerFallbackMasks[idx];
-        if (fallback == null || fallback.isRecycled()) {
-            fallback = playerFallbackMasks[LightMaskKey.DIR_DOWN];
-        }
-        return fallback;
-    }
-
-    /**
-     * Key aus Tile + Blickrichtung: der gerichtete Kegel muss beim Drehen
-     * sofort eine neue Maske anfordern, nicht erst beim Tile-Wechsel.
-     */
-    private static long playerMaskKey(int tileX, int tileY, MainModel.Richtung orient) {
-        return LightMaskKey.playerKey(tileX, tileY, orient);
+        playerMaskWorldX = playerX + FIELDSIZE / 2f;
+        playerMaskWorldY = playerY + FIELDSIZE / 2f;
+        return playerFallbackMasks[idx];
     }
 
     private void requestTorchMask(char[][] mapRef, final int tileX, final int tileY) {
@@ -2366,7 +2383,12 @@ public final class GameView extends View implements Observer {
         }
     }
 
-    private void requestPlayerMask(char[][] mapRef, final int tileX, final int tileY,
+    /**
+     * Höchstens eine Spieleranfrage ist unterwegs: Solange sie läuft, wird
+     * nichts eingereiht; der nächste Draw danach fragt die dann aktuelle
+     * Position an (latest wins).
+     */
+    private void requestPlayerMask(char[][] mapRef, final int subX, final int subY,
                                    MainModel.Richtung orient) {
         if (maskDetached) {
             return;
@@ -2375,14 +2397,15 @@ public final class GameView extends View implements Observer {
         if (snapshot == null) {
             return;
         }
-        final long key = playerMaskKey(tileX, tileY, orient);
+        final long key = LightMaskKey.playerKey(subX, subY, orient);
         final long requestId = playerMaskPending.begin(key, SystemClock.uptimeMillis());
         if (requestId == 0L) {
             return;
         }
         final int epoch = maskEpoch;
-        final float ox = tileX + 0.5f;
-        final float oy = tileY + 0.5f;
+        final int dirIdx = LightMaskKey.dirIndex(orient);
+        final float ox = LightMaskKey.subOrigin(subX);
+        final float oy = LightMaskKey.subOrigin(subY);
         final float dirX = HeroLightCone.dirX(orient);
         final float dirY = HeroLightCone.dirY(orient);
         boolean submitted = submitMaskTask(new Runnable() {
@@ -2415,7 +2438,10 @@ public final class GameView extends View implements Observer {
                         if (epoch != maskEpoch || maskDetached) {
                             return;
                         }
-                        putPlayerMask(key, createMaskBitmap(mask, PLAYER_LIGHT_COLOR));
+                        PlayerMask result = new PlayerMask(
+                                createMaskBitmap(mask, PLAYER_LIGHT_COLOR), subX, subY);
+                        lastPlayerMasks[dirIdx] = result;
+                        putPlayerMask(key, result);
                         postInvalidate();
                     }
                 });
@@ -2475,26 +2501,12 @@ public final class GameView extends View implements Observer {
         }
     }
 
-    private void putPlayerMask(long key, Bitmap bmp) {
-        if (bmp == null) {
-            return;
-        }
-        Bitmap old = playerMaskCache.put(key, bmp);
-        if (old != null && old != bmp) {
-            if (old == playerMaskBitmap) {
-                playerMaskBitmap = null;
-                playerMaskKey = Long.MIN_VALUE;
-            }
-        }
+    private void putPlayerMask(long key, PlayerMask mask) {
+        playerMaskCache.put(key, mask);
         while (playerMaskCache.size() > MAX_PLAYER_MASKS) {
-            Iterator<Map.Entry<Long, Bitmap>> it = playerMaskCache.entrySet().iterator();
-            Map.Entry<Long, Bitmap> eldest = it.next();
+            Iterator<Map.Entry<Long, PlayerMask>> it = playerMaskCache.entrySet().iterator();
+            it.next();
             it.remove();
-            Bitmap b = eldest.getValue();
-            if (b == playerMaskBitmap) {
-                playerMaskBitmap = null;
-                playerMaskKey = Long.MIN_VALUE;
-            }
         }
     }
 
@@ -2507,8 +2519,7 @@ public final class GameView extends View implements Observer {
         // referenzieren); GC uebernimmt. Fallback-Masken bleiben erhalten.
         torchMaskCache.clear();
         playerMaskCache.clear();
-        playerMaskBitmap = null;
-        playerMaskKey = Long.MIN_VALUE;
+        Arrays.fill(lastPlayerMasks, null);
     }
 
     private void detachMaskWorker() {
@@ -2552,9 +2563,9 @@ public final class GameView extends View implements Observer {
         if (!(lightScale > 0f)) {
             return;
         }
-        float pcx = playerX - viewportx + FIELDSIZE / 2f;
-        float pcy = playerY - viewporty + FIELDSIZE / 2f;
         Bitmap pMask = getPlayerMask(mapRef, playerX, playerY, playerOrient);
+        float pcx = playerMaskWorldX - viewportx;
+        float pcy = playerMaskWorldY - viewporty;
         boolean fallbackMask = isPlayerFallbackMask(pMask);
         float playerR = (fallbackMask ? PLAYER_FALLBACK_RADIUS_TILES
                 : PLAYER_CONE_RADIUS_TILES) * FIELDSIZE;
@@ -2622,9 +2633,9 @@ public final class GameView extends View implements Observer {
         float ly = lightScale;
         lightBitmap.eraseColor(DARK_OVERLAY_COLOR);
 
-        float pcx = playerX - viewportx + FIELDSIZE / 2f;
-        float pcy = playerY - viewporty + FIELDSIZE / 2f;
         Bitmap pMask = getPlayerMask(mapRef, playerX, playerY, playerOrient);
+        float pcx = playerMaskWorldX - viewportx;
+        float pcy = playerMaskWorldY - viewporty;
         // Fallback-Masken sind gerichtet und decken denselben Kegelradius ab
         // wie die gecachte Maske; Erkennung per Identitaet statt ueber den
         // (kleineren) Basisradius.

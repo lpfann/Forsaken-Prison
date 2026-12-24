@@ -7,6 +7,19 @@ die Ressourcen unter `../src/resources` werden als Assets unter
 `resources/...` verpackt. Es gibt keine AndroidX- oder Drittanbieter-Abhängigkeiten
 (nur JUnit für Unit-Tests).
 
+## Version 1.11.1 – Wandbeleuchtung
+
+- **Sicht auf Wände**: Wandkacheln, die eine sichtbare Bodenkachel berühren,
+  gelten als sichtbar; flache Wände und Raumecken bleiben nicht mehr
+  kachelweise im Erinnerungsnebel.
+- **Pixelgenaues Wandlicht**: Sichtbarkeit wird gegen die dem Licht zugewandte
+  Wandfläche geprüft, mit weicher Wrap-Antwort statt reinem Lambert. Keine
+  Sägezahnmuster mehr, und eine Wand wird beim Zurücktreten nicht heller.
+- **Weltfeste Schatten**: Die Spielermaske wird in 1/8-Tile-Schritten berechnet
+  und an ihrer Berechnungsposition gezeichnet; es läuft höchstens eine
+  Anfrage gleichzeitig.
+- 356 Unit-Tests grün.
+
 ## Version 1.11.0 – Neuerungen
 
 - **Sitzung automatisch fortsetzen**: robustes Auto-Resume nach Hintergrund

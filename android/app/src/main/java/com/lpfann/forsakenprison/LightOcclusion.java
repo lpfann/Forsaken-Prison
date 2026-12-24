@@ -112,6 +112,7 @@ public final class LightOcclusion {
         }
         double shadowFloor = 1.0 - strength;
         boolean occluded = hasCells(map);
+        double[] lights = occluded ? wallLightOrigins(map, originTileX, originTileY) : null;
         double half = size / 2.0;
         int[] buf = new int[size * size];
         for (int y = 0; y < size; y++) {
@@ -129,9 +130,16 @@ public final class LightOcclusion {
                     continue;
                 }
                 double visibility = 1.0;
-                if (occluded && !visible(map, originTileX, originTileY,
-                        originTileX + dx, originTileY + dy)) {
-                    visibility = 0.0;
+                if (occluded) {
+                    double targetX = originTileX + dx;
+                    double targetY = originTileY + dy;
+                    if (isWallTarget(map, originTileX, originTileY, targetX, targetY)) {
+                        if (wallResponse(map, lights, targetX, targetY, true) <= 0.0) {
+                            visibility = 0.0;
+                        }
+                    } else if (!visible(map, originTileX, originTileY, targetX, targetY)) {
+                        visibility = 0.0;
+                    }
                 }
                 double factor = shadowFloor + strength * visibility;
                 int alpha = (int) Math.round(255.0 * falloff * factor);
@@ -178,8 +186,9 @@ public final class LightOcclusion {
      * in Blickrichtung {@code (dirX, dirY)}. Beide Anteile nutzen
      * {@link HeroLightCone#distanceAttenuation(double)} und werden pro Pixel
      * mit derselben DDA-Sichtbarkeit und {@code occlusionStrength} gewichtet.
-     * Wand-/Tuerpixel erhalten zusaetzlich die Lambert-Antwort aus
-     * {@link #wallLightResponse}. Das Maximum wird wie bei
+     * Wand-/Tuerpixel werden gegen ihre freiliegende, dem Licht zugewandte
+     * Flaeche getestet, erhalten die Antwort aus {@link #wallLightResponse}
+     * und sind durch {@link #wallCap} gedeckelt. Das Maximum wird wie bei
      * {@link #computeMask} zweifach weich geblurt; ausserhalb des groesseren
      * Radius bleibt die Maske 0.
      */
@@ -222,8 +231,13 @@ public final class LightOcclusion {
         }
         double shadowFloor = 1.0 - strength;
         boolean occluded = hasCells(map);
+        double[] lights = occluded ? wallLightOrigins(map, originTileX, originTileY) : null;
         double half = size / 2.0;
         int[] buf = new int[size * size];
+        // Abdunklung (1 - Wandantwort) je Pixel; wird erst nach dem Blur
+        // angewandt, sonst mischt der Blur seitliche Antworten in die Fläche
+        // vor dem Helden und sie würde beim Zurücktreten heller.
+        float[] dim = new float[size * size];
         for (int y = 0; y < size; y++) {
             double dy = ((y + 0.5) - half) / half * outerR;
             int row = y * size;
@@ -246,20 +260,26 @@ public final class LightOcclusion {
                 if (intensity <= 0.0) {
                     continue;
                 }
-                double targetX = originTileX + dx;
-                double targetY = originTileY + dy;
-                double surface = occluded
-                        ? wallLightResponse(map, originTileX, originTileY, targetX, targetY)
-                        : 1.0;
-                if (surface <= 0.0) {
-                    continue;
+                double factor = shadowFloor + strength;
+                if (occluded) {
+                    double targetX = originTileX + dx;
+                    double targetY = originTileY + dy;
+                    if (isWallTarget(map, originTileX, originTileY, targetX, targetY)) {
+                        intensity = Math.min(intensity, wallCap(dist));
+                        double surface = wallResponse(map, lights, targetX, targetY, true);
+                        if (surface <= 0.0) {
+                            // Zugewandt, aber verschattet: nur der Restanteil.
+                            surface = wallResponse(map, lights, targetX, targetY, false);
+                            if (surface > 0.0) {
+                                factor = shadowFloor;
+                            }
+                        }
+                        dim[row + x] = (float) (1.0 - surface);
+                    } else if (!visible(map, originTileX, originTileY, targetX, targetY)) {
+                        factor = shadowFloor;
+                    }
                 }
-                double visibility = 1.0;
-                if (occluded && !visible(map, originTileX, originTileY, targetX, targetY)) {
-                    visibility = 0.0;
-                }
-                double factor = shadowFloor + strength * visibility;
-                int alpha = (int) Math.round(255.0 * intensity * surface * factor);
+                int alpha = (int) Math.round(255.0 * intensity * factor);
                 if (alpha > 255) {
                     alpha = 255;
                 }
@@ -282,7 +302,7 @@ public final class LightOcclusion {
                 if (dx * dx + dy * dy >= outerR * outerR) {
                     continue;
                 }
-                int a = buf[row + x];
+                int a = Math.round(buf[row + x] * (1f - dim[row + x]));
                 if (a > 0) {
                     if (a > 255) {
                         a = 255;
@@ -295,12 +315,11 @@ public final class LightOcclusion {
     }
 
     /**
-     * Lambert-artige direkte Wandantwort fuer die Spielermaske. Boden und
-     * Entity-Zellen liefern 1. Auf einer Wand/geschlossenen Tuer wird die
-     * beste zur Karte hin freiliegende 4-Nachbar-Flaechennormale verwendet;
-     * ihre Antwort ist {@code max(0, normal dot toLight)}. Dadurch werden
-     * streifend oder von hinten getroffene Wandflächen gedimmt, ohne Fackeln
-     * oder die unoccludierte Fallback-Maske zu veraendern.
+     * Weiche (Wrap-)Wandantwort. Boden und Entity-Zellen liefern 1. Auf einer
+     * Wand/geschlossenen Tür zählt die beste freiliegende, dem Licht
+     * zugewandte 4-Nachbar-Fläche mit {@code 0.5 + 0.5 * (normal dot toLight)},
+     * gemessen an dem auf diese Fläche projizierten Zielpunkt; abgewandte
+     * Flächen liefern 0. Verschattung wird hier nicht geprüft.
      */
     public static double wallLightResponse(char[][] map, double originX, double originY,
                                            double targetX, double targetY) {
@@ -311,34 +330,116 @@ public final class LightOcclusion {
                 || !Double.isFinite(targetX) || !Double.isFinite(targetY)) {
             return 0.0;
         }
-        int tileX = (int) Math.floor(targetX);
-        int tileY = (int) Math.floor(targetY);
-        if (!blocking(map, tileX, tileY)) {
+        if (!blocking(map, (int) Math.floor(targetX), (int) Math.floor(targetY))) {
             return 1.0;
         }
-        double lightX = originX - targetX;
-        double lightY = originY - targetY;
-        double distance = Math.sqrt(lightX * lightX + lightY * lightY);
-        if (!Double.isFinite(distance)) {
-            return 0.0;
+        return wallResponse(map, new double[]{originX, originY}, targetX, targetY, false);
+    }
+
+    /** Abstand eines projizierten Flächenpunkts vom Tile-Rand. */
+    private static final double FACE_OFFSET = 1e-3;
+    /** Abstand des Ersatzursprungs eines Wandlichts vor seiner Fläche. */
+    private static final double WALL_LIGHT_PUSH = 0.25;
+
+    /**
+     * Deckel für die Helligkeit von Wandflächen: Das Kegelprofil steigt bis zum
+     * Fokus an, eine Wand direkt vor dem Helden darf beim Zurücktreten aber
+     * nicht heller werden.
+     */
+    private static double wallCap(double distTiles) {
+        return Math.max(0.0, 0.95 - 0.03 * distTiles);
+    }
+
+    /** Ob das Ziel in einer Wand liegt (außer in der Zelle des Lichts selbst). */
+    private static boolean isWallTarget(char[][] map, double ox, double oy,
+                                        double tx, double ty) {
+        int x = (int) Math.floor(tx);
+        int y = (int) Math.floor(ty);
+        return blocking(map, x, y)
+                && (x != (int) Math.floor(ox) || y != (int) Math.floor(oy));
+    }
+
+    /**
+     * Lichtursprünge (x/y-Paare) für Wandflächen. Liegt das Licht in einer Wand
+     * (Fackel), läge es hinter der Ebene der Nachbarwände; es wird dann knapp
+     * vor jede freiliegende Fläche seiner Zelle geschoben.
+     */
+    private static double[] wallLightOrigins(char[][] map, double ox, double oy) {
+        int x = (int) Math.floor(ox);
+        int y = (int) Math.floor(oy);
+        if (!blocking(map, x, y)) {
+            return new double[]{ox, oy};
         }
-        if (distance < 1e-9) {
-            return 1.0;
+        double[] found = new double[8];
+        int n = 0;
+        if (!blocking(map, x - 1, y)) {
+            found[n++] = x - WALL_LIGHT_PUSH;
+            found[n++] = oy;
         }
+        if (!blocking(map, x + 1, y)) {
+            found[n++] = x + 1 + WALL_LIGHT_PUSH;
+            found[n++] = oy;
+        }
+        if (!blocking(map, x, y - 1)) {
+            found[n++] = ox;
+            found[n++] = y - WALL_LIGHT_PUSH;
+        }
+        if (!blocking(map, x, y + 1)) {
+            found[n++] = ox;
+            found[n++] = y + 1 + WALL_LIGHT_PUSH;
+        }
+        return java.util.Arrays.copyOf(found, n);
+    }
+
+    /**
+     * Beste Wrap-Antwort eines Wandpunkts über alle Ursprünge und alle ihnen
+     * zugewandten freiliegenden Flächen der Zielzelle. Mit {@code trace} zählen
+     * nur Flächen, deren projizierter Punkt vom Ursprung aus sichtbar ist.
+     */
+    private static double wallResponse(char[][] map, double[] lights,
+                                       double tx, double ty, boolean trace) {
+        int x = (int) Math.floor(tx);
+        int y = (int) Math.floor(ty);
+        boolean left = !blocking(map, x - 1, y);
+        boolean right = !blocking(map, x + 1, y);
+        boolean up = !blocking(map, x, y - 1);
+        boolean down = !blocking(map, x, y + 1);
         double best = 0.0;
-        if (!blocking(map, tileX - 1, tileY)) {
-            best = Math.max(best, -lightX / distance);
+        for (int i = 0; i + 1 < lights.length; i += 2) {
+            double ox = lights[i];
+            double oy = lights[i + 1];
+            if (left && ox < x) {
+                best = faceResponse(map, ox, oy, x - FACE_OFFSET, ty, x - ox,
+                        true, trace, best);
+            }
+            if (right && ox > x + 1) {
+                best = faceResponse(map, ox, oy, x + 1 + FACE_OFFSET, ty, ox - (x + 1),
+                        true, trace, best);
+            }
+            if (up && oy < y) {
+                best = faceResponse(map, ox, oy, tx, y - FACE_OFFSET, y - oy,
+                        false, trace, best);
+            }
+            if (down && oy > y + 1) {
+                best = faceResponse(map, ox, oy, tx, y + 1 + FACE_OFFSET, oy - (y + 1),
+                        false, trace, best);
+            }
         }
-        if (!blocking(map, tileX + 1, tileY)) {
-            best = Math.max(best, lightX / distance);
+        return best;
+    }
+
+    /** Maximum aus {@code best} und der Antwort einer Fläche im Abstand {@code height}. */
+    private static double faceResponse(char[][] map, double ox, double oy,
+                                       double faceX, double faceY, double height,
+                                       boolean vertical, boolean trace, double best) {
+        // Seitlicher Versatz entlang der Fläche (ohne den FACE_OFFSET).
+        double along = vertical ? faceY - oy : faceX - ox;
+        double cos = height / Math.hypot(height, along);
+        double response = 0.5 + 0.5 * cos;
+        if (response <= best || (trace && !visible(map, ox, oy, faceX, faceY))) {
+            return best;
         }
-        if (!blocking(map, tileX, tileY - 1)) {
-            best = Math.max(best, -lightY / distance);
-        }
-        if (!blocking(map, tileX, tileY + 1)) {
-            best = Math.max(best, lightY / distance);
-        }
-        return Math.min(1.0, Math.max(0.0, best));
+        return response;
     }
 
     private static void blurHorizontal(int[] src, int[] dst, int size, int radius) {

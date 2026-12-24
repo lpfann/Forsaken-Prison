@@ -35,6 +35,13 @@ public class FogOfWarTest {
                 model.map[y][x] = fill;
             }
         }
+        // Erkundungsgedächtnis des zufälligen Start-Dungeons verwerfen.
+        boolean[][] memory = model.getUnseenFogofwar();
+        if (memory != null) {
+            for (boolean[] row : memory) {
+                Arrays.fill(row, true);
+            }
+        }
         return model;
     }
 

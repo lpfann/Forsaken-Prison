@@ -143,6 +143,48 @@ public final class Vision {
             }
          }
       }
+      revealWallFaces(map, originX, originY, out);
+   }
+
+   /**
+    * Zweiter Pass: Der Strahl zur Mitte einer Wandkachel streift flache Wände
+    * und trifft vorher die Nachbarkachel derselben Wand. Eine Wand/Tür im
+    * Radius gilt deshalb auch als sichtbar, wenn eine bereits sichtbare,
+    * <em>nicht blockierende</em> Kachel sie auf der Seite des Betrachters
+    * berührt. Da nur solche Kacheln als Beleg zählen (und dieser Pass nur
+    * blockierende ändert), kettet sich nichts von Wand zu Wand fort.
+    * Diagonal zählt nur an echten Raumecken (beide Seitenkacheln blockieren).
+    */
+   private static void revealWallFaces(char[][] map, int originX, int originY,
+                                       boolean[][] out) {
+      int radiusSq = RADIUS * RADIUS;
+      int maxY = Math.min(Math.min(map.length, out.length) - 1, originY + RADIUS);
+      for (int y = Math.max(0, originY - RADIUS); y <= maxY; y++) {
+         if (map[y] == null || out[y] == null) {
+            continue;
+         }
+         int dy = y - originY;
+         int sy = Integer.signum(-dy);
+         int maxX = Math.min(Math.min(map[y].length, out[y].length) - 1, originX + RADIUS);
+         for (int x = Math.max(0, originX - RADIUS); x <= maxX; x++) {
+            int dx = x - originX;
+            if (!out[y][x] || !blocksSight(map[y][x]) || dx * dx + dy * dy > radiusSq) {
+               continue;
+            }
+            int sx = Integer.signum(-dx);
+            if ((sx != 0 && isVisibleOpen(map, out, x + sx, y))
+                    || (sy != 0 && isVisibleOpen(map, out, x, y + sy))
+                    || (sx != 0 && sy != 0 && isVisibleOpen(map, out, x + sx, y + sy)
+                        && blocksSight(map[y][x + sx]) && blocksSight(map[y + sy][x]))) {
+               out[y][x] = false;
+            }
+         }
+      }
+   }
+
+   private static boolean isVisibleOpen(char[][] map, boolean[][] out, int x, int y) {
+      return inBounds(map, x, y) && !blocksSight(map[y][x])
+              && y < out.length && out[y] != null && x < out[y].length && !out[y][x];
    }
 
    private static boolean inBounds(char[][] map, int x, int y) {
