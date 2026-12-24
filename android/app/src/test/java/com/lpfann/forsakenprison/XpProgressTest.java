@@ -31,7 +31,7 @@ public class XpProgressTest {
     public void maxLevelIsFull() {
         XpProgress p = XpProgress.of(6000, 5500, -1);
         assertEquals(1f, p.fraction, EPS);
-        assertEquals("XP 6000 (max)", p.label);
+        assertEquals("MAX", p.label);
     }
 
     @Test

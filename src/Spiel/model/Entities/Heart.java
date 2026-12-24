@@ -38,7 +38,7 @@ public class Heart extends NPC implements Usable{
          return;
       }
       Player p = getMain().getPlayer();
-      if (p != null
+      if (p != null && p.getHp() > 0
               && p.getX() / getFIELDSIZE() == getX() / getFIELDSIZE()
               && p.getY() / getFIELDSIZE() == getY() / getFIELDSIZE()) {
          use(p);

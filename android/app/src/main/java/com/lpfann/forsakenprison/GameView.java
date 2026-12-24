@@ -41,6 +41,8 @@ import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
@@ -60,6 +62,8 @@ import Spiel.model.Entities.Corpse;
 import Spiel.model.Entities.Door;
 import Spiel.model.Entities.Effect;
 import Spiel.model.Entities.Key;
+import Spiel.model.Entities.Merchant;
+import Spiel.model.Room;
 import Spiel.model.Entities.NPC;
 import Spiel.model.Entities.Player;
 import Spiel.model.Entities.Stairs;
@@ -78,6 +82,8 @@ public final class GameView extends View implements Observer {
         void onMenuRequested();
 
         void onInventoryRequested();
+
+        void onShopRequested(Merchant merchant);
     }
 
     private static final int FIELDSIZE = ViewportMath.FIELDSIZE;
@@ -340,6 +346,10 @@ public final class GameView extends View implements Observer {
     private boolean[][] unseenFogofwar;
     private int dungeonGeneration = 0;
     private int fogGeneration = 0;
+    /** Raumthemen des aktuellen Levels; wird nur beim Levelwechsel ersetzt. */
+    private volatile RoomThemes.Theme[][] roomThemes;
+    private volatile int themeLevel = 1;
+    private Object themeToken;
     private int cachedDungeonGeneration = -1;
     private int cachedFogGeneration = -1;
     private volatile List<EntitySnap> entitySnaps = Collections.emptyList();
@@ -598,7 +608,10 @@ public final class GameView extends View implements Observer {
                 break;
             case ACTION:
                 performHaptic();
-                controller.action();
+                Merchant merchant = controller.action();
+                if (merchant != null && listener != null) {
+                    listener.onShopRequested(merchant);
+                }
                 break;
             case POTION:
                 performHaptic();
@@ -1321,8 +1334,26 @@ public final class GameView extends View implements Observer {
                 && tileX >= 0 && tileX < fog[tileY].length && !fog[tileY][tileX];
     }
 
+    private void snapshotThemes(MainModel mm) {
+        if (mm.getDungeon() == null || mm.getDungeon() == themeToken || mm.map == null) {
+            return;
+        }
+        themeToken = mm.getDungeon();
+        List<int[]> rects = new ArrayList<>();
+        for (Room r : mm.getDungeon().getTree()) {
+            rects.add(new int[]{r.getX1(), r.getY1(), r.getBreite(), r.getHoehe()});
+        }
+        synchronized (snapshotLock) {
+            themeLevel = mm.getCurrentDungeonLevel();
+            roomThemes = RoomThemes.assign(rects, themeLevel, mm.map[0].length, mm.map.length);
+            dungeonGeneration++;
+        }
+    }
+
     private void snapshotEntities(MainModel mm) {
+        snapshotThemes(mm);
         List<NPC> entities = mm.getEntities();
+        Merchant tradeable = mm.getPlayer() != null ? mm.getPlayer().merchantToTrade() : null;
         List<EntitySnap> snaps = new ArrayList<>(entities.size());
         long now = SystemClock.uptimeMillis();
         Map<NPC, Boolean> newFlags = new IdentityHashMap<>();
@@ -1342,7 +1373,9 @@ public final class GameView extends View implements Observer {
                     s.windup = ((Spiel.model.Entities.Monster) e).getWindupProgress();
                 }
                 boolean hasFlag = false;
-                if (e instanceof Door) {
+                if (e instanceof Merchant) {
+                    s.flag = e == tradeable;
+                } else if (e instanceof Door) {
                     s.flag = ((Door) e).getOpen();
                     hasFlag = true;
                 } else if (e instanceof Chest) {
@@ -2099,6 +2132,10 @@ public final class GameView extends View implements Observer {
         line.setStrokeWidth(1f);
         RectF oval = new RectF();
 
+        RoomPainter rooms = new RoomPainter(c, FIELDSIZE);
+        RoomThemes.Theme[][] themes = roomThemes;
+        rooms.tint(mapRef, themes, themeLevel);
+
         // 2) Bodendeko
         for (int y = 0; y < mh; y++) {
             for (int x = 0; x < mw; x++) {
@@ -2304,6 +2341,17 @@ public final class GameView extends View implements Observer {
         }
 
         paintArchitecture(c, mapRef, mw, mh);
+
+        Set<Integer> takenWalls = new HashSet<>();
+        if (torchTiles != null) {
+            for (int[] t : torchTiles) {
+                takenWalls.add(t[1] * mw + t[0]);
+            }
+        }
+        for (DungeonProps.Prop p : DungeonProps.wallProps(mapRef, torchTiles)) {
+            takenWalls.add(p.y * mw + p.x);
+        }
+        rooms.decorate(mapRef, themes, takenWalls);
 
         // 5) Dungeon-/Gefängnis-Props (über Dekor/AO, unter Entities/Beleuchtung)
         paintProps(c, mapRef);
@@ -3204,7 +3252,8 @@ public final class GameView extends View implements Observer {
 
     private static boolean castsContactShadow(String type) {
         return "Player".equals(type) || isMonsterType(type) || "Chest".equals(type)
-                || "Key".equals(type) || "Heart".equals(type) || "Coin".equals(type);
+                || "Key".equals(type) || "Heart".equals(type) || "Coin".equals(type)
+                || "Merchant".equals(type);
     }
 
     private void drawEntityShadow(Canvas canvas, EntitySnap e) {
@@ -3234,6 +3283,44 @@ public final class GameView extends View implements Observer {
         }
         spriteDst.set(cx - w / 2f, cy - h / 2f, cx + w / 2f, cy + h / 2f);
         canvas.drawBitmap(contactShadowBitmap, null, spriteDst, shadowPaint);
+    }
+
+    /** Händler mit Hut und Kiepe, darüber eine schwebende Münze als Marker. */
+    private void drawMerchant(Canvas canvas, float x, float y, boolean tradeable, long now) {
+        fxPaint.setStyle(Paint.Style.FILL);
+        pixel(canvas, x, y, 3, 8, 3, 6, 0xFF6A4420);   // Kiepe
+        pixel(canvas, x, y, 5, 7, 7, 8, 0xFF2F7A58);   // Mantel
+        pixel(canvas, x, y, 8, 8, 1, 7, 0xFFE7C27A);
+        pixel(canvas, x, y, 6, 4, 5, 3, 0xFFE8B890);   // Gesicht
+        pixel(canvas, x, y, 7, 5, 1, 1, 0xFF201810);
+        pixel(canvas, x, y, 9, 5, 1, 1, 0xFF201810);
+        pixel(canvas, x, y, 6, 7, 5, 2, 0xFFD8D0C0);   // Bart
+        pixel(canvas, x, y, 4, 3, 9, 1, 0xFF7A2848);   // Hut
+        pixel(canvas, x, y, 6, 1, 5, 2, 0xFF7A2848);
+        pixel(canvas, x, y, 6, 15, 2, 1, 0xFF3A2414);
+        pixel(canvas, x, y, 9, 15, 2, 1, 0xFF3A2414);
+
+        float cx = x + FIELDSIZE / 2f;
+        float cy = y - FIELDSIZE * 0.28f + 2.5f * (float) Math.sin(now / 260.0);
+        float r = FIELDSIZE * (tradeable ? 0.27f : 0.19f);
+        fxPaint.setColor(tradeable ? 0xFFFFF3C0 : 0xFF6A4A10);
+        canvas.drawCircle(cx, cy, r + 2f, fxPaint);
+        fxPaint.setColor(0xFFF2BC30);
+        canvas.drawCircle(cx, cy, r, fxPaint);
+        fxPaint.setColor(0xFF4A3008);
+        fxPaint.setTextAlign(Paint.Align.CENTER);
+        fxPaint.setTextSize(r * 1.6f);
+        fxPaint.setFakeBoldText(true);
+        canvas.drawText(tradeable ? "!" : "$", cx, cy + r * 0.56f, fxPaint);
+        fxPaint.setFakeBoldText(false);
+        fxPaint.setTextAlign(Paint.Align.LEFT);
+    }
+
+    /** Ein Block im 16er-Raster der Kachel. */
+    private void pixel(Canvas canvas, float x, float y, int u, int v, int w, int h, int color) {
+        fxPaint.setColor(color);
+        float s = FIELDSIZE / 16f;
+        canvas.drawRect(x + u * s, y + v * s, x + (u + w) * s, y + (v + h) * s, fxPaint);
     }
 
     private void drawEntities(Canvas canvas, List<AnimEvent> anims, long now,
@@ -3309,6 +3396,9 @@ public final class GameView extends View implements Observer {
                     break;
                 case "Door":
                     drawFrame(canvas, frame1D(doorimage, e.flag ? 1 : 0), dx, dy);
+                    break;
+                case "Merchant":
+                    drawMerchant(canvas, dx, dy, e.flag, now);
                     break;
                 case "Chest":
                     drawFrameScaled(canvas, frame1D(chestimage, e.flag ? 1 : 0), dx, dy,

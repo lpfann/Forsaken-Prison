@@ -267,6 +267,24 @@ public final class Player extends NPC implements Attackble {
       }
    }
 
+   /**
+    * Der Händler, mit dem die Aktionstaste gerade handeln würde: direkt
+    * daneben, und vor dem Helden steht nichts anderes Benutzbares.
+    */
+   public Merchant merchantToTrade() {
+      if (getHp() <= 0 || objectinFront() instanceof Usable) {
+         return null;
+      }
+      for (NPC e : getMain().getEntities()) {
+         if (e instanceof Merchant
+                 && Math.abs(e.getX() / getFIELDSIZE() - getX() / getFIELDSIZE())
+                 + Math.abs(e.getY() / getFIELDSIZE() - getY() / getFIELDSIZE()) == 1) {
+            return (Merchant) e;
+         }
+      }
+      return null;
+   }
+
    //Getter und Setter
    /**
     *
@@ -344,7 +362,7 @@ public final class Player extends NPC implements Attackble {
    public void setXp(int xp) {
       this.xp = xp;
 
-      if (xp >= levelups[getLvl() - 1]) {
+      if (getLvl() <= levelups.length && xp >= levelups[getLvl() - 1]) {
          increaseLevel();
       }
 
@@ -560,6 +578,10 @@ public final class Player extends NPC implements Attackble {
 
    @Override
    public void setHp(int hp) {
+      // Nach dem Tod heilt nichts mehr (Herz oder Levelaufstieg im selben Tick).
+      if (hp > 0 && getMain().isGameover()) {
+         return;
+      }
       if (hp < 1) {
          super.setHp(0);
          getMain().setGameover(true);

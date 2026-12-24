@@ -8,6 +8,7 @@ import Spiel.model.Entities.Chest;
 import Spiel.model.Entities.ChestFactory;
 import Spiel.model.Entities.Door;
 import Spiel.model.Entities.Key;
+import Spiel.model.Entities.Merchant;
 import Spiel.model.Entities.Monster;
 import Spiel.model.Entities.MonsterFactory;
 import Spiel.model.Entities.Player;
@@ -96,6 +97,8 @@ public class DungeonGenerator implements Serializable {
       entitiesinLevel.add(key);
       chooseStart(stairRoom, blocked);
       List<Chest> chests = placeChests(blocked);
+      // Vor den Monstern, damit seine Kachel für sie belegt ist.
+      entitiesinLevel.add(placeMerchant(blocked));
       entitiesinLevel.addAll(placeMonsters());
       entitiesinLevel.addAll(chests);
    }
@@ -213,6 +216,24 @@ public class DungeonGenerator implements Serializable {
          }
       }
       return chests;
+   }
+
+   /** Ein Händler je Level, auf einer Kachel, die keinen Weg trennt. */
+   private Merchant placeMerchant(boolean[][] blocked) {
+      List<int[]> tiles = new ArrayList<>();
+      for (Room room : dungeonTree) {
+         for (int[] t : safeTiles(room, blocked)) {
+            if (map[t[1]][t[0]] == ' ' && !(t[0] == startx && t[1] == starty)
+                    && !nextToObject(t[0], t[1], blocked)) {
+               tiles.add(t);
+            }
+         }
+      }
+      int[] t = tiles.isEmpty() ? anyFloorTile(blocked) : tiles.get(random.nextInt(tiles.size()));
+      Merchant merchant = new Merchant(main, random);
+      merchant.setstartposition(t[0], t[1], 1, 1);
+      blocked[t[1]][t[0]] = true;
+      return merchant;
    }
 
    /**

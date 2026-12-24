@@ -12,6 +12,7 @@ import java.util.ArrayList;
 
 import Spiel.View.Observer;
 import Spiel.model.MainModel;
+import Spiel.model.Entities.Merchant;
 import Spiel.model.Entities.Player;
 
 /**
@@ -230,11 +231,22 @@ public final class GameController {
         }
     }
 
-    public synchronized void action() {
+    /** @return der Händler, dessen Laden geöffnet werden soll, sonst {@code null} */
+    public synchronized Merchant action() {
         Player p = model.getPlayer();
-        if (p != null) {
+        if (p == null || model.isGameover()) {
+            return null;
+        }
+        Merchant merchant = p.merchantToTrade();
+        if (merchant == null) {
             p.action();
         }
+        return merchant;
+    }
+
+    public synchronized boolean buy(Merchant merchant, int index) {
+        Player p = model.getPlayer();
+        return p != null && merchant.buy(index, p);
     }
 
     public synchronized void usePotion() {

@@ -17,7 +17,7 @@ final class XpProgress {
      */
     static XpProgress of(int xp, int previous, int next) {
         if (next < 0) {
-            return new XpProgress(1f, "XP " + xp + " (max)");
+            return new XpProgress(1f, "MAX");
         }
         float span = Math.max(1, next - previous);
         float fraction = Math.max(0f, Math.min(1f, (xp - previous) / span));

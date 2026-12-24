@@ -19,6 +19,7 @@ import android.graphics.Color;
 import android.graphics.Insets;
 import android.graphics.Rect;
 import android.graphics.Typeface;
+import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.hardware.display.DisplayManager;
@@ -63,7 +64,9 @@ import Spiel.model.Entities.Items.Armor.Armor.Armortype;
 import Spiel.model.Entities.Items.Bogen;
 import Spiel.model.Entities.Items.Item;
 import Spiel.model.Entities.Items.Waffe;
+import Spiel.model.Entities.Merchant;
 import Spiel.model.Entities.Player;
+import Spiel.model.Entities.Items.Trank;
 
 /**
  * Einzige Activity: Menü, Story, Spiel, Inventar, Pause, Hilfe, Credits, Game Over.
@@ -220,6 +223,8 @@ public class MainActivity extends Activity implements GameView.Listener {
     private boolean hasStartedGame = false;
     private boolean pauseOpen = false;
     private boolean inventoryOpen = false;
+    /** Nicht {@code null}, solange der Laden offen ist. */
+    private View shopOverlay;
     private boolean gameOverVisible = false;
     private boolean pausedByLifecycle = false;
     private boolean explicitExit = false;
@@ -1858,7 +1863,8 @@ public class MainActivity extends Activity implements GameView.Listener {
     }
 
     private void showInventory() {
-        if (inventoryOpen || screen != Screen.GAME || pauseOpen || gameOverVisible) {
+        if (inventoryOpen || shopOverlay != null || screen != Screen.GAME || pauseOpen
+                || gameOverVisible) {
             return;
         }
         inventoryOpen = true;
@@ -1906,10 +1912,152 @@ public class MainActivity extends Activity implements GameView.Listener {
         gameView.requestFocus();
     }
 
+    /** Schließt Inventar und Laden, ohne das Spiel fortzusetzen. */
     private void closeInventoryIfOpen() {
         if (inventoryOpen) {
             removeInventoryOverlay();
         }
+        removeShopOverlay();
+    }
+
+    // ------------------------------------------------------------------ shop
+
+    @Override
+    public void onShopRequested(Merchant merchant) {
+        if (shopOverlay != null || inventoryOpen || pauseOpen || gameOverVisible
+                || screen != Screen.GAME) {
+            return;
+        }
+        controller.pauseGame();
+        gameView.cancelTouches();
+        gameView.clearArrow();
+        gameView.setWaypointGuideVisible(false);
+        clearKeyboardDirection();
+        ensureInventoryIcons();
+        shopOverlay = buildShopOverlay(merchant);
+        root.addView(shopOverlay, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        applyGameState();
+        updateCrashState();
+    }
+
+    private void removeShopOverlay() {
+        if (shopOverlay == null) {
+            return;
+        }
+        root.removeView(shopOverlay);
+        shopOverlay = null;
+        applyGameState();
+        if (screen == Screen.GAME) {
+            updateCrashState();
+        }
+    }
+
+    private void closeShopAndResume() {
+        removeShopOverlay();
+        gameView.setWaypointGuideVisible(true);
+        controller.resumeGame();
+        gameView.requestFocus();
+    }
+
+    private View buildShopOverlay(final Merchant merchant) {
+        ScrollView scroll = new ScrollView(this);
+        scroll.setBackgroundColor(COLOR_BG);
+        scroll.setFillViewport(true);
+        scroll.setClickable(true);
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setGravity(Gravity.CENTER);
+        col.setPadding(dp(12), dp(8), dp(12), dp(8));
+        fillShop(col, merchant);
+        scroll.addView(col, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        return scroll;
+    }
+
+    private void fillShop(final LinearLayout col, final Merchant merchant) {
+        col.removeAllViews();
+        Player p = controller.getPlayer();
+        int coins = p != null ? p.getCoins() : 0;
+        TextView title = createText("Händler", 24f, UiStyle.GOLD, true, true);
+        title.setGravity(Gravity.CENTER);
+        col.addView(title);
+        TextView purse = createText("Münzen: " + coins, 16f, UiStyle.TEXT, true, false);
+        purse.setGravity(Gravity.CENTER);
+        col.addView(purse);
+
+        List<Merchant.Offer> offers = merchant.getOffers();
+        for (int i = 0; i < offers.size(); i++) {
+            final int index = i;
+            Merchant.Offer offer = offers.get(i);
+            Item item = offer.getItem();
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(8), dp(6), dp(8), dp(6));
+            GradientDrawable card = new GradientDrawable();
+            card.setColor(offer.isSold() ? UiStyle.SURFACE_DISABLED : UiStyle.SURFACE);
+            card.setStroke(dp(1), offer.isSold() ? UiStyle.BORDER_DIM : UiStyle.BORDER);
+            card.setCornerRadius(dp(UiStyle.RADIUS_DP));
+            row.setBackground(card);
+
+            ImageView icon = new ImageView(this);
+            Bitmap bitmap = shopIcon(item);
+            if (bitmap != null) {
+                BitmapDrawable drawable = new BitmapDrawable(getResources(), bitmap);
+                drawable.setFilterBitmap(false);
+                icon.setImageDrawable(drawable);
+            }
+            icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            row.addView(icon, new LinearLayout.LayoutParams(dp(40), dp(40)));
+
+            LinearLayout text = new LinearLayout(this);
+            text.setOrientation(LinearLayout.VERTICAL);
+            text.setPadding(dp(10), 0, dp(8), 0);
+            text.addView(createText(item.getName(), 15f, UiStyle.TEXT, true, true));
+            text.addView(createText(InventoryText.rowDetail(item), 13f,
+                    UiStyle.TEXT_MUTED, false, false));
+            text.addView(createText(offer.getPrice() + " Münzen", 13f, UiStyle.GOLD,
+                    false, false));
+            row.addView(text, new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+            Button buy = createButton(offer.isSold() ? "Verkauft" : "Kaufen");
+            buy.setTextSize(15f);
+            buy.setEnabled(!offer.isSold() && coins >= offer.getPrice());
+            buy.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    if (controller.buy(merchant, index)) {
+                        fillShop(col, merchant);
+                    }
+                }
+            });
+            row.addView(buy, new LinearLayout.LayoutParams(dp(100), dp(44)));
+
+            LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+                    Math.min(dp(440), getResources().getDisplayMetrics().widthPixels - dp(24)),
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            rowLp.setMargins(0, dp(4), 0, 0);
+            col.addView(row, rowLp);
+        }
+
+        Button back = addButton(col, "Zurück", 320, 46, 8);
+        back.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                closeShopAndResume();
+            }
+        });
+    }
+
+    private Bitmap shopIcon(Item item) {
+        if (item instanceof Trank) {
+            Trank.Size size = ((Trank) item).getSize();
+            return size == Trank.Size.KLEIN ? smallPotionIcon
+                    : size == Trank.Size.MITTEL ? mediumPotionIcon : bigPotionIcon;
+        }
+        return itemIcon(item);
     }
 
     // ------------------------------------------------------------ screen flow
@@ -2341,7 +2489,8 @@ public class MainActivity extends Activity implements GameView.Listener {
         if (screen != Screen.GAME) {
             return GameState.MODE_CONTENT;
         }
-        if (pauseOpen || inventoryOpen || gameOverVisible || pausedByLifecycle) {
+        if (pauseOpen || inventoryOpen || shopOverlay != null || gameOverVisible
+                || pausedByLifecycle) {
             return GameState.MODE_GAMEPLAY_INTERRUPTIBLE;
         }
         return GameState.MODE_GAMEPLAY_UNINTERRUPTIBLE;
@@ -2470,7 +2619,8 @@ public class MainActivity extends Activity implements GameView.Listener {
     }
 
     private void showPause() {
-        if (pauseOpen || inventoryOpen || screen != Screen.GAME || gameOverVisible) {
+        if (pauseOpen || inventoryOpen || shopOverlay != null || screen != Screen.GAME
+                || gameOverVisible) {
             return;
         }
         pauseOpen = true;
@@ -2716,7 +2866,8 @@ public class MainActivity extends Activity implements GameView.Listener {
 
     @Override
     public void onMenuRequested() {
-        if (screen == Screen.GAME && !pauseOpen && !inventoryOpen && !gameOverVisible) {
+        if (screen == Screen.GAME && !pauseOpen && !inventoryOpen && shopOverlay == null
+                && !gameOverVisible) {
             showPause();
         }
     }
@@ -2754,6 +2905,14 @@ public class MainActivity extends Activity implements GameView.Listener {
                     return true;
                 }
                 return super.dispatchKeyEvent(event);
+            }
+            if (shopOverlay != null) {
+                if (action == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0
+                        && (keyCode == KeyEvent.KEYCODE_E || keyCode == KeyEvent.KEYCODE_ESCAPE
+                        || keyCode == KeyEvent.KEYCODE_BACK)) {
+                    closeShopAndResume();
+                }
+                return true;
             }
             if (inventoryOpen) {
                 if (action == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0
@@ -2807,7 +2966,10 @@ public class MainActivity extends Activity implements GameView.Listener {
                         controller.slash();
                         return true;
                     case KeyEvent.KEYCODE_E:
-                        controller.action();
+                        Merchant merchant = controller.action();
+                        if (merchant != null) {
+                            onShopRequested(merchant);
+                        }
                         return true;
                     case KeyEvent.KEYCODE_R:
                         controller.usePotion();
@@ -2905,8 +3067,9 @@ public class MainActivity extends Activity implements GameView.Listener {
     protected void onSaveInstanceState(Bundle outState) {
         boolean resumableGame = screen == Screen.GAME && !gameOverVisible && !explicitExit;
         outState.putBoolean(STATE_RESUME_ACTIVE, resumableGame);
-        outState.putInt(STATE_RESUME_STATE,
-                SessionResumePolicy.backgroundState(pauseOpen, inventoryOpen));
+        // Ein offener Laden kehrt als Pause zurück.
+        outState.putInt(STATE_RESUME_STATE, SessionResumePolicy.backgroundState(
+                pauseOpen || shopOverlay != null, inventoryOpen));
         outState.putBoolean(STATE_STORY_VISIBLE, screen == Screen.STORY);
         outState.putBoolean(STATE_HAS_STARTED_GAME, hasStartedGame);
         super.onSaveInstanceState(outState);
@@ -2922,7 +3085,8 @@ public class MainActivity extends Activity implements GameView.Listener {
         if (soundPlayer != null) {
             soundPlayer.autoPause();
         }
-        if (screen == Screen.GAME && !pauseOpen && !inventoryOpen && !gameOverVisible) {
+        if (screen == Screen.GAME && !pauseOpen && !inventoryOpen && shopOverlay == null
+                && !gameOverVisible) {
             controller.pauseGame();
             pausedByLifecycle = true;
             gameView.cancelTouches();
@@ -2933,7 +3097,8 @@ public class MainActivity extends Activity implements GameView.Listener {
         applyGameState();
         if (!explicitExit && controller != null && BackgroundSavePolicy.shouldSaveOnPause(
                 screen == Screen.GAME, gameOverVisible, controller.isGameOver())) {
-            int resumeState = SessionResumePolicy.backgroundState(pauseOpen, inventoryOpen);
+            int resumeState = SessionResumePolicy.backgroundState(
+                    pauseOpen || shopOverlay != null, inventoryOpen);
             if (controller.saveForBackground()) {
                 // commit(), nicht apply(): Marker und Spielstand liegen vor super.onPause fest.
                 markResumableSession(resumeState);
@@ -2965,7 +3130,7 @@ public class MainActivity extends Activity implements GameView.Listener {
         gameModeHandler.removeCallbacks(gameModePoll);
         gameModeHandler.postDelayed(gameModePoll, 1000L);
         if (pausedByLifecycle && screen == Screen.GAME && !pauseOpen && !inventoryOpen
-                && !gameOverVisible) {
+                && shopOverlay == null && !gameOverVisible) {
             controller.resumeGame();
             pausedByLifecycle = false;
             applyGameState();
@@ -3006,6 +3171,10 @@ public class MainActivity extends Activity implements GameView.Listener {
     public void onBackPressed() {
         if (settingsOverlay != null) {
             closeSettings();
+            return;
+        }
+        if (shopOverlay != null) {
+            closeShopAndResume();
             return;
         }
         if (inventoryOpen) {
