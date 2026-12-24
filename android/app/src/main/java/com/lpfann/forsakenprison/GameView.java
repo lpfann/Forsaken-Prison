@@ -34,6 +34,7 @@ import android.view.Display;
 import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.accessibility.AccessibilityNodeProvider;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -77,8 +78,6 @@ public final class GameView extends View implements Observer {
         void onMenuRequested();
 
         void onInventoryRequested();
-
-        void onLightingToggleRequested();
     }
 
     private static final int FIELDSIZE = ViewportMath.FIELDSIZE;
@@ -118,7 +117,7 @@ public final class GameView extends View implements Observer {
     // Haengengebliebene Masken-Anfragen (verlorenes Worker-Ergebnis) werden
     // nach diesem Timeout verworfen und beim naechsten Draw neu gestellt.
     private static final long MASK_PENDING_TIMEOUT_MS = 2000L;
-    // Additiver Kern-Glow (Bloom) direkt an der Flamme.
+    // Additiver Kern-Glow direkt an der Flamme.
     private static final float TORCH_CORE_GLOW_RADIUS_TILES = 1.1f;
     private static final float TORCH_CORE_GLOW_ALPHA = 68f;
     // Asset-Kontrast/Sättigung (einmalig als ColorMatrix auf Basiskacheln/Sprites).
@@ -304,10 +303,8 @@ public final class GameView extends View implements Observer {
     private final Paint fxPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
     private Bitmap heartIcon;
-    private Bitmap tomeIcon;
     private Bitmap daggerIcon;
     private Bitmap shieldIcon;
-    private Bitmap lvlIcon;
 
     // Caches
     private Bitmap dungeonBitmap;
@@ -381,7 +378,6 @@ public final class GameView extends View implements Observer {
     private final TextPaint logTextPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
     private final Paint controlFillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint controlStrokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint controlTextPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint arrowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint hudBgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint hudBorderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -409,6 +405,10 @@ public final class GameView extends View implements Observer {
     private float hudLayoutTopRightLeft = -1f;
 
     private final TouchControlsState touch = new TouchControlsState();
+    private final ButtonIcons buttonIcons = new ButtonIcons();
+    private final ButtonAccessibility accessibility = new ButtonAccessibility(this, touch);
+    private final XpBarAnimator xpAnimator = new XpBarAnimator();
+    private final Paint xpPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
     // Kompass-Wegweiser: rein transient, Levelidentitaet = Dungeongenerator.
     private final WaypointGuide waypointGuide = new WaypointGuide();
@@ -501,19 +501,16 @@ public final class GameView extends View implements Observer {
         hudTextPaint.setTypeface(Typeface.create(Typeface.SERIF, Typeface.BOLD));
         logTextPaint.setColor(Color.WHITE);
         logTextPaint.setTypeface(Typeface.create(Typeface.SERIF, Typeface.BOLD));
-        controlTextPaint.setColor(Color.WHITE);
-        controlTextPaint.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
-        controlTextPaint.setTextAlign(Paint.Align.CENTER);
-        hudBgPaint.setColor(0xD90A0C14);
+        hudBgPaint.setColor(UiStyle.PANEL_HUD);
         hudBorderPaint.setStyle(Paint.Style.STROKE);
-        hudBorderPaint.setColor(0x55FFFFFF);
+        hudBorderPaint.setColor(UiStyle.BORDER);
         hudBarTrackPaint.setStyle(Paint.Style.FILL);
         hudBarTrackPaint.setColor(0xFF260E12);
         hudBarFillPaint.setStyle(Paint.Style.FILL);
         hudBarFillPaint.setColor(0xFFD93434);
         hudBarHighlightPaint.setStyle(Paint.Style.FILL);
         hudBarHighlightPaint.setColor(0x33FFFFFF);
-        logBgPaint.setColor(0xDD000000);
+        logBgPaint.setColor(UiStyle.PANEL);
         controlStrokePaint.setStyle(Paint.Style.STROKE);
         addPaint.setXfermode(addMode);
         addFxPaint.setXfermode(addMode);
@@ -559,6 +556,22 @@ public final class GameView extends View implements Observer {
             shaderFrame.onHidden();
         }
         super.onDetachedFromWindow();
+    }
+
+    @Override
+    public AccessibilityNodeProvider getAccessibilityNodeProvider() {
+        return accessibility;
+    }
+
+    @Override
+    public boolean onHoverEvent(MotionEvent event) {
+        return accessibility.onHover(event) || super.onHoverEvent(event);
+    }
+
+    /** Ausloesung ueber Bedienungshilfen: einmal druecken, ohne Halte-Wiederholung. */
+    void performButtonClick(TouchControlsState.Action action) {
+        handleActionButton(action);
+        stopHoldRepeat();
     }
 
     @Override
@@ -608,11 +621,6 @@ public final class GameView extends View implements Observer {
             case INVENTORY:
                 if (listener != null) {
                     listener.onInventoryRequested();
-                }
-                break;
-            case LIGHT:
-                if (listener != null) {
-                    listener.onLightingToggleRequested();
                 }
                 break;
         }
@@ -906,10 +914,8 @@ public final class GameView extends View implements Observer {
             heartimage = decode("resources/heart.png");
             coinimage = decode("resources/coin.png");
             heartIcon = decode("resources/heart.png");
-            tomeIcon = decode("resources/tome.png");
             daggerIcon = decode("resources/dagger.png");
             shieldIcon = decode("resources/shield.png");
-            lvlIcon = decode("resources/LVL.png");
 
             playerimage = enlargePic(loadPic2D("resources/new-player.png", 64, 64), 10, 15);
             playerattackingimage = enlargePic(loadPic2D("resources/new-player-attack.png", 64, 64), 10, 15);
@@ -1417,6 +1423,8 @@ public final class GameView extends View implements Observer {
         ps.maxHp = p.getMaxhp() > 0 ? p.getMaxhp() : 100;
         ps.xp = p.getXp();
         ps.lvl = p.getLvl();
+        ps.xpPrevious = Math.max(0, p.getLevelThreshold(ps.lvl - 1));
+        ps.xpNext = p.getLevelThreshold(ps.lvl);
         ps.dmg = p.getDmg();
         ps.defence = p.getDefence();
         ps.coins = p.getCoins();
@@ -1667,6 +1675,10 @@ public final class GameView extends View implements Observer {
         float worldMs = debug ? (System.nanoTime() - worldStartNs) / 1_000_000f : -1f;
 
         long hudStartNs = debug ? System.nanoTime() : 0L;
+        if (mapRef != null && ps != null) {
+            // UI-Ebene: ueber Licht, Sichtkegel, Fog und Post-FX beider Renderpfade.
+            drawFloatingTexts(canvas, w, h, fogRef);
+        }
         drawHud(canvas, w, h, ps, nowMillis);
         drawMessageLog(canvas, w, h);
         drawControls(canvas);
@@ -1723,7 +1735,7 @@ public final class GameView extends View implements Observer {
 
     /**
      * Transparente Overlayschicht: Atmosphäre (nur bei aktiver Beleuchtung),
-     * Fog-of-War, Effekte, Animationen und Projektil. Im GPU-Pfad wird sie
+     * Fog-of-War, Animationen und Projektil. Im GPU-Pfad wird sie
      * nach der GL-Beleuchtung premultipliziert über die Szene geblendet.
      */
     private void drawWorldOverlay(Canvas canvas, char[][] mapRef, boolean[][] fogRef,
@@ -1731,7 +1743,6 @@ public final class GameView extends View implements Observer {
         if (lightingEnabled) {
             drawAtmosphere(canvas, mapRef, fogRef, nowMillis);
         }
-        drawEffects(canvas, fogRef);
         drawAnimations(canvas, collectActiveAnimations(nowMillis), nowMillis, fogRef);
         drawProjectile(canvas, System.nanoTime(), fogRef);
         drawHiddenWorld(canvas);
@@ -1895,7 +1906,7 @@ public final class GameView extends View implements Observer {
      * Overlay-Kanal. HWUI rastersiert beide DisplayLists auf der GPU in
      * external-OES-SurfaceTextures; der GL-Renderer blendet die Basis in die
      * Szene, führt die GPU-Beleuchtung aus, komponiert das Overlay darüber
-     * und übernimmt Bloom/Vignette/Korn/Niedrig-HP. Kein Software-Bitmap.
+     * und übernimmt Vignette/Korn/Niedrig-HP. Kein Software-Bitmap.
      */
     private void renderLowResWorld(char[][] mapRef, boolean[][] fogRef,
                                    int playerX, int playerY,
@@ -2881,7 +2892,7 @@ public final class GameView extends View implements Observer {
         lightDstRect.set(0f, 0f, worldW, worldH);
         canvas.drawBitmap(lightBitmap, null, lightDstRect, lightPaint);
 
-        // Additive farbige Lichtschicht (warm/kühl) + weicher Kern-Glow (Bloom).
+        // Additive farbige Lichtschicht (warm/kühl) + weicher Kern-Glow.
         if (torchesVisible) {
             for (int i = 0; i < torchTiles.size(); i++) {
                 int[] t = torchTiles.get(i);
@@ -3881,28 +3892,40 @@ public final class GameView extends View implements Observer {
         canvas.drawBitmap(bmp, null, spriteDst, spriteContrastPaint);
     }
 
-    private void drawEffects(Canvas canvas, boolean[][] fogRef) {
+    /**
+     * Schwebetexte (XP, Muenzen, Schaden, Funde) in Weltkoordinaten, aber auf
+     * der UI-Ebene. Die Sichtbarkeit entscheidet {@link FogRenderPolicy}.
+     */
+    private void drawFloatingTexts(Canvas canvas, int w, int h, boolean[][] fogRef) {
         List<EffectSnap> snaps = effectSnaps;
         if (snaps.isEmpty()) {
             return;
         }
         textPaint.setTextSize(20f);
-        textPaint.setTextAlign(Paint.Align.LEFT);
+        textPaint.setTextAlign(Paint.Align.CENTER);
+        textPaint.setStrokeWidth(4f);
+        textPaint.setStrokeJoin(Paint.Join.ROUND);
+        canvas.save();
+        canvas.clipRect(0f, 0f, w, h);
+        canvas.scale(viewportScale, viewportScale);
         for (EffectSnap e : snaps) {
-            if (!FogRenderPolicy.shouldDrawEffect(fogRef, view, e.x, e.y, FIELDSIZE)) {
+            if (!FogRenderPolicy.shouldDrawText(fogRef, e.content, e.x, e.y, FIELDSIZE)) {
                 continue;
             }
             if (e.x < viewportx - FIELDSIZE || e.x > viewportx + FIELDSIZE + worldW
                     || e.y < viewporty - FIELDSIZE || e.y > viewporty + FIELDSIZE + worldH) {
                 continue;
             }
-            int x1 = e.x - viewportx;
-            int y1 = e.y - viewporty;
+            float x = e.x - viewportx + FIELDSIZE / 2f;
+            float y = e.y - viewporty;
+            textPaint.setStyle(Paint.Style.STROKE);
+            textPaint.setColor(0xD0000000);
+            canvas.drawText(e.content, x, y, textPaint);
+            textPaint.setStyle(Paint.Style.FILL);
             textPaint.setColor(Color.rgb(e.r, e.g, e.b));
-            if (e.content != null) {
-                canvas.drawText(e.content, x1 + FIELDSIZE / 2f, y1, textPaint);
-            }
+            canvas.drawText(e.content, x, y, textPaint);
         }
+        canvas.restore();
     }
 
     /** Zeichnet einen feindlichen Pfeil samt warmem Schweif in beiden Lichtmodi. */
@@ -4201,7 +4224,83 @@ public final class GameView extends View implements Observer {
         canvas.drawText(hudSb, 0, hudSb.length(), L.hpTextLeft, baseline, hudTextPaint);
 
         drawHealthBar(canvas, L, frac, lowHp, pulse, dp);
+        drawXpBar(canvas, w, h, L, ps, now, dp);
         drawSecondaryStats(canvas, L, ps, dp);
+    }
+
+    /** Levelabzeichen, animierter XP-Balken und Blitz beim Stufenaufstieg. */
+    private void drawXpBar(Canvas canvas, int w, int h, HudLayout L, PlayerSnap ps,
+                           long now, float dp) {
+        XpProgress progress = XpProgress.of(ps.xp, ps.xpPrevious, ps.xpNext);
+        xpAnimator.update(ps.lvl, ps.xp, progress.fraction, now);
+        float flash = xpAnimator.levelFlash(now);
+        float glow = xpAnimator.gainGlow(now);
+        float blink = 0.65f + 0.35f * (float) Math.cos(now / 90.0);
+
+        float barH = L.xpHeight * 0.66f;
+        float barTop = L.xpTop + (L.xpHeight - barH) / 2f;
+        float radius = barH / 2f;
+        xpPaint.setStyle(Paint.Style.FILL);
+        xpPaint.setColor(UiStyle.XP_TRACK);
+        tempRect.set(L.xpLeft, barTop, L.xpLeft + L.xpWidth, barTop + barH);
+        canvas.drawRoundRect(tempRect, radius, radius, xpPaint);
+        float fillW = L.xpWidth * xpAnimator.shownFraction(now);
+        if (fillW > 0.5f) {
+            xpPaint.setColor(UiStyle.XP_FILL);
+            float fr = Math.min(radius, fillW / 2f);
+            tempRect.set(L.xpLeft, barTop, L.xpLeft + fillW, barTop + barH);
+            canvas.drawRoundRect(tempRect, fr, fr, xpPaint);
+            if (glow > 0f) {
+                xpPaint.setColor(Color.argb(Math.round(150f * glow), 255, 255, 255));
+                canvas.drawRoundRect(tempRect, fr, fr, xpPaint);
+            }
+        }
+        xpPaint.setStyle(Paint.Style.STROKE);
+        xpPaint.setStrokeWidth(dp);
+        xpPaint.setColor(UiStyle.BORDER);
+        tempRect.set(L.xpLeft, barTop, L.xpLeft + L.xpWidth, barTop + barH);
+        canvas.drawRoundRect(tempRect, radius, radius, xpPaint);
+
+        hudTextPaint.setTextSize(barH * 0.72f);
+        hudTextPaint.setTextAlign(Paint.Align.CENTER);
+        hudTextPaint.setColor(UiStyle.TEXT);
+        hudTextPaint.setShadowLayer(2f * dp, 0f, dp, 0xFF000000);
+        Paint.FontMetrics fm = hudTextPaint.getFontMetrics();
+        canvas.drawText(progress.label, L.xpLeft + L.xpWidth / 2f,
+                barTop + barH / 2f - (fm.ascent + fm.descent) / 2f, hudTextPaint);
+
+        float cx = L.badgeLeft + L.badgeSize / 2f;
+        float cy = L.xpTop + L.xpHeight / 2f;
+        float r = L.badgeSize / 2f * (1f + 0.25f * flash * blink);
+        xpPaint.setStyle(Paint.Style.FILL);
+        xpPaint.setColor(flash > 0f ? UiStyle.GOLD : UiStyle.SURFACE);
+        canvas.drawCircle(cx, cy, r, xpPaint);
+        xpPaint.setStyle(Paint.Style.STROKE);
+        xpPaint.setStrokeWidth(2f * dp);
+        xpPaint.setColor(UiStyle.GOLD);
+        canvas.drawCircle(cx, cy, r, xpPaint);
+        hudTextPaint.setTextSize(L.badgeSize * 0.56f);
+        hudTextPaint.setColor(flash > 0f ? UiStyle.SCREEN_BG : UiStyle.GOLD);
+        hudTextPaint.clearShadowLayer();
+        fm = hudTextPaint.getFontMetrics();
+        hudSb.setLength(0);
+        hudSb.append(ps.lvl);
+        canvas.drawText(hudSb, 0, hudSb.length(), cx, cy - (fm.ascent + fm.descent) / 2f,
+                hudTextPaint);
+        hudTextPaint.setTextAlign(Paint.Align.LEFT);
+        hudTextPaint.setColor(Color.WHITE);
+
+        if (flash > 0f) {
+            xpPaint.setStyle(Paint.Style.FILL);
+            xpPaint.setColor(Color.argb(Math.round(70f * flash * flash), 255, 210, 90));
+            canvas.drawRect(0f, 0f, w, h, xpPaint);
+            xpPaint.setStyle(Paint.Style.STROKE);
+            xpPaint.setStrokeWidth(4f * dp);
+            xpPaint.setColor(Color.argb(Math.round(255f * flash * blink), 255, 214, 100));
+            tempRect.set(L.left, L.top, L.right(), L.bottom());
+            canvas.drawRoundRect(tempRect, UiStyle.RADIUS_DP * dp, UiStyle.RADIUS_DP * dp,
+                    xpPaint);
+        }
     }
 
     private void drawHealthBar(Canvas canvas, HudLayout L, float frac,
@@ -4253,22 +4352,16 @@ public final class GameView extends View implements Observer {
         }
     }
 
-    private static final String[] HUD_STAT_LABELS = {"XP ", "LVL ", "DMG ", "DEF ", ""};
+    private static final String[] HUD_STAT_LABELS = {"DMG ", "DEF ", ""};
 
     private void appendSecondaryStat(int index, PlayerSnap ps) {
         hudSb.setLength(0);
         hudSb.append(HUD_STAT_LABELS[index]);
         switch (index) {
             case 0:
-                hudSb.append(ps.xp);
-                break;
-            case 1:
-                hudSb.append(ps.lvl);
-                break;
-            case 2:
                 hudSb.append(ps.dmg);
                 break;
-            case 3:
+            case 1:
                 hudSb.append(ps.defence);
                 break;
             default:
@@ -4280,12 +4373,8 @@ public final class GameView extends View implements Observer {
     private Bitmap secondaryStatIcon(int index) {
         switch (index) {
             case 0:
-                return tomeIcon;
-            case 1:
-                return lvlIcon;
-            case 2:
                 return daggerIcon;
-            case 3:
+            case 1:
                 return shieldIcon;
             default:
                 return coinimage;
@@ -4303,11 +4392,11 @@ public final class GameView extends View implements Observer {
         for (int attempt = 0; attempt < 4; attempt++) {
             hudTextPaint.setTextSize(textSize);
             total = 0f;
-            for (int i = 0; i < 5; i++) {
+            for (int i = 0; i < HUD_STAT_LABELS.length; i++) {
                 appendSecondaryStat(i, ps);
                 total += icon + iconTextGap
                         + hudTextPaint.measureText(hudSb, 0, hudSb.length());
-                if (i < 4) {
+                if (i < HUD_STAT_LABELS.length - 1) {
                     total += gap;
                 }
             }
@@ -4321,7 +4410,7 @@ public final class GameView extends View implements Observer {
         Paint.FontMetrics fm = hudTextPaint.getFontMetrics();
         float baseline = L.secondaryCenterY - (fm.ascent + fm.descent) / 2f;
         float x = L.left + L.padding;
-        for (int i = 0; i < 5; i++) {
+        for (int i = 0; i < HUD_STAT_LABELS.length; i++) {
             Bitmap iconBmp = secondaryStatIcon(i);
             if (iconBmp != null) {
                 float aspect = iconBmp.getWidth() / (float) iconBmp.getHeight();
@@ -4341,7 +4430,7 @@ public final class GameView extends View implements Observer {
             appendSecondaryStat(i, ps);
             canvas.drawText(hudSb, 0, hudSb.length(), x, baseline, hudTextPaint);
             x += hudTextPaint.measureText(hudSb, 0, hudSb.length());
-            if (i < 4) {
+            if (i < HUD_STAT_LABELS.length - 1) {
                 x += gap;
             }
         }
@@ -4367,6 +4456,15 @@ public final class GameView extends View implements Observer {
         Paint.FontMetrics fm = logTextPaint.getFontMetrics();
         float lineH = (fm.descent - fm.ascent) * 1.1f;
         float pad = 5f * density;
+        // Nie ins Steuerkreuz hineinragen: notfalls aeltere Zeilen weglassen.
+        float room = touch.getDpadCy() - touch.getDpadRadius() - top - 2f * pad;
+        int fit = Math.max(0, (int) (room / lineH));
+        if (fit == 0) {
+            return;
+        }
+        if (lines.size() > fit) {
+            lines = lines.subList(lines.size() - fit, lines.size());
+        }
 
         String[] ellipsized = new String[lines.size()];
         float maxLineW = 0;
@@ -4377,7 +4475,8 @@ public final class GameView extends View implements Observer {
             maxLineW = Math.max(maxLineW, logTextPaint.measureText(ellipsized[i]));
         }
         tempRect.set(left, top, left + maxLineW + pad * 2, top + lineH * lines.size() + pad * 2);
-        canvas.drawRoundRect(tempRect, 5f * density, 5f * density, logBgPaint);
+        canvas.drawRoundRect(tempRect, UiStyle.RADIUS_DP * density,
+                UiStyle.RADIUS_DP * density, logBgPaint);
         float baseline = top + pad - fm.ascent;
         for (int i = 0; i < lines.size(); i++) {
             long remaining = MESSAGE_TTL_MS - lines.get(i).getAgeMillis();
@@ -4395,24 +4494,20 @@ public final class GameView extends View implements Observer {
     private void drawControls(Canvas canvas) {
         drawDpad(canvas);
         drawRoundButton(canvas, touch.getAttackCx(), touch.getAttackCy(), touch.getAttackRadius(),
-                "Angriff", touch.isButtonPressed(TouchControlsState.Action.ATTACK));
+                TouchControlsState.Action.ATTACK);
         drawRoundButton(canvas, touch.getActionCx(), touch.getActionCy(), touch.getActionRadius(),
-                "Aktion", touch.isButtonPressed(TouchControlsState.Action.ACTION));
+                TouchControlsState.Action.ACTION);
         drawRoundButton(canvas, touch.getPotionCx(), touch.getPotionCy(), touch.getPotionRadius(),
-                "Trank", touch.isButtonPressed(TouchControlsState.Action.POTION));
+                TouchControlsState.Action.POTION);
         drawRoundButton(canvas, touch.getShootCx(), touch.getShootCy(), touch.getShootRadius(),
-                "Schuss", touch.isButtonPressed(TouchControlsState.Action.SHOOT));
+                TouchControlsState.Action.SHOOT);
         drawRoundButton(canvas, touch.getSlashCx(), touch.getSlashCy(), touch.getSlashRadius(),
-                "Feger", touch.isButtonPressed(TouchControlsState.Action.SLASH));
-        drawTopRightButton(canvas, touch.getLightLeft(), touch.getLightTop(),
-                touch.getLightRight(), touch.getLightBottom(), "Licht",
-                TouchControlsState.Action.LIGHT);
+                TouchControlsState.Action.SLASH);
         drawTopRightButton(canvas, touch.getInventoryLeft(), touch.getInventoryTop(),
-                touch.getInventoryRight(), touch.getInventoryBottom(), "Inventar",
+                touch.getInventoryRight(), touch.getInventoryBottom(),
                 TouchControlsState.Action.INVENTORY);
         drawTopRightButton(canvas, touch.getMenuLeft(), touch.getMenuTop(),
-                touch.getMenuRight(), touch.getMenuBottom(), "Menü",
-                TouchControlsState.Action.MENU);
+                touch.getMenuRight(), touch.getMenuBottom(), TouchControlsState.Action.MENU);
     }
 
     private void drawDpad(Canvas canvas) {
@@ -4488,55 +4583,34 @@ public final class GameView extends View implements Observer {
         canvas.drawPath(arrowPath, controlFillPaint);
     }
 
-    private void drawRoundButton(Canvas canvas, float cx, float cy, float r, String label, boolean pressed) {
+    private void drawRoundButton(Canvas canvas, float cx, float cy, float r,
+                                 TouchControlsState.Action action) {
         if (r <= 0) {
             return;
         }
+        boolean pressed = touch.isButtonPressed(action);
         controlFillPaint.setStyle(Paint.Style.FILL);
-        controlFillPaint.setColor(pressed ? 0xCCB75916 : 0x88000000);
+        controlFillPaint.setColor(pressed ? UiStyle.CONTROL_PRESSED : UiStyle.CONTROL_FILL);
         canvas.drawCircle(cx, cy, r, controlFillPaint);
-        controlStrokePaint.setStrokeWidth((pressed ? 2.5f : 1.5f) * density);
-        controlStrokePaint.setColor(pressed ? 0xFFFFFFFF : 0xAAFFFFFF);
+        controlStrokePaint.setStrokeWidth((pressed ? 2.5f : UiStyle.STROKE_DP) * density);
+        controlStrokePaint.setColor(pressed ? UiStyle.TEXT : UiStyle.CONTROL_BORDER);
         canvas.drawCircle(cx, cy, r, controlStrokePaint);
-
-        float textSize = r * 0.46f;
-        controlTextPaint.setTextSize(textSize);
-        float maxW = r * 1.6f;
-        float tw = controlTextPaint.measureText(label);
-        if (tw > maxW && tw > 0) {
-            textSize = Math.max(8f * density, textSize * maxW / tw);
-            controlTextPaint.setTextSize(textSize);
-        }
-        Paint.FontMetrics fm = controlTextPaint.getFontMetrics();
-        float baseline = cy - (fm.ascent + fm.descent) / 2f;
-        canvas.drawText(label, cx, baseline, controlTextPaint);
+        buttonIcons.draw(canvas, action, cx, cy, r * (pressed ? 1.02f : 1.12f));
     }
 
     private void drawTopRightButton(Canvas canvas, float l, float t, float r, float b,
-                                    String label, TouchControlsState.Action action) {
+                                    TouchControlsState.Action action) {
         boolean pressed = touch.isButtonPressed(action);
-        boolean dimmed = action == TouchControlsState.Action.LIGHT && !lightingEnabled;
+        float radius = UiStyle.RADIUS_DP * density;
         tempRect.set(l, t, r, b);
         controlFillPaint.setStyle(Paint.Style.FILL);
-        controlFillPaint.setColor(pressed ? 0xCCB75916 : (dimmed ? 0x55000000 : 0x99000000));
-        canvas.drawRoundRect(tempRect, 6f * density, 6f * density, controlFillPaint);
-        controlStrokePaint.setStrokeWidth(1.5f * density);
-        controlStrokePaint.setColor(dimmed ? 0x55FFFFFF : 0xAAFFFFFF);
-        canvas.drawRoundRect(tempRect, 6f * density, 6f * density, controlStrokePaint);
-
-        float textSize = (b - t) * 0.42f;
-        controlTextPaint.setColor(dimmed ? 0x88FFFFFF : Color.WHITE);
-        controlTextPaint.setTextSize(textSize);
-        float maxW = (r - l) * 0.8f;
-        float tw = controlTextPaint.measureText(label);
-        if (tw > maxW && tw > 0) {
-            textSize = Math.max(8f * density, textSize * maxW / tw);
-            controlTextPaint.setTextSize(textSize);
-        }
-        Paint.FontMetrics fm = controlTextPaint.getFontMetrics();
-        float baseline = (t + b) / 2f - (fm.ascent + fm.descent) / 2f;
-        canvas.drawText(label, (l + r) / 2f, baseline, controlTextPaint);
-        controlTextPaint.setColor(Color.WHITE);
+        controlFillPaint.setColor(pressed ? UiStyle.CONTROL_PRESSED : UiStyle.CONTROL_FILL);
+        canvas.drawRoundRect(tempRect, radius, radius, controlFillPaint);
+        controlStrokePaint.setStrokeWidth((pressed ? 2.5f : UiStyle.STROKE_DP) * density);
+        controlStrokePaint.setColor(pressed ? UiStyle.TEXT : UiStyle.CONTROL_BORDER);
+        canvas.drawRoundRect(tempRect, radius, radius, controlStrokePaint);
+        buttonIcons.draw(canvas, action, (l + r) / 2f, (t + b) / 2f,
+                (b - t) * (pressed ? 0.54f : 0.6f));
     }
 
     // --------------------------------------------------------------- snapshots
@@ -4573,6 +4647,8 @@ public final class GameView extends View implements Observer {
         int maxHp;
         int xp;
         int lvl;
+        int xpPrevious;
+        int xpNext;
         int dmg;
         int defence;
         int coins;

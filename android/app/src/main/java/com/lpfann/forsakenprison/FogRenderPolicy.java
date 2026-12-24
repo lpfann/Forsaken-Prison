@@ -59,6 +59,23 @@ public final class FogRenderPolicy {
                 px / size + 1f, py / size + 1f);
     }
 
+    /**
+     * Schwebetexte liegen ueber Fog und Licht und duerfen deshalb nichts
+     * Verdecktes verraten: Belohnungen, die der Spieler selbst ausgeloest hat,
+     * erscheinen immer; Schadenszahlen nur, wenn ihre Ursprungskachel sichtbar
+     * ist. Der Text steigt hoechstens eine halbe Kachel ueber den Ursprung.
+     */
+    public static boolean shouldDrawText(boolean[][] currentFog, String text, int px, int py,
+                                         int tileSize) {
+        if (text == null) {
+            return false;
+        }
+        if (text.startsWith("+") || text.endsWith(" gefunden") || text.equals("LEVEL UP!")) {
+            return true;
+        }
+        return isCurrentlyVisible(currentFog, px / tileSize, (py + tileSize / 2) / tileSize);
+    }
+
     private static boolean isCurrentlyVisible(boolean[][] currentFog, int x, int y) {
         return contains(currentFog, x, y) && !currentFog[y][x];
     }

@@ -21,11 +21,11 @@ import android.view.View;
  */
 final class InventoryDollView extends View {
 
-    private static final int COLOR_BACKDROP_TOP = 0xFF2A2018;
-    private static final int COLOR_BACKDROP_BOTTOM = 0xFF120D09;
-    private static final int COLOR_GOLD = 0xFFB78A4A;
-    private static final int COLOR_GOLD_BRIGHT = 0xFFE7C27A;
-    private static final int COLOR_PEDESTAL = 0xFF3B2B1D;
+    private static final int COLOR_BACKDROP_TOP = UiStyle.SURFACE;
+    private static final int COLOR_BACKDROP_BOTTOM = UiStyle.SCREEN_BG;
+    private static final int COLOR_GOLD = UiStyle.BORDER;
+    private static final int COLOR_GOLD_BRIGHT = UiStyle.GOLD;
+    private static final int COLOR_PEDESTAL = UiStyle.BORDER_DIM;
 
     private Bitmap sprite;
     private int tier = ArmorVisual.TIER_NONE;

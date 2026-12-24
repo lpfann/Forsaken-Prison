@@ -45,16 +45,6 @@ public class ShaderPipelineMathTest {
     }
 
     @Test
-    public void halfResRoundsDownWithMinimumOne() {
-        assertEquals(1, ShaderPipelineMath.halfRes(0));
-        assertEquals(1, ShaderPipelineMath.halfRes(1));
-        assertEquals(1, ShaderPipelineMath.halfRes(3));
-        assertEquals(2, ShaderPipelineMath.halfRes(4));
-        assertEquals(482, ShaderPipelineMath.halfRes(964));
-        assertEquals(200, ShaderPipelineMath.halfRes(400));
-    }
-
-    @Test
     public void lowHpAmountIsZeroAboveThresholdOrDead() {
         assertEquals(0f, ShaderPipelineMath.lowHpAmount(36f, 100f, 1234L), 0.0001f);
         assertEquals(0f, ShaderPipelineMath.lowHpAmount(100f, 100f, 1234L), 0.0001f);
