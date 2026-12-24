@@ -7,6 +7,22 @@ die Ressourcen unter `../src/resources` werden als Assets unter
 `resources/...` verpackt. Es gibt keine AndroidX- oder Drittanbieter-Abhängigkeiten
 (nur JUnit für Unit-Tests).
 
+## Version 1.11.0 – Neuerungen
+
+- **Sitzung automatisch fortsetzen**: robustes Auto-Resume nach Hintergrund
+  oder Prozess-Ende, Speichern atomar.
+- **Physikalisch gedämpfter Heldenlichtkegel**: normalisierter quadratischer
+  Abfall (inverses Quadrat) plus Lambert-Wandantwort.
+- **Feger**: Fähigkeit mit breitem Frontalschlag, trifft bis zu 3 Gegner.
+- **Erinnernder Nebel des Krieges**: gesehene Räume bleiben schwach sichtbar,
+  aktive Entitäten bleiben bis zur erneuten Beobachtung verborgen.
+- **Kompass-Wegweiser**: Pfeil zur entdeckten Treppe (nach kurzer Verzögerung /
+  sobald der Schlüssel gefunden ist) bzw. zum fehlenden Schlüssel nach
+  3 Minuten; Schlüssel-/Treppen-Symbol oben im HUD.
+- **Weltereignisse und Pfeiltreffer** werden im selben Tick in konsistenter
+  Reihenfolge verarbeitet.
+- 340 Unit-Tests grün.
+
 ## Version 1.10.1 – Funktionen im Überblick
 
 - **ANR-Fix im GPU-Welt-Handoff + 120-Hz-Backpressure**:
