@@ -142,8 +142,7 @@ public class Controller implements EventListener,Runnable{
 
 
                 model.computeDelta();
-                model.doSpiellogik();
-                model.moveNPCs();
+                model.runTick();
 
 
                 synchronized (this) {
