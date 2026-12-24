@@ -121,7 +121,7 @@ public class MainModel implements Subject, Serializable, Cloneable {
            visitedRooms.clear();
            dungeon.addEntities();
            entities.addAll(dungeon.getEntitiesinLevel());
-           player.setstartposition(2, 2, breite-2, hoehe-2);
+           dungeon.placePlayer(player);
            entities.add(player);
            visitedRooms.add(player.findRoomLocation());
            initFogofwar();

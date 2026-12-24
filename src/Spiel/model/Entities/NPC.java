@@ -235,67 +235,76 @@ public abstract class NPC implements Movable, Serializable {
    }
 
    /**
-    * Platzieren des NPC im Bereich von xy bis xy+breite/hoehe
+    * Platzieren des NPC im Bereich von xy bis xy+breite/hoehe. Ist dort nichts
+    * frei, wird irgendeine freie Bodenkachel der Karte genommen.
     *
     * @param x1 Obere Linke Ecke x-Wert
     * @param y1 Obere Linke Ecke y-Wert
     * @param w Breite des Bereichs wo NPC platziert werden soll
     * @param h Höhe des Bereichs wo NPC platziert werden soll
+    * @return false nur wenn die Karte keine freie Kachel hat
     */
-   public void setstartposition(int x1, int y1, int w, int h) {
-      boolean fertig = false;
-      while (!fertig) {
-         int xx = Spiel.model.UtilFunctions.randomizer(x1, (x1 + w - 1));
-         int yy = Spiel.model.UtilFunctions.randomizer(y1, (y1 + h - 1));
-         if (main.map[yy][xx] == ' ') {
-            this.x = xx * FIELDSIZE;
-            this.y = yy * FIELDSIZE;
-            this.targetx = this.x;
-            this.targety = this.y;
-
-            main.map[yy][xx] = this.icon;
-            fertig = true;
-         }
-
-
-      }
-
-
+   public boolean setstartposition(int x1, int y1, int w, int h) {
+      return placeWithin(x1, y1, w, h, null, false)
+              || placeWithin(0, 0, main.map[0].length, main.map.length, null, false);
    }
 
    /**
     * Platzieren des NPC im Bereich von xy bis xy+breite/hoehe , mit Abfrage ob
-    * NPC andere Objekte blockiert
+    * NPC andere Objekte blockiert. Findet sich kein solcher Platz, werden die
+    * Bedingungen gelockert; der Bereich wird nie verlassen.
     *
     * @param x1 Obere Linke Ecke x-Wert
     * @param y1 Obere Linke Ecke y-Wert
     * @param w Breite des Bereichs wo NPC platziert werden soll
     * @param h Höhe des Bereichs wo NPC platziert werden soll
     * @param ent Liste von Objekten die nicht blockiert werden sollen
+    * @return false wenn im Bereich nichts frei ist (NPC nicht platziert)
     */
-   public void setstartpositionWithNPCcheck(int x1, int y1, int w, int h, LinkedList<NPC> ent) {
-      boolean fertig = false;
-      for (int i = 0; i < x1 * y1; i++) {
+   public boolean setstartpositionWithNPCcheck(int x1, int y1, int w, int h, LinkedList<NPC> ent) {
+      return placeWithin(x1, y1, w, h, ent, true)
+              || placeWithin(x1, y1, w, h, null, true)
+              || placeWithin(x1, y1, w, h, null, false);
+   }
 
-         while (!fertig) {
-            int xx = Spiel.model.UtilFunctions.randomizer(x1, (x1 + w - 1));
-            int yy = Spiel.model.UtilFunctions.randomizer(y1, (y1 + h - 1));
-
-            if (main.map[yy][xx] == ' ' && notinFrontofDoor(xx, yy) && noOtheNpcs(xx * FIELDSIZE, yy * FIELDSIZE, ent)) {
-               this.x = xx * FIELDSIZE;
-               this.y = yy * FIELDSIZE;
-               this.targetx = this.x;
-               this.targety = this.y;
-
-               main.map[yy][xx] = this.icon;
-               fertig = true;
-               break;
-            }
-
+   /** Begrenzt viele Zufallsversuche, danach vollständige Suche. */
+   private boolean placeWithin(int x1, int y1, int w, int h, LinkedList<NPC> ent,
+                               boolean keepDoorsFree) {
+      int left = Math.max(0, x1);
+      int top = Math.max(0, y1);
+      int width = Math.min(main.map[0].length, x1 + w) - left;
+      int height = Math.min(main.map.length, y1 + h) - top;
+      if (width <= 0 || height <= 0) {
+         return false;
+      }
+      Random random = new Random();
+      int cells = width * height;
+      for (int i = 0; i < 32; i++) {
+         if (tryPlace(left + random.nextInt(width), top + random.nextInt(height), ent, keepDoorsFree)) {
+            return true;
          }
       }
+      int offset = random.nextInt(cells);
+      for (int i = 0; i < cells; i++) {
+         int cell = (offset + i) % cells;
+         if (tryPlace(left + cell % width, top + cell / width, ent, keepDoorsFree)) {
+            return true;
+         }
+      }
+      return false;
+   }
 
-
+   private boolean tryPlace(int xx, int yy, LinkedList<NPC> ent, boolean keepDoorsFree) {
+      if (main.map[yy][xx] != ' ' || (keepDoorsFree && !notinFrontofDoor(xx, yy))
+              || (ent != null && !noOtheNpcs(xx * FIELDSIZE, yy * FIELDSIZE, ent))) {
+         return false;
+      }
+      this.x = xx * FIELDSIZE;
+      this.y = yy * FIELDSIZE;
+      this.targetx = this.x;
+      this.targety = this.y;
+      main.map[yy][xx] = this.icon;
+      return true;
    }
 
    /**
@@ -480,27 +489,8 @@ public abstract class NPC implements Movable, Serializable {
     * @return
     */
    public boolean notinFrontofDoor(int x, int y) {
-      if (main.map[y - 1][x] == 'D') {
-         return false;
-
-      }
-
-      if (main.map[y + 1][x] == 'D') {
-         return false;
-
-      }
-
-      if (main.map[y][x + 1] == 'D') {
-         return false;
-
-      }
-
-      if (main.map[y][x - 1] == 'D') {
-         return false;
-
-      }
-
-      return true;
+      return !isDoorTile(x, y - 1) && !isDoorTile(x, y + 1)
+              && !isDoorTile(x + 1, y) && !isDoorTile(x - 1, y);
 
 
 
@@ -512,6 +502,10 @@ public abstract class NPC implements Movable, Serializable {
            return 1;
        }
        return 0;
+   }
+
+   private boolean isDoorTile(int x, int y) {
+      return inMap(x, y) && main.map[y][x] == 'D';
    }
 
    /**
@@ -560,7 +554,8 @@ public abstract class NPC implements Movable, Serializable {
     */
    public NPC enemyInFront() {
 
-      for (int i = 0; i < getRoom().getEntities().size(); i++) {
+      // In Fluren gibt es keinen Raum.
+      for (int i = 0; getRoom() != null && i < getRoom().getEntities().size(); i++) {
          NPC e = getRoom().getEntities().get(i);
          if (e.getX() / FIELDSIZE == fieldinFront(1)[0] && e.getY() / FIELDSIZE == fieldinFront(1)[1] && (e instanceof Monster || e instanceof Player)) {
             return e;
@@ -674,10 +669,8 @@ public abstract class NPC implements Movable, Serializable {
       getMain().notifyObserver(Observer.sounds.enemydead);
 
       //Aus Raum löschen
-      try {
+      if (this.room != null) {
          this.room.getEntities().remove(this);
-      } catch (NullPointerException e) {
-         e.printStackTrace();
       }
 
 

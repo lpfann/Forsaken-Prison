@@ -42,7 +42,7 @@ public final class Player extends NPC implements Attackble {
       setDefence(0);
       lvl = 1;
       setXp(0);
-      setstartposition(2, 2, main.getBreite() - 2, main.getHoehe() - 2);
+      main.getDungeon().placePlayer(this);
       findRoomLocation();
       getMain().getVisitedRooms().add(getRoom());
 

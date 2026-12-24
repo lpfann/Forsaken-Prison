@@ -202,7 +202,13 @@ public final class DungeonProps {
         if (!adjacentToWall(map, x, y)) {
             return false;
         }
-        return !nearDoor(map, x, y);
+        if (nearDoor(map, x, y)) {
+            return false;
+        }
+        // Schmale Flure und Torbögen samt Vorfeld bleiben frei.
+        return !DungeonDecor.isPassage(map, x, y)
+                && !DungeonDecor.isPassage(map, x - 1, y) && !DungeonDecor.isPassage(map, x + 1, y)
+                && !DungeonDecor.isPassage(map, x, y - 1) && !DungeonDecor.isPassage(map, x, y + 1);
     }
 
     private static boolean isWallPropCandidate(char[][] map, int x, int y,
@@ -210,7 +216,7 @@ public final class DungeonProps {
         if (tileAt(map, x, y) != '*') {
             return false;
         }
-        if (!adjacentToFloor(map, x, y)) {
+        if (!adjacentToFloor(map, x, y) || DungeonDecor.isPillar(map, x, y)) {
             return false;
         }
         if (nearDoor(map, x, y)) {
