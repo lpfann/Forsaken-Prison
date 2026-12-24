@@ -7,6 +7,14 @@ die Ressourcen unter `../src/resources` werden als Assets unter
 `resources/...` verpackt. Es gibt keine AndroidX- oder Drittanbieter-Abhängigkeiten
 (nur JUnit für Unit-Tests).
 
+## Version 1.15.0 – Kampf, Fertigkeiten, Bosse und Vermächtnis
+
+- Ausweichrolle, Rückstoß, kritische Treffer, unterschiedliches Gegnerverhalten.
+- Fertigkeitenbaum (Kämpfer, Jäger, Überlebender), aktive Fertigkeiten mit Mana.
+- Boss alle 5 Ebenen mit verschlossener Truhe, ein Zwischenboss pro Ebene.
+- Deutlich seltenere Truhen und Beute.
+- Seelensteine, dauerhafte Verbesserungen und Rekorde.
+
 ## Version 1.14.0 – Karte und Orientierung
 
 - Karte (Symbol oben rechts) mit hervorgehobenen unerkundeten Wegen.
