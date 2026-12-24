@@ -2615,6 +2615,9 @@ public class MainActivity extends Activity implements GameView.Listener {
                     case KeyEvent.KEYCODE_B:
                         controller.shootBow();
                         return true;
+                    case KeyEvent.KEYCODE_F:
+                        controller.slash();
+                        return true;
                     case KeyEvent.KEYCODE_E:
                         controller.action();
                         return true;

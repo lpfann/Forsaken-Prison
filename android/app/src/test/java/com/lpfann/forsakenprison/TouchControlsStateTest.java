@@ -386,4 +386,64 @@ public class TouchControlsStateTest {
         assertEquals(1, upActions.size());
         assertEquals(TouchControlsState.Action.ATTACK, upActions.get(0));
     }
+
+    @Test
+    public void slashButtonIsDistinctAndPressReleaseWorks() {
+        assertEquals(TouchControlsState.Action.SLASH,
+                state.hitTestButton(state.getSlashCx(), state.getSlashCy()));
+        assertTrue(state.getSlashCx() < state.getPotionCx());
+        assertEquals(state.getPotionCy(), state.getSlashCy(), 0.001f);
+        assertEquals(state.getPotionRadius(), state.getSlashRadius(), 0.001f);
+
+        state.onPointerDown(50, state.getSlashCx(), state.getSlashCy());
+        assertEquals(1, downActions.size());
+        assertEquals(TouchControlsState.Action.SLASH, downActions.get(0));
+        assertTrue(state.isButtonPressed(TouchControlsState.Action.SLASH));
+        assertFalse(state.isButtonPressed(TouchControlsState.Action.ATTACK));
+
+        state.onPointerUp(50, state.getSlashCx(), state.getSlashCy());
+        assertFalse(state.isButtonPressed(TouchControlsState.Action.SLASH));
+        assertEquals(TouchControlsState.Action.SLASH, upActions.get(0));
+    }
+
+    @Test
+    public void slashButtonGeometryStaysDisjointAcrossViewports() {
+        int[][] viewports = {
+                {1000, 600, 2},
+                {1280, 720, 2},
+                {2400, 1080, 3},
+                {640, 360, 1}
+        };
+        for (int[] vp : viewports) {
+            TouchControlsState s = new TouchControlsState();
+            s.configure(vp[0], vp[1], 0, 0, 0, 0, vp[2]);
+            assertEquals(TouchControlsState.Action.SLASH,
+                    s.hitTestButton(s.getSlashCx(), s.getSlashCy()));
+            assertEquals(TouchControlsState.Action.SHOOT,
+                    s.hitTestButton(s.getShootCx(), s.getShootCy()));
+            assertEquals(TouchControlsState.Action.POTION,
+                    s.hitTestButton(s.getPotionCx(), s.getPotionCy()));
+
+            float[][] circles = {
+                    {s.getAttackCx(), s.getAttackCy(), s.getAttackRadius()},
+                    {s.getActionCx(), s.getActionCy(), s.getActionRadius()},
+                    {s.getPotionCx(), s.getPotionCy(), s.getPotionRadius()},
+                    {s.getShootCx(), s.getShootCy(), s.getShootRadius()},
+                    {s.getSlashCx(), s.getSlashCy(), s.getSlashRadius()}
+            };
+            for (int i = 0; i < circles.length; i++) {
+                for (int j = i + 1; j < circles.length; j++) {
+                    float dx = circles[i][0] - circles[j][0];
+                    float dy = circles[i][1] - circles[j][1];
+                    double distance = Math.sqrt(dx * dx + dy * dy);
+                    assertTrue("Aktionskreise " + i + "/" + j + " ueberlappen",
+                            distance > circles[i][2] + circles[j][2]);
+                }
+            }
+            float dpadDx = s.getSlashCx() - s.getDpadCx();
+            float dpadDy = s.getSlashCy() - s.getDpadCy();
+            assertTrue(Math.sqrt(dpadDx * dpadDx + dpadDy * dpadDy)
+                    > s.getSlashRadius() + s.getDpadRadius());
+        }
+    }
 }

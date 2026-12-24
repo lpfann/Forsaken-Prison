@@ -13,7 +13,7 @@ public interface Observer {
         entities,playerstats,fps,fogofwar,gameover
     }
     enum sounds{
-       enemyhit,playerhit,enemydead,dooropen,levelup,chestopen,walkingon,walkingoff,bowshot
+       enemyhit,playerhit,enemydead,dooropen,levelup,chestopen,walkingon,walkingoff,bowshot,slash
 
     }
 

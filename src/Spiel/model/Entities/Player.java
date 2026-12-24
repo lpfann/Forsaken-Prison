@@ -6,7 +6,9 @@ import Spiel.model.Entities.Items.Armor.Armor;
 import Spiel.model.Entities.Items.Armor.Armor.Armortype;
 import Spiel.model.MainModel;
 import Spiel.model.RGB;
+import Spiel.model.SlashTargeting;
 import java.util.LinkedList;
+import java.util.List;
 
 /**
  * Klasse für den Spieler
@@ -128,6 +130,32 @@ public final class Player extends NPC implements Attackble {
 
 
 
+   }
+
+   /**
+    * Breiter Feger durch zwei dreifeldrige Frontreihen (Reichweite zwei),
+    * höchstens drei Ziele. Schaden, Verteidigung, Tod und Beute verwenden
+    * den normalen Nahkampf; der normale Angriffs-Cooldown gilt ebenfalls.
+    */
+   public void slash() {
+      double attackspeed = (getWeapon() != null) ? getWeapon().getAttackspeed() : 1;
+      if (getDelay() * attackspeed <= 500) {
+         return;
+      }
+      setDelay(0);
+      List<Monster> targets = SlashTargeting.selectTargets(getMain(), this);
+      setAttacking(true);
+      getMain().notifyObserver(Observer.transEnum.playerstats);
+      getMain().notifyObserver(Observer.sounds.slash);
+      for (Monster monster : targets) {
+         attack(monster);
+         if (monster.getHp() <= 0) {
+            setXp(getXp() + monster.getXp());
+            getMain().effects.add(new Effect(getX() / getFIELDSIZE(), getY() / getFIELDSIZE(),
+                    getMain(), "+" + monster.getXp() + " XP", RGB.YELLOW, 1000));
+         }
+      }
+      getMain().notifyObserver(Observer.transEnum.playerstats);
    }
 
    /**
