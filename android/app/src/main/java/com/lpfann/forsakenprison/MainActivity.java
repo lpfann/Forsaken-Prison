@@ -1999,7 +1999,7 @@ public class MainActivity extends Activity implements GameView.Listener {
             item.setGravity(Gravity.CENTER_VERTICAL);
             item.addView(new DungeonMapView.Swatch(this, entries[i]),
                     new LinearLayout.LayoutParams(dp(16), dp(16)));
-            TextView label = createText(entries[i].label, 12f, UiStyle.TEXT_MUTED,
+            TextView label = createText(entries[i].label(snapshot.keyFound), 12f, UiStyle.TEXT_MUTED,
                     false, false);
             label.setPadding(dp(5), dp(1), 0, dp(1));
             item.addView(label);

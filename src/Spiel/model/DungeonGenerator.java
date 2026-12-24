@@ -499,6 +499,10 @@ public class DungeonGenerator implements Serializable {
     *
     * @return Die Treppe ins nächste Level
     */
+   void setStairs(Stairs stairs) {
+      this.stairs = stairs;
+   }
+
    public Stairs getStairs() {
       return stairs;
    }

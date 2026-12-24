@@ -124,6 +124,7 @@ public class MainModel implements Subject, Serializable, Cloneable {
            dungeon.placePlayer(player);
            entities.add(player);
            visitedRooms.add(player.findRoomLocation());
+           ensureKeyAndStairs();
            initFogofwar();
            updateFogofWar();
            this.setFogofwarrepaint(true);
@@ -135,6 +136,24 @@ public class MainModel implements Subject, Serializable, Cloneable {
         }
 
 
+
+        /**
+         * Sicherheitsnetz: stellt fehlende Treppe und fehlenden oder
+         * unerreichbaren Schlüssel wieder her.
+         *
+         * @return true wenn etwas neu angelegt wurde
+         */
+        public boolean ensureKeyAndStairs() {
+                if (dungeon == null || player == null || map == null) {
+                        return false;
+                }
+                boolean repaired = new LevelRepair(this, dungeon).run();
+                if (repaired) {
+                        dungeonrepaint = true;
+                        fogofwarrepaint = true;
+                }
+                return repaired;
+        }
 
         private void initFogofwar() {
                 currentFogofwar = null;

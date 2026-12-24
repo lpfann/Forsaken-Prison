@@ -27,6 +27,17 @@ public class MapSnapshotTest {
     }
 
     @Test
+    public void legendSaysWhenTheKeyIsAlreadyOwned() {
+        MainModel model = new MainModel();
+        assertFalse(MapSnapshot.of(model).keyFound);
+        model.getDungeon().getStairs().setLocked(false);
+        assertTrue(MapSnapshot.of(model).keyFound);
+        assertEquals("Schlüssel", DungeonMapView.Legend.KEY.label(false));
+        assertEquals("Schlüssel gefunden", DungeonMapView.Legend.KEY.label(true));
+        assertEquals("Treppe", DungeonMapView.Legend.STAIRS.label(true));
+    }
+
+    @Test
     public void unexploredTerrainStaysUnknown() {
         MapSnapshot s = build(new String[]{"*** ", "* D "}, new String[]{"..  ", "..  "});
         assertEquals(MapSnapshot.WALL, s.cell(0, 0));

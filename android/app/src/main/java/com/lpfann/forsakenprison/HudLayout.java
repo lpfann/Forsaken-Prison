@@ -26,6 +26,11 @@ public final class HudLayout {
     public final float hpTextSize;
     public final float heroCenterY;
 
+    /** Schlüsselanzeige rechtsbündig in der Herzzeile. */
+    public final float keyLeft;
+    public final float keyTop;
+    public final float keySize;
+
     public final float barLeft;
     public final float barTop;
     public final float barWidth;
@@ -61,6 +66,9 @@ public final class HudLayout {
         this.heroCenterY = this.heartTop + heartSize / 2f;
         this.hpTextLeft = this.heartLeft + heartSize + heroGap;
         this.hpTextSize = hpTextSize;
+        this.keySize = heartSize * 0.8f;
+        this.keyLeft = left + width - padding - this.keySize;
+        this.keyTop = this.heroCenterY - this.keySize / 2f;
         this.barLeft = left + padding;
         this.barTop = this.heartTop + heartSize + rowGap;
         this.barWidth = Math.max(0f, width - padding * 2f);

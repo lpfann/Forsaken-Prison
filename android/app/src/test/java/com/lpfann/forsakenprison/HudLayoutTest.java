@@ -33,6 +33,10 @@ public class HudLayoutTest {
         assertTrue(L.secondaryCenterY > L.secondaryTop);
         assertTrue(L.secondaryTop + L.secondaryHeight <= L.bottom() + EPS);
         assertEquals(L.top + L.height, L.bottom(), EPS);
+        assertTrue("key slot in heart row", L.keyLeft > L.hpTextLeft
+                && L.keyLeft + L.keySize <= L.left + L.width - L.padding + EPS
+                && L.keyTop >= L.heartTop - EPS
+                && L.keyTop + L.keySize <= L.barTop + EPS);
         assertTrue("heart size dp", L.heartSize / density >= 27.9f
                 && L.heartSize / density <= 32.1f);
         assertTrue("hp text dp", L.hpTextSize / density >= 19.9f

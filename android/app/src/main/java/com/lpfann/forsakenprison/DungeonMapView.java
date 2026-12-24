@@ -25,6 +25,10 @@ final class DungeonMapView extends View {
         Legend(String label) {
             this.label = label;
         }
+
+        String label(boolean keyFound) {
+            return keyFound && this == KEY ? label + " gefunden" : label;
+        }
     }
 
     private final MapSnapshot map;

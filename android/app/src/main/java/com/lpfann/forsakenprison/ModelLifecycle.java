@@ -26,6 +26,7 @@ public final class ModelLifecycle {
             return;
         }
         model.setLast(System.nanoTime());
+        model.ensureKeyAndStairs();
         model.updateFogofWar();
         MainModel.dungeonrepaint = true;
         MainModel.fogofwarrepaint = true;

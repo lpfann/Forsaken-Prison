@@ -236,6 +236,13 @@ public final class GameView extends View implements Observer {
     private final Paint addFxPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final Paint softPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final Paint fogPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
+    private final Paint haloPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint haloRingPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final android.util.SparseArray<RadialGradient> haloShaders =
+            new android.util.SparseArray<>();
+    private final Paint keyHudPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+    /** Erkundungsgedächtnis des aktuellen Frames (nur Render-Thread). */
+    private boolean[][] frameUnseen;
     private final Paint rememberedPaint = new Paint();
     private final PorterDuffXfermode dstOut = new PorterDuffXfermode(PorterDuff.Mode.DST_OUT);
     private final PorterDuffXfermode addMode = new PorterDuffXfermode(PorterDuff.Mode.ADD);
@@ -1341,6 +1348,8 @@ public final class GameView extends View implements Observer {
                 boolean hasFlag = false;
                 if (e instanceof Merchant) {
                     s.flag = e == tradeable;
+                } else if (e instanceof Spiel.model.Entities.Stairs) {
+                    s.flag = ((Spiel.model.Entities.Stairs) e).isLocked();
                 } else if (e instanceof Door) {
                     s.flag = ((Door) e).getOpen();
                     hasFlag = true;
@@ -1427,6 +1436,8 @@ public final class GameView extends View implements Observer {
         ps.dmg = p.getDmg();
         ps.defence = p.getDefence();
         ps.coins = p.getCoins();
+        ps.keyFound = mm.getDungeon().getStairs() != null
+                && !mm.getDungeon().getStairs().isLocked();
         ps.orient = p.getOrientierung();
         Armor body = p.getArmor(Armortype.BodyArmor);
         Armor helmet = p.getArmor(Armortype.Helmet);
@@ -1629,6 +1640,7 @@ public final class GameView extends View implements Observer {
             mapRef = map;
             fogRef = fogofwar;
             unseenRef = unseenFogofwar;
+            frameUnseen = unseenRef;
             dGen = dungeonGeneration;
             fGen = fogGeneration;
             ps = playerSnap;
@@ -1742,9 +1754,63 @@ public final class GameView extends View implements Observer {
         if (lightingEnabled) {
             drawAtmosphere(canvas, mapRef, fogRef, nowMillis);
         }
+        // Lichthöfe liegen unter der Sichtmaske und verraten so nichts.
+        drawTileGlows(canvas, fogRef, nowMillis, TileGlow.Mode.PULSE);
         drawAnimations(canvas, collectActiveAnimations(nowMillis), nowMillis, fogRef);
         drawProjectile(canvas, System.nanoTime(), fogRef);
         drawHiddenWorld(canvas);
+        drawTileGlows(canvas, fogRef, nowMillis, TileGlow.Mode.STATIC);
+    }
+
+    /** Lichthof um Schlüssel und Treppe bzw. stille Markierung erkundeter Treppen. */
+    private void drawTileGlows(Canvas canvas, boolean[][] fogRef, long now,
+                               TileGlow.Mode pass) {
+        List<EntitySnap> snaps = entitySnaps;
+        for (int i = 0; i < snaps.size(); i++) {
+            EntitySnap e = snaps.get(i);
+            boolean visible = isEntityShown(fogRef, e);
+            boolean explored = MapSnapshot.explored(frameUnseen,
+                    e.x / FIELDSIZE, e.y / FIELDSIZE);
+            if (TileGlow.mode(e.type, visible, explored) != pass) {
+                continue;
+            }
+            int color = TileGlow.color(e.type, e.flag);
+            float cx = e.x - viewportx + FIELDSIZE / 2f;
+            float cy = e.y - viewporty + FIELDSIZE / 2f;
+            haloRingPaint.setStyle(Paint.Style.STROKE);
+            if (pass == TileGlow.Mode.STATIC) {
+                haloRingPaint.setStrokeWidth(2f);
+                haloRingPaint.setColor(color);
+                haloRingPaint.setAlpha(110);
+                canvas.drawCircle(cx, cy, FIELDSIZE * 0.46f, haloRingPaint);
+                continue;
+            }
+            float strength = TileGlow.strength(now);
+            float radius = FIELDSIZE * 0.95f;
+            RadialGradient shader = haloShaders.get(color);
+            if (shader == null) {
+                int clear = color & 0x00FFFFFF;
+                shader = new RadialGradient(0f, 0f, radius,
+                        new int[]{clear, clear, color & 0xC0FFFFFF, clear},
+                        new float[]{0f, 0.3f, 0.6f, 1f}, Shader.TileMode.CLAMP);
+                haloShaders.put(color, shader);
+            }
+            haloPaint.setShader(shader);
+            haloPaint.setAlpha(Math.round(255f * strength));
+            canvas.save();
+            canvas.translate(cx, cy);
+            canvas.drawCircle(0f, 0f, radius, haloPaint);
+            canvas.restore();
+            // Dunkler Saum plus heller Ring: lesbar auf hellen wie dunklen Böden.
+            haloRingPaint.setStrokeWidth(4.5f);
+            haloRingPaint.setColor(0xFF000000);
+            haloRingPaint.setAlpha(Math.round(130f * strength));
+            canvas.drawCircle(cx, cy, FIELDSIZE * 0.56f, haloRingPaint);
+            haloRingPaint.setStrokeWidth(2.2f);
+            haloRingPaint.setColor(color);
+            haloRingPaint.setAlpha(Math.round(255f * strength));
+            canvas.drawCircle(cx, cy, FIELDSIZE * 0.56f, haloRingPaint);
+        }
     }
 
     /**
@@ -4255,7 +4321,13 @@ public final class GameView extends View implements Observer {
         // Große HP-Zeile, bei Bedarf an die Panelbreite angepasst.
         hudSb.setLength(0);
         hudSb.append("HP ").append(ps.hp).append(" / ").append(ps.maxHp);
-        float innerRight = L.left + L.width - L.padding;
+        if (keyimage != null) {
+            // Gedimmt, bis der Schlüssel dieses Levels eingesammelt ist.
+            keyHudPaint.setAlpha(ps.keyFound ? 255 : 55);
+            spriteDst.set(L.keyLeft, L.keyTop, L.keyLeft + L.keySize, L.keyTop + L.keySize);
+            canvas.drawBitmap(keyimage, null, spriteDst, keyHudPaint);
+        }
+        float innerRight = L.keyLeft - 4f * dp;
         float maxTextW = Math.max(0f, innerRight - L.hpTextLeft);
         float textSize = L.hpTextSize;
         float minTextSize = 12f * dp;
@@ -4710,6 +4782,7 @@ public final class GameView extends View implements Observer {
         int dmg;
         int defence;
         int coins;
+        boolean keyFound;
         MainModel.Richtung orient;
         int armorTier;
         boolean armorBody;

@@ -43,6 +43,8 @@ final class MapSnapshot {
     final int height;
     final List<Marker> markers = new ArrayList<>();
     private final byte[][] cells;
+    /** Der Schlüssel des Levels ist schon eingesammelt. */
+    boolean keyFound;
 
     private MapSnapshot(int width, int height) {
         this.width = width;
@@ -88,6 +90,7 @@ final class MapSnapshot {
         Stairs stairs = model.getDungeon().getStairs();
         if (stairs != null) {
             s.mark(unseen, Type.STAIRS, stairs);
+            s.keyFound = !stairs.isLocked();
         }
         for (NPC e : model.getEntities()) {
             if (e instanceof Door) {
