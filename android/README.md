@@ -7,6 +7,18 @@ die Ressourcen unter `../src/resources` werden als Assets unter
 `resources/...` verpackt. Es gibt keine AndroidX- oder Drittanbieter-Abhängigkeiten
 (nur JUnit für Unit-Tests).
 
+## Version 1.13.0 – Gefahr, Händler und neue Oberfläche
+
+- Gegner greifen gleichzeitig mit eigenem Takt an, warnen vor dem Schlag,
+  verfolgen schneller und kreisen den Helden ein.
+- Händler pro neuem Level, verkauft Tränke und Ausrüstung gegen Münzen.
+- 6 Farbpaletten und 7 Raumthemen.
+- Symbol-Buttons, XP-Leiste mit Levelabzeichen, Menü „Einstellungen“.
+- Kein Bloom mehr; schwebende Texte liegen über Nebel und Licht.
+- Randlose Darstellung unter der Kameraaussparung.
+- Behoben: Absturz beim XP-Gewinn auf Level 14, Heilung nach dem Tod.
+- 408 Unit-Tests grün.
+
 ## Version 1.12.0 – Sichtkegel und neue Level
 
 - **Pixelgenaue Sicht**: Ein Sichtpolygon aus der Mitte des Helden ersetzt die
