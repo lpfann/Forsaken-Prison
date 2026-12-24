@@ -27,7 +27,7 @@ public class Coin extends NPC implements Usable{
             return;
         }
         this.setRemovethis(true);
-        //getMain().notifyObserver(Observer.sounds.chestopen );
+        getMain().notifyObserver(Observer.sounds.coin);
         int rand = UtilFunctions.randomizer(1, 10*getMain().getCurrentDungeonLevel());
         p.setCoins(p.getCoins()+rand);
         getMain().effects.add(new Effect(getX()/getFIELDSIZE(), getY()/getFIELDSIZE(), getMain(), "+"+rand+" Münzen", RGB.YELLOW, 1000));

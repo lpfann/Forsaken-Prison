@@ -39,6 +39,7 @@ public class Stairs extends NPC implements Usable{
            getMain().effects.add(new Effect(getX() / getFIELDSIZE(), getY() / getFIELDSIZE(),
                    getMain(), "Erst muss der Boss fallen!", Spiel.model.RGB.RED, 1500));
         } else {
+           getMain().notifyObserver(Spiel.View.Observer.sounds.stairs);
            getMain().changeLevel();
 
         }

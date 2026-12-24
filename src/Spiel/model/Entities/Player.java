@@ -103,7 +103,10 @@ public final class Player extends NPC implements Attackble {
 
       if (up || down || left || right) {
          setWalking(true);
-         getMain().notifyObserver(Observer.sounds.walkingon);
+         // Schritte nur, wenn er wirklich vorankommt (nicht gegen die Wand).
+         if (getMovex() != 0 || getMovey() != 0) {
+            getMain().notifyObserver(Observer.sounds.walkingon);
+         }
       } else {
          setWalking(false);
          getMain().notifyObserver(Observer.sounds.walkingoff);
@@ -234,6 +237,7 @@ public final class Player extends NPC implements Attackble {
 
          if (getDelay() * attackspeed > 500) {
             setAttacking(true);
+            getMain().notifyObserver(Observer.sounds.slash);
             strikeMelee(monster, 1.0);
             setDelay(0);
          }
@@ -955,6 +959,7 @@ public final class Player extends NPC implements Attackble {
       glide(x, y, x + dx * n, y + dy * n);
       dodgeCooldown = getDodgeCooldown();
       invulnerable = DODGE_INVULNERABLE_MS;
+      getMain().notifyObserver(Observer.sounds.dodge);
       return true;
    }
 
@@ -965,6 +970,7 @@ public final class Player extends NPC implements Attackble {
          return false;
       }
       mana -= getManaCost(s);
+      getMain().notifyObserver(Observer.sounds.skill);
       skillCooldowns[s.ordinal()] = s.cooldownMs;
       MainModel main = getMain();
       int px = getX() / getFIELDSIZE();
@@ -1109,6 +1115,9 @@ public final class Player extends NPC implements Attackble {
       main.effects.add(new Effect(tx, ty, main, damage + (crit ? "!" : ""),
               crit ? RGB.YELLOW : RGB.RED, crit ? 700 : 300));
       m.setHit(true);
+      if (crit) {
+         main.notifyObserver(Observer.sounds.crit);
+      }
       if (m.getHp() > 0) {
          if (Math.abs(dx) >= Math.abs(dy)) {
             dy = 0;

@@ -27,7 +27,7 @@ public class Heart extends NPC implements Usable{
             return;
         }
         this.setRemovethis(true);
-        //getMain().notifyObserver(Observer.sounds.chestopen );
+        getMain().notifyObserver(Observer.sounds.pickup);
         p.setHp(p.getHp()+10);
         getMain().effects.add(new Effect(getX()/getFIELDSIZE(), getY()/getFIELDSIZE(), getMain(), "+10HP", RGB.GREEN, 1000));
     }

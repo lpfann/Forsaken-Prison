@@ -291,6 +291,7 @@ public abstract class Monster extends NPC implements Attackble {
       b.windupTotal = millis;
       b.strikeX = tx;
       b.strikeY = ty;
+      getMain().notifyObserver(Observer.sounds.windup);
    }
 
    /** Ende des Ausholens: der angekündigte Angriff findet statt. */

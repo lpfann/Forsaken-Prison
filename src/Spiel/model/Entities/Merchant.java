@@ -162,6 +162,7 @@ public class Merchant extends NPC {
          player.getInventar().add(item);
       }
       getMain().notifyObserver(Observer.transEnum.playerstats);
+      getMain().notifyObserver(Observer.sounds.buy);
       return true;
    }
 

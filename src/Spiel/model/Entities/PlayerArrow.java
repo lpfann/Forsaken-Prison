@@ -103,6 +103,7 @@ public class PlayerArrow extends Arrow {
          return;
       }
       bounce = false;
+      getMain().notifyObserver(Observer.sounds.bounce);
       if (!sideX && !sideY) {
          // Genau auf die Ecke: zurück.
          sideX = true;
@@ -163,6 +164,8 @@ public class PlayerArrow extends Arrow {
             salvo.add(m);
             Player player = getMain().getPlayer();
             blocked = !player.strikeBow(m, damage, vx, vy, false);
+            getMain().notifyObserver(blocked ? Observer.sounds.bounce
+                    : Observer.sounds.arrowhit);
             getMain().notifyObserver(Observer.transEnum.playerstats);
             if (pierce) {
                damage *= PIERCE_FALLOFF;

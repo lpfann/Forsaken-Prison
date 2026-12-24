@@ -143,6 +143,7 @@ public class Boss extends Monster {
             return;
          }
          awake = true;
+         getMain().notifyObserver(Spiel.View.Observer.sounds.boss);
          say(x, y, getName() + "!", RGB.RED);
       }
       if (!enraged && getHp() * 2 <= getMaxHp()) {
@@ -224,6 +225,7 @@ public class Boss extends Monster {
       windupTotal = enraged ? millis * 0.75 : millis;
       windup = windupTotal;
       tiles.clear();
+      getMain().notifyObserver(Spiel.View.Observer.sounds.windup);
    }
 
    private void release(MonsterBrain b, Player pl, int x, int y, int px, int py) {

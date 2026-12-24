@@ -49,6 +49,8 @@ tasks.register('syncSharedSources', Sync) {
 tasks.register('syncAssets', Sync) {
     from('../../src/resources') {
         into 'resources'
+        // Die Effekte der Android-Version liegen in src/main/assets/sfx.
+        exclude 'sounds/**'
     }
     into generatedAssetsDir
 }

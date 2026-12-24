@@ -538,6 +538,10 @@ public class MainModel implements Subject, Serializable, Cloneable {
         public void notifyObserver(sounds s) {
 
 
+                // Frisch geladene Spielstände haben noch keine Observer.
+                if (observer == null) {
+                        return;
+                }
                 for (Observer ob : observer) {
                         ob.update(s, delta);
                 }

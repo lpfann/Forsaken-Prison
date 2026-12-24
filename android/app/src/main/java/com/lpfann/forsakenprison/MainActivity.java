@@ -44,6 +44,7 @@ import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -297,7 +298,7 @@ public class MainActivity extends Activity implements GameView.Listener {
         gameView.setListener(this);
         devEnabled = (getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0;
         gameView.setDevBuild(devEnabled);
-        soundPlayer = new SoundPlayer(this);
+        soundPlayer = new SoundPlayer(this, prefs);
         controller.setObserver(gameView);
         controller.addObserver(soundPlayer);
 
@@ -480,7 +481,15 @@ public class MainActivity extends Activity implements GameView.Listener {
     }
 
     private Button createButton(String text) {
-        Button b = new Button(this);
+        Button b = new Button(this) {
+            @Override
+            public boolean performClick() {
+                if (soundPlayer != null) {
+                    soundPlayer.play(Sfx.TAP);
+                }
+                return super.performClick();
+            }
+        };
         b.setText(text);
         b.setAllCaps(false);
         b.setTextColor(new ColorStateList(
@@ -958,6 +967,7 @@ public class MainActivity extends Activity implements GameView.Listener {
                 }
             });
         }
+        addSoundSettings(col);
         Button back = addButton(col, "Zurück", 320, 46, 10);
         back.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -969,6 +979,52 @@ public class MainActivity extends Activity implements GameView.Listener {
         scroll.addView(col, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         return scroll;
+    }
+
+    private void addSoundSettings(LinearLayout col) {
+        final Button mute = addButton(col, muteLabel(), 320, 46, 3);
+        final TextView label = createText(volumeLabel(), 14f, UiStyle.GOLD, false, false);
+        label.setGravity(Gravity.CENTER);
+        col.addView(label);
+        SeekBar slider = new SeekBar(this);
+        slider.setMax(100);
+        slider.setProgress(soundPlayer.getVolume());
+        slider.setContentDescription("Effektlautstärke");
+        col.addView(slider, new LinearLayout.LayoutParams(dp(320), dp(40)));
+        mute.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                soundPlayer.setMuted(!soundPlayer.isMuted());
+                mute.setText(muteLabel());
+            }
+        });
+        slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                if (fromUser) {
+                    soundPlayer.setVolume(progress);
+                    label.setText(volumeLabel());
+                }
+            }
+
+            @Override
+            public void onStartTrackingTouch(SeekBar bar) {
+            }
+
+            @Override
+            public void onStopTrackingTouch(SeekBar bar) {
+                // Hörprobe in der neuen Lautstärke.
+                soundPlayer.play(Sfx.COIN);
+            }
+        });
+    }
+
+    private String muteLabel() {
+        return soundPlayer.isMuted() ? "Effekte: Aus" : "Effekte: An";
+    }
+
+    private String volumeLabel() {
+        return "Effektlautstärke: " + soundPlayer.getVolume() + " %";
     }
 
     private void showSettings() {
@@ -3865,7 +3921,7 @@ public class MainActivity extends Activity implements GameView.Listener {
             shaderView.onPause();
         }
         if (soundPlayer != null) {
-            soundPlayer.autoPause();
+            soundPlayer.pause();
         }
         if (screen == Screen.GAME && !pauseOpen && !inventoryOpen && shopOverlay == null
                 && mapOverlay == null && !gameOverVisible) {
@@ -3897,7 +3953,7 @@ public class MainActivity extends Activity implements GameView.Listener {
             shaderView.onResume();
         }
         if (soundPlayer != null) {
-            soundPlayer.autoResume();
+            soundPlayer.resume();
         }
         lastReportedGameStateMode = -1;
         refreshGameMode();
