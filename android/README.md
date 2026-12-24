@@ -7,6 +7,14 @@ die Ressourcen unter `../src/resources` werden als Assets unter
 `resources/...` verpackt. Es gibt keine AndroidX- oder Drittanbieter-Abhängigkeiten
 (nur JUnit für Unit-Tests).
 
+## Version 1.17.0 – Bogenschütze, Biome und Klang
+
+- Fächerschuss, Abpraller und Durchschlag im Jäger-Zweig.
+- Level etwa 25 % kleiner, unterschiedliche Biome je Ebene.
+- Leise Soundeffekte mit Lautstärkeregler.
+- HUD am Bildschirmrand; Ausrüstungsbildschirm mit Vergleich und Erklärungen.
+- Rüstung verdeckt das Gesicht nicht mehr.
+
 ## Version 1.15.0 – Kampf, Fertigkeiten, Bosse und Vermächtnis
 
 - Ausweichrolle, Rückstoß, kritische Treffer, unterschiedliches Gegnerverhalten.
