@@ -17,6 +17,7 @@ public final class AnimationMath {
     public static final long HEAL_MS = 600L;
     public static final long DEATH_PUFF_MS = 400L;
     public static final long LEVEL_UP_MS = 600L;
+    public static final long SLASH_MS = 280L;
 
     private AnimationMath() {
     }

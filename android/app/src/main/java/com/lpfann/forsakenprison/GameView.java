@@ -149,6 +149,7 @@ public final class GameView extends View implements Observer {
     private static final int ANIM_HEAL = 2;
     private static final int ANIM_DEATH_PUFF = 3;
     private static final int ANIM_LEVEL_UP = 4;
+    private static final int ANIM_SLASH = 5;
     private static final int MAX_ANIM_EVENTS = 48;
 
     private final GameController controller;
@@ -537,6 +538,10 @@ public final class GameView extends View implements Observer {
                 performHaptic();
                 controller.shootBow();
                 scheduleHoldRepeat();
+                break;
+            case SLASH:
+                performHaptic();
+                controller.slash();
                 break;
             case MENU:
                 if (listener != null) {
@@ -1122,7 +1127,22 @@ public final class GameView extends View implements Observer {
     public void update(sounds s, long delta) {
         if (s == sounds.bowshot) {
             triggerArrow();
+        } else if (s == sounds.slash) {
+            triggerSlash();
         }
+    }
+
+    private void triggerSlash() {
+        PlayerSnap ps = playerSnap;
+        if (ps == null) {
+            return;
+        }
+        synchronized (animLock) {
+            AnimEvent event = addAnimEventLocked(ANIM_SLASH, ps.x, ps.y,
+                    SystemClock.uptimeMillis());
+            event.orient = ps.orient != null ? ps.orient : MainModel.Richtung.DOWN;
+        }
+        postInvalidate();
     }
 
     /** Entfernt ein eventuell laufendes Pfeil-Visual (Pause/Inventar/Laden). */
@@ -1316,7 +1336,7 @@ public final class GameView extends View implements Observer {
         return a.getDefence() > 0 ? a.getDefence() : 0;
     }
 
-    private void addAnimEventLocked(int type, int x, int y, long start) {
+    private AnimEvent addAnimEventLocked(int type, int x, int y, long start) {
         if (animEvents.size() >= MAX_ANIM_EVENTS) {
             animEvents.remove(0);
         }
@@ -1326,6 +1346,7 @@ public final class GameView extends View implements Observer {
         ev.y = y;
         ev.start = start;
         animEvents.add(ev);
+        return ev;
     }
 
     private static boolean isMonsterType(String type) {
@@ -1345,6 +1366,8 @@ public final class GameView extends View implements Observer {
                 return AnimationMath.DEATH_PUFF_MS;
             case ANIM_LEVEL_UP:
                 return AnimationMath.LEVEL_UP_MS;
+            case ANIM_SLASH:
+                return AnimationMath.SLASH_MS;
             default:
                 return 0L;
         }
@@ -3162,10 +3185,40 @@ public final class GameView extends View implements Observer {
                 case ANIM_LEVEL_UP:
                     drawLevelUpFx(canvas, cx, cy, p, seed);
                     break;
+                case ANIM_SLASH:
+                    drawSlashFx(canvas, cx, cy, p, ev.orient);
+                    break;
                 default:
                     break;
             }
         }
+    }
+
+    /** Kurzer, goldener Frontbogen für den Feger (rein visuell, 280 ms). */
+    private void drawSlashFx(Canvas canvas, float cx, float cy, float p,
+                             MainModel.Richtung orient) {
+        float centerAngle;
+        if (orient == MainModel.Richtung.UP) {
+            centerAngle = 270f;
+        } else if (orient == MainModel.Richtung.LEFT) {
+            centerAngle = 180f;
+        } else if (orient == MainModel.Richtung.RIGHT) {
+            centerAngle = 0f;
+        } else {
+            centerAngle = 90f;
+        }
+        float radius = FIELDSIZE * (0.9f + 0.8f * AnimationMath.easeOutCubic(p));
+        tempRect.set(cx - radius, cy - radius, cx + radius, cy + radius);
+        fxPaint.setStyle(Paint.Style.STROKE);
+        fxPaint.setStrokeCap(Paint.Cap.ROUND);
+        fxPaint.setStrokeWidth(6f - 2f * p);
+        fxPaint.setColor(0xFFFFF0B0);
+        fxPaint.setAlpha(Math.round(235f * AnimationMath.fadeOut(p)));
+        canvas.drawArc(tempRect, centerAngle - 75f + 20f * p,
+                150f - 40f * p, false, fxPaint);
+        fxPaint.setStyle(Paint.Style.FILL);
+        fxPaint.setStrokeCap(Paint.Cap.BUTT);
+        fxPaint.setAlpha(255);
     }
 
     private void drawParticle(Canvas canvas, float x, float y, float radius, int color, int alpha) {
@@ -3961,6 +4014,8 @@ public final class GameView extends View implements Observer {
                 "Trank", touch.isButtonPressed(TouchControlsState.Action.POTION));
         drawRoundButton(canvas, touch.getShootCx(), touch.getShootCy(), touch.getShootRadius(),
                 "Schuss", touch.isButtonPressed(TouchControlsState.Action.SHOOT));
+        drawRoundButton(canvas, touch.getSlashCx(), touch.getSlashCy(), touch.getSlashRadius(),
+                "Feger", touch.isButtonPressed(TouchControlsState.Action.SLASH));
         drawTopRightButton(canvas, touch.getLightLeft(), touch.getLightTop(),
                 touch.getLightRight(), touch.getLightBottom(), "Licht",
                 TouchControlsState.Action.LIGHT);
@@ -4149,6 +4204,7 @@ public final class GameView extends View implements Observer {
         int x;
         int y;
         long start;
+        MainModel.Richtung orient;
     }
 
     private static final class ArrowSnap {

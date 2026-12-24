@@ -223,6 +223,13 @@ public final class GameController {
         }
     }
 
+    public synchronized void slash() {
+        Player p = model.getPlayer();
+        if (p != null) {
+            p.slash();
+        }
+    }
+
     public synchronized void action() {
         Player p = model.getPlayer();
         if (p != null) {
