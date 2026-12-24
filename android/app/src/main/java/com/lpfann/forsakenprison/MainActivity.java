@@ -40,6 +40,9 @@ import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
+import android.text.SpannableStringBuilder;
+import android.text.Spanned;
+import android.text.style.ForegroundColorSpan;
 import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
@@ -100,6 +103,10 @@ public class MainActivity extends Activity implements GameView.Listener {
     private static final int COLOR_INV_CARD_ALT = 0xFF342C3A;
     private static final int COLOR_INV_CARD_EMPTY = UiStyle.SURFACE_DISABLED;
     private static final int COLOR_INV_STATS = UiStyle.SURFACE_DISABLED;
+    private static final int COLOR_BETTER = 0xFF76D66F;
+    private static final int COLOR_WORSE = 0xFFFF6B62;
+    /** Gewöhnlich, ungewöhnlich, selten, episch. */
+    private static final int[] RARITY_COLORS = {0xFFE8DFD0, 0xFF7FD67F, 0xFF6FB4FF, 0xFFD79BFF};
 
     private static final String PREFS_NAME = "forsaken_prefs";
     private static final String PREF_LIGHTING = "lighting_enabled";
@@ -185,6 +192,10 @@ public class MainActivity extends Activity implements GameView.Listener {
     private View inventoryEmptyLabel;
     private ScrollView inventoryItemsScroll;
     private InventoryLayout inventoryLayout;
+    /** Im rechten Bereich gezeigter Gegenstand, sonst {@code null}. */
+    private Item inventorySelected;
+    private boolean inventoryStatsOpen;
+    private Button inventoryStatsButton;
     private float inventoryContentWidthDp;
     private float inventoryContentHeightDp;
     private final Map<Bitmap, SparseArray<Bitmap>> scaledIconCache = new IdentityHashMap<>();
@@ -1917,6 +1928,23 @@ public class MainActivity extends Activity implements GameView.Listener {
                 0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
         titleLp.leftMargin = dp(m.headerTitleMarginLeft);
         header.addView(title, titleLp);
+        inventoryStatsButton = createInventoryButton("Werte");
+        inventoryStatsButton.setTextSize(m.closeTextSp);
+        inventoryStatsButton.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (inventorySelected != null || inventoryStatsOpen) {
+                    showBackpack();
+                } else {
+                    inventoryStatsOpen = true;
+                    refreshInventory();
+                }
+            }
+        });
+        LinearLayout.LayoutParams statsLp = new LinearLayout.LayoutParams(
+                dp(m.closeWidth), dp(m.closeHeight));
+        statsLp.rightMargin = dp(8);
+        header.addView(inventoryStatsButton, statsLp);
         Button close = createInventoryButton("Schließen");
         close.setTextSize(m.closeTextSp);
         close.setOnClickListener(new View.OnClickListener() {
@@ -2089,27 +2117,27 @@ public class MainActivity extends Activity implements GameView.Listener {
                 weapon, bow, bodyArmor, helmet, gloves, shield, shoes));
         placeDollView(inventoryEquipmentContent, dollView, geo.doll);
 
-        addSocket(inventoryEquipmentContent, geo.helm, "HELM",
+        addSocket(inventoryEquipmentContent, geo.helm, helmet, "HELM",
                 InventoryText.armorName(helmet, "Kein Helm"),
                 InventoryText.armorStat(helmet), armorIcon(helmet), helmet == null);
-        addSocket(inventoryEquipmentContent, geo.weapon, "WAFFE",
+        addSocket(inventoryEquipmentContent, geo.weapon, weapon, "WAFFE",
                 InventoryText.weaponName(weapon),
                 InventoryText.weaponStat(weapon),
                 weapon == null ? null : itemIcon(weapon), weapon == null);
-        addSocket(inventoryEquipmentContent, geo.bow, "BOGEN",
+        addSocket(inventoryEquipmentContent, geo.bow, bow, "BOGEN",
                 InventoryText.bowName(bow, "Kein Bogen"),
                 InventoryText.bowStat(bow),
                 bow == null ? null : itemIcon(bow), bow == null);
-        addSocket(inventoryEquipmentContent, geo.armor, "RÜSTUNG",
+        addSocket(inventoryEquipmentContent, geo.armor, bodyArmor, "RÜSTUNG",
                 InventoryText.armorName(bodyArmor, "Keine Rüstung"),
                 InventoryText.armorStat(bodyArmor), armorIcon(bodyArmor), bodyArmor == null);
-        addSocket(inventoryEquipmentContent, geo.gloves, "HANDSCHUHE",
+        addSocket(inventoryEquipmentContent, geo.gloves, gloves, "HANDSCHUHE",
                 InventoryText.armorName(gloves, "Keine Handschuhe"),
                 InventoryText.armorStat(gloves), armorIcon(gloves), gloves == null);
-        addSocket(inventoryEquipmentContent, geo.shield, "SCHILD",
+        addSocket(inventoryEquipmentContent, geo.shield, shield, "SCHILD",
                 InventoryText.armorName(shield, "Kein Schild"),
                 InventoryText.armorStat(shield), armorIcon(shield), shield == null);
-        addSocket(inventoryEquipmentContent, geo.boots, "STIEFEL",
+        addSocket(inventoryEquipmentContent, geo.boots, shoes, "STIEFEL",
                 InventoryText.armorName(shoes, "Keine Schuhe"),
                 InventoryText.armorStat(shoes), armorIcon(shoes), shoes == null);
 
@@ -2117,15 +2145,187 @@ public class MainActivity extends Activity implements GameView.Listener {
         placeDollView(inventoryEquipmentContent, statsStrip, geo.stats);
 
         List<Item> items = new ArrayList<>(p.getInventar());
-        inventoryListTitle.setText("Rucksack (" + items.size() + ")");
-        boolean empty = items.isEmpty();
+        if (inventorySelected != null && !items.contains(inventorySelected)
+                && HeroStats.equippedCounterpart(p, inventorySelected) != inventorySelected) {
+            inventorySelected = null;
+        }
+        inventoryStatsButton.setText(inventoryStatsOpen || inventorySelected != null
+                ? "Rucksack" : "Werte");
+        boolean empty = inventorySelected == null && !inventoryStatsOpen && items.isEmpty();
         inventoryEmptyLabel.setVisibility(empty ? View.VISIBLE : View.GONE);
         inventoryItemsScroll.setVisibility(empty ? View.GONE : View.VISIBLE);
-        for (int i = 0; i < items.size(); i++) {
-            addInventoryItemRow(items.get(i), i);
+        if (inventorySelected != null) {
+            inventoryListTitle.setText("Gegenstand");
+            addItemDetail(p, inventorySelected);
+        } else if (inventoryStatsOpen) {
+            inventoryListTitle.setText("Heldenwerte");
+            addStatsList(p);
+        } else {
+            inventoryListTitle.setText("Rucksack (" + items.size() + ")");
+            for (int i = 0; i < items.size(); i++) {
+                addInventoryItemRow(items.get(i), i);
+            }
         }
         inventoryItemsScroll.scrollTo(0, 0);
         inventoryEquipmentScroll.scrollTo(0, 0);
+    }
+
+    private void selectInventoryItem(Item item) {
+        inventorySelected = item;
+        inventoryStatsOpen = false;
+        refreshInventory();
+    }
+
+    private void showBackpack() {
+        inventorySelected = null;
+        inventoryStatsOpen = false;
+        refreshInventory();
+    }
+
+    private TextView detailText(String text, float sp, int color, boolean bold) {
+        TextView view = createText(text, sp, color, false, bold);
+        view.setPadding(dp(6), dp(2), dp(6), dp(2));
+        inventoryItemsList.addView(view, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        return view;
+    }
+
+    /** Alle Werte mit je einer Zeile Erklärung. */
+    private void addStatsList(Player p) {
+        final InventoryLayout m = inventoryLayout;
+        HeroStats stats = HeroStats.of(p, controller.getDungeonLevel());
+        for (HeroStats.Stat stat : HeroStats.Stat.values()) {
+            boolean noBow = p.getBogen() == null
+                    && (stat == HeroStats.Stat.BOW || stat == HeroStats.Stat.RANGE);
+            detailText(stat.label + ": " + (noBow ? "kein Bogen" : stat.format(stats.get(stat))),
+                    m.itemTextSp, COLOR_INV_CREAM, true);
+            detailText(stat.explanation, m.itemDetailTextSp, COLOR_INV_MUTED, false);
+        }
+    }
+
+    /** Vergleichszeilen mit grünen Verbesserungen und roten Verschlechterungen. */
+    private static CharSequence comparisonText(List<HeroStats.Change> changes, String separator) {
+        SpannableStringBuilder text = new SpannableStringBuilder();
+        for (HeroStats.Change change : changes) {
+            if (text.length() > 0) {
+                text.append(separator);
+            }
+            int start = text.length();
+            text.append(change.text());
+            int color = change.sign() > 0 ? COLOR_BETTER
+                    : change.sign() < 0 ? COLOR_WORSE : COLOR_INV_MUTED;
+            text.setSpan(new ForegroundColorSpan(color), start, text.length(),
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        return text;
+    }
+
+    private void addItemDetail(final Player p, final Item item) {
+        final InventoryLayout m = inventoryLayout;
+        final boolean equipped = HeroStats.equippedCounterpart(p, item) == item;
+        final boolean gear = item instanceof Waffe || item instanceof Bogen
+                || item instanceof Armor;
+
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.addView(iconView(item instanceof Armor ? armorIcon((Armor) item) : itemIcon(item),
+                m.itemIconDp));
+        TextView name = createText(item.getName() + "\n" + InventoryText.quality(item),
+                m.itemTextSp, RARITY_COLORS[InventoryText.rarity(item)], true, true);
+        name.setPadding(dp(8), 0, 0, 0);
+        head.addView(name, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        inventoryItemsList.addView(head);
+
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        Button main = createInventoryButton(equipped ? "Ablegen" : gear ? "Ausrüsten" : "Benutzen");
+        styleInventoryRowButton(main);
+        main.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (equipped) {
+                    unequipInventoryItem(item);
+                } else {
+                    useInventoryItem(item);
+                }
+            }
+        });
+        actions.addView(main, new LinearLayout.LayoutParams(0, dp(m.itemButtonHeight), 1f));
+        if (!equipped) {
+            Button sell = createInventoryButton("Verkaufen");
+            styleInventoryRowButton(sell);
+            sell.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    sellInventoryItem(item);
+                }
+            });
+            LinearLayout.LayoutParams sellLp = new LinearLayout.LayoutParams(
+                    0, dp(m.itemButtonHeight), 1f);
+            sellLp.leftMargin = dp(8);
+            actions.addView(sell, sellLp);
+        }
+        LinearLayout.LayoutParams actionsLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        actionsLp.topMargin = dp(6);
+        actionsLp.bottomMargin = dp(6);
+        inventoryItemsList.addView(actions, actionsLp);
+
+        detailText("Wirkung", m.itemTextSp, COLOR_INV_GOLD_BRIGHT, true);
+        detailText(InventoryText.effects(item), m.itemDetailTextSp, COLOR_INV_CREAM, false);
+        if (equipped) {
+            detailText("Ist angelegt.", m.itemDetailTextSp, COLOR_INV_MUTED, false);
+        } else if (gear) {
+            Item old = HeroStats.equippedCounterpart(p, item);
+            detailText(old == null ? "Vergleich: hier ist nichts angelegt"
+                    : "Vergleich mit " + old.getName() + " (" + InventoryText.quality(old) + ")",
+                    m.itemTextSp, COLOR_INV_GOLD_BRIGHT, true);
+            detailText("", m.itemDetailTextSp, COLOR_INV_CREAM, true).setText(comparisonText(
+                    HeroStats.compare(p, item, controller.getDungeonLevel()), "\n"));
+        }
+    }
+
+    private void useInventoryItem(Item item) {
+        Player current = controller.getPlayer();
+        if (current == null) {
+            return;
+        }
+        boolean gear = item instanceof Waffe || item instanceof Bogen || item instanceof Armor;
+        item.setPlayer(current);
+        current.useItem(item);
+        Toast.makeText(this, (gear ? "Ausgerüstet: " : "Benutzt: ") + item.getName(),
+                Toast.LENGTH_SHORT).show();
+        showBackpack();
+    }
+
+    private void unequipInventoryItem(Item item) {
+        Player current = controller.getPlayer();
+        if (current == null) {
+            return;
+        }
+        if (item instanceof Waffe) {
+            current.unequipWeapon();
+        } else if (item instanceof Bogen) {
+            current.unequipBow();
+        } else if (item instanceof Armor) {
+            current.unequipArmor(((Armor) item).getType());
+        }
+        Toast.makeText(this, "Abgelegt: " + item.getName(), Toast.LENGTH_SHORT).show();
+        showBackpack();
+    }
+
+    private void sellInventoryItem(Item item) {
+        Player current = controller.getPlayer();
+        if (current == null) {
+            return;
+        }
+        int before = current.getCoins();
+        current.sellItem(item);
+        Toast.makeText(this, "Verkauft: " + item.getName() + " (+"
+                + (current.getCoins() - before) + " Münzen)", Toast.LENGTH_SHORT).show();
+        showBackpack();
     }
 
     private static int defenceOf(Armor armor) {
@@ -2141,7 +2341,7 @@ public class MainActivity extends Activity implements GameView.Listener {
     }
 
     private void addSocket(FrameLayout parent, InventoryDollLayout.Rect rect,
-                           String slotLabel, String name, String stat,
+                           final Item item, String slotLabel, String name, String stat,
                            Bitmap icon, boolean empty) {
         final InventoryLayout m = inventoryLayout;
         LinearLayout card = new LinearLayout(this);
@@ -2152,11 +2352,21 @@ public class MainActivity extends Activity implements GameView.Listener {
         GradientDrawable bg = new GradientDrawable();
         bg.setCornerRadius(dp(m.socketCornerDp));
         bg.setColor(empty ? COLOR_INV_CARD_EMPTY : COLOR_INV_CARD);
-        bg.setStroke(dp(empty ? 1 : 2), empty ? 0x907A5A33 : COLOR_INV_GOLD);
+        bg.setStroke(dp(empty ? 1 : 2), item == null ? 0x907A5A33
+                : RARITY_COLORS[InventoryText.rarity(item)]);
         card.setBackground(bg);
         String description = slotLabel + ": " + name
                 + (stat == null || stat.isEmpty() ? "" : ", " + stat);
-        card.setContentDescription(description);
+        card.setContentDescription(item == null ? description
+                : description + ", " + InventoryText.quality(item) + ", angelegt");
+        if (item != null) {
+            card.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    selectInventoryItem(item);
+                }
+            });
+        }
 
         LinearLayout top = new LinearLayout(this);
         top.setOrientation(LinearLayout.HORIZONTAL);
@@ -2173,7 +2383,8 @@ public class MainActivity extends Activity implements GameView.Listener {
             top.addView(placeholder, new LinearLayout.LayoutParams(
                     dp(m.dollIconDp), dp(m.dollIconDp)));
         }
-        TextView slot = createText(slotLabel, m.dollSlotLabelSp,
+        TextView slot = createText(item == null ? slotLabel
+                        : slotLabel + " · St. " + item.getItemlvl(), m.dollSlotLabelSp,
                 empty ? COLOR_INV_GOLD_DIM : COLOR_INV_GOLD_BRIGHT, true, true);
         slot.setIncludeFontPadding(false);
         slot.setSingleLine(true);
@@ -2222,12 +2433,22 @@ public class MainActivity extends Activity implements GameView.Listener {
         bg.setCornerRadius(dp(8));
         bg.setStroke(dp(1), 0x99B78A4A);
         strip.setBackground(bg);
+        strip.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                inventorySelected = null;
+                inventoryStatsOpen = true;
+                refreshInventory();
+            }
+        });
 
         LinearLayout statsRow = new LinearLayout(this);
         statsRow.setOrientation(LinearLayout.HORIZONTAL);
         statsRow.setGravity(Gravity.CENTER_VERTICAL);
-        addStatCell(statsRow, "Verteidigung: " + InventoryText.defenseLabel(p.getDefence()), m);
-        addStatCell(statsRow, "Schaden: " + InventoryText.weaponDamage(weapon), m);
+        HeroStats stats = HeroStats.of(p, controller.getDungeonLevel());
+        addStatCell(statsRow, "Schaden: "
+                + HeroStats.Stat.MELEE.format(stats.get(HeroStats.Stat.MELEE)), m);
+        addStatCell(statsRow, "Verteidigung: " + p.getDefence(), m);
         addStatCell(statsRow, "Münzen: " + p.getCoins(), m);
         strip.addView(statsRow, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(m.statsRowHeight)));
@@ -2294,6 +2515,17 @@ public class MainActivity extends Activity implements GameView.Listener {
         enableAutoSize(b, Math.max(11f, m.itemButtonTextSp - 3f), m.itemButtonTextSp);
     }
 
+    private void addRowLine(LinearLayout column, CharSequence text, float sp, int color,
+                            boolean bold) {
+        TextView line = createText("", sp, color, false, bold);
+        line.setText(text);
+        line.setIncludeFontPadding(false);
+        line.setSingleLine(true);
+        line.setEllipsize(TextUtils.TruncateAt.END);
+        column.addView(line, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+    }
+
     private void addInventoryItemRow(final Item item, int index) {
         final InventoryLayout m = inventoryLayout;
         LinearLayout row = new LinearLayout(this);
@@ -2302,35 +2534,24 @@ public class MainActivity extends Activity implements GameView.Listener {
         row.setPadding(dp(m.itemRowPadH), dp(2), dp(m.itemRowPadH), dp(2));
         row.setBackground(makeItemRowBackground(index));
 
-        row.addView(iconView(itemIcon(item), m.itemIconDp));
+        row.addView(iconView(item instanceof Armor ? armorIcon((Armor) item) : itemIcon(item),
+                m.itemIconDp));
 
         LinearLayout labelColumn = new LinearLayout(this);
         labelColumn.setOrientation(LinearLayout.VERTICAL);
         labelColumn.setGravity(Gravity.CENTER_VERTICAL);
+        final boolean gear = item instanceof Waffe || item instanceof Bogen
+                || item instanceof Armor;
+        Player p = controller.getPlayer();
 
-        TextView label = createText(InventoryText.rowLabel(item),
-                m.itemTextSp, COLOR_INV_CREAM, true, true);
-        label.setIncludeFontPadding(false);
-        label.setGravity(Gravity.CENTER_VERTICAL);
-        label.setSingleLine(false);
-        label.setMaxLines(2);
-        label.setEllipsize(null);
-        enableAutoSize(label, 9f, m.itemTextSp);
-        labelColumn.addView(label, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(m.itemLabelHeight)));
-
-        String detailText = InventoryText.rowDetail(item);
-        if (detailText != null && !detailText.isEmpty()) {
-            TextView detail = createText(detailText, m.itemDetailTextSp,
-                    COLOR_INV_GOLD_BRIGHT, true, false);
-            detail.setIncludeFontPadding(false);
-            detail.setGravity(Gravity.CENTER_VERTICAL);
-            detail.setSingleLine(true);
-            detail.setEllipsize(null);
-            enableAutoSize(detail, 9f, m.itemDetailTextSp);
-            labelColumn.addView(detail, new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT));
+        addRowLine(labelColumn, item.getName(), m.itemTextSp,
+                RARITY_COLORS[InventoryText.rarity(item)], true);
+        addRowLine(labelColumn, gear ? InventoryText.quality(item) : InventoryText.rowDetail(item),
+                m.itemDetailTextSp - 1.5f, COLOR_INV_MUTED, false);
+        if (gear) {
+            addRowLine(labelColumn, comparisonText(
+                    HeroStats.compare(p, item, controller.getDungeonLevel()).subList(0, 1), ""),
+                    m.itemDetailTextSp - 1f, COLOR_INV_CREAM, true);
         }
 
         LinearLayout.LayoutParams labelLp = new LinearLayout.LayoutParams(
@@ -2338,8 +2559,14 @@ public class MainActivity extends Activity implements GameView.Listener {
         labelLp.leftMargin = dp(m.itemLabelGapLeft);
         labelLp.rightMargin = dp(m.itemLabelGapRight);
         row.addView(labelColumn, labelLp);
+        row.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                selectInventoryItem(item);
+            }
+        });
 
-        Button use = createInventoryButton("Benutzen");
+        Button use = createInventoryButton(gear ? "Ansehen" : "Benutzen");
         styleInventoryRowButton(use);
         LinearLayout.LayoutParams useLp = new LinearLayout.LayoutParams(
                 dp(m.itemButtonWidth), dp(m.itemButtonHeight));
@@ -2347,20 +2574,10 @@ public class MainActivity extends Activity implements GameView.Listener {
         use.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                Player current = controller.getPlayer();
-                if (current == null) {
-                    return;
-                }
-                String name = item.getName();
-                try {
-                    current.useItem(item);
-                    Toast.makeText(MainActivity.this, "Benutzt: " + name,
-                            Toast.LENGTH_SHORT).show();
-                } catch (Throwable t) {
-                    Toast.makeText(MainActivity.this, "Benutzen fehlgeschlagen: " + t.getMessage(),
-                            Toast.LENGTH_SHORT).show();
-                } finally {
-                    refreshInventory();
+                if (gear) {
+                    selectInventoryItem(item);
+                } else {
+                    useInventoryItem(item);
                 }
             }
         });
@@ -2373,24 +2590,7 @@ public class MainActivity extends Activity implements GameView.Listener {
         sell.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                Player current = controller.getPlayer();
-                if (current == null) {
-                    return;
-                }
-                String name = item.getName();
-                int before = current.getCoins();
-                try {
-                    current.sellItem(item);
-                    int gained = current.getCoins() - before;
-                    Toast.makeText(MainActivity.this,
-                            "Verkauft: " + name + " (+" + gained + " Münzen)",
-                            Toast.LENGTH_SHORT).show();
-                } catch (Throwable t) {
-                    Toast.makeText(MainActivity.this, "Verkaufen fehlgeschlagen: " + t.getMessage(),
-                            Toast.LENGTH_SHORT).show();
-                } finally {
-                    refreshInventory();
-                }
+                sellInventoryItem(item);
             }
         });
         row.addView(sell, sellLp);
@@ -2410,6 +2610,8 @@ public class MainActivity extends Activity implements GameView.Listener {
             return;
         }
         inventoryOpen = true;
+        inventorySelected = null;
+        inventoryStatsOpen = false;
         controller.pauseGame();
         gameView.cancelTouches();
         gameView.setWaypointGuideVisible(false);
@@ -2774,8 +2976,21 @@ public class MainActivity extends Activity implements GameView.Listener {
             text.setOrientation(LinearLayout.VERTICAL);
             text.setPadding(dp(10), 0, dp(8), 0);
             text.addView(createText(item.getName(), 15f, UiStyle.TEXT, true, true));
-            text.addView(createText(InventoryText.rowDetail(item), 13f,
-                    UiStyle.TEXT_MUTED, false, false));
+            if (p != null && (item instanceof Waffe || item instanceof Bogen
+                    || item instanceof Armor)) {
+                text.addView(createText(InventoryText.quality(item), 13f,
+                        RARITY_COLORS[InventoryText.rarity(item)], false, false));
+                Item old = HeroStats.equippedCounterpart(p, item);
+                text.addView(createText(old == null ? "Nichts angelegt"
+                        : "Angelegt: " + old.getName(), 13f, UiStyle.TEXT_MUTED, false, false));
+                TextView compare = createText("", 14f, UiStyle.TEXT, false, true);
+                compare.setText(comparisonText(
+                        HeroStats.compare(p, item, controller.getDungeonLevel()), "\n"));
+                text.addView(compare);
+            } else {
+                text.addView(createText(InventoryText.rowDetail(item), 13f,
+                        UiStyle.TEXT_MUTED, false, false));
+            }
             text.addView(createText(offer.getPrice() + " Münzen", 13f, UiStyle.GOLD,
                     false, false));
             row.addView(text, new LinearLayout.LayoutParams(0,
@@ -2792,16 +3007,16 @@ public class MainActivity extends Activity implements GameView.Listener {
                     }
                 }
             });
-            row.addView(buy, new LinearLayout.LayoutParams(dp(100), dp(44)));
+            row.addView(buy, new LinearLayout.LayoutParams(dp(100), dp(48)));
 
             LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
-                    Math.min(dp(440), getResources().getDisplayMetrics().widthPixels - dp(24)),
+                    Math.min(dp(560), getResources().getDisplayMetrics().widthPixels - dp(24)),
                     ViewGroup.LayoutParams.WRAP_CONTENT);
             rowLp.setMargins(0, dp(4), 0, 0);
             col.addView(row, rowLp);
         }
 
-        Button back = addButton(col, "Zurück", 320, 46, 8);
+        Button back = addButton(col, "Zurück", 320, 48, 8);
         back.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -4021,7 +4236,11 @@ public class MainActivity extends Activity implements GameView.Listener {
             return;
         }
         if (inventoryOpen) {
-            closeInventoryAndResume();
+            if (inventorySelected != null || inventoryStatsOpen) {
+                showBackpack();
+            } else {
+                closeInventoryAndResume();
+            }
             return;
         }
         if (helpOverlay != null) {

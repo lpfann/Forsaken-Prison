@@ -62,7 +62,7 @@ public abstract class Shoes extends Armor {
       }
       public static class BlutroteSchuhe extends Shoes {
            public BlutroteSchuhe(){
-                   super("Blutrote Handschuhe", 8,10,7);
+                   super("Blutrote Schuhe", 8,10,7);
 
            }
       }

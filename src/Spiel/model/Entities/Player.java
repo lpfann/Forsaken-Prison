@@ -501,6 +501,42 @@ public final class Player extends NPC implements Attackble {
       this.armor[a.getType().getValue()] = a;
       setDefence(calcDefence());
    }
+   /** Legt das Rüstungsteil ins Inventar zurück; {@code false}, wenn keins getragen wird. */
+   public boolean unequipArmor(Armortype type) {
+      Armor old = armor[type.getValue()];
+      if (old == null) {
+         return false;
+      }
+      armor[type.getValue()] = null;
+      setDefence(calcDefence());
+      return stow(old);
+   }
+
+   public boolean unequipWeapon() {
+      Waffe old = weapon;
+      if (old == null) {
+         return false;
+      }
+      setWeapon(null);
+      return stow(old);
+   }
+
+   public boolean unequipBow() {
+      Bogen old = bogen;
+      if (old == null) {
+         return false;
+      }
+      bogen = null;
+      return stow(old);
+   }
+
+   private boolean stow(Item item) {
+      item.setPlayer(this);
+      inventar.add(item);
+      getMain().notifyObserver(Observer.transEnum.playerstats);
+      return true;
+   }
+
 /**
  * Zählt die Verteidigungswerte aller Rüstungsgegenstände zusammen
  * @return gesamter Verteidigungswerte

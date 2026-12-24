@@ -348,6 +348,10 @@ public final class GameController {
         return model.getPlayer();
     }
 
+    public synchronized int getDungeonLevel() {
+        return model.getCurrentDungeonLevel();
+    }
+
     public synchronized boolean hasSave() {
         return saveFile.exists() && saveFile.length() > 0;
     }

@@ -86,6 +86,36 @@ public final class InventoryText {
         return "Trank";
     }
 
+    /** Seltenheit 0..3 aus der Gegenstandsstufe. */
+    static int rarity(Item item) {
+        int level = item.getItemlvl();
+        return level >= 7 ? 3 : level >= 5 ? 2 : level >= 3 ? 1 : 0;
+    }
+
+    /** Was der Gegenstand tatsächlich bewirkt, ein Effekt je Zeile. */
+    static String effects(Item item) {
+        if (item instanceof Waffe) {
+            Waffe w = (Waffe) item;
+            return "Nahkampfschaden +" + w.getDamage() + "\nAngriffstempo "
+                    + HeroStats.Stat.ATTACK_SPEED.format(2 * w.getAttackspeed());
+        }
+        if (item instanceof Bogen) {
+            Bogen b = (Bogen) item;
+            return "Bogenschaden +" + b.getDamage() + "\nReichweite "
+                    + HeroStats.Stat.RANGE.format(b.getRange());
+        }
+        if (item instanceof Armor) {
+            return "Verteidigung +" + ((Armor) item).getDefence();
+        }
+        return rowDetail(item);
+    }
+
+    private static final String[] RARITY = {"Gewöhnlich", "Ungewöhnlich", "Selten", "Episch"};
+
+    static String quality(Item item) {
+        return "Stufe " + item.getItemlvl() + " · " + RARITY[rarity(item)];
+    }
+
     public static String weaponName(Waffe weapon) {
         return weapon == null ? "Keine Waffe" : weapon.getName();
     }

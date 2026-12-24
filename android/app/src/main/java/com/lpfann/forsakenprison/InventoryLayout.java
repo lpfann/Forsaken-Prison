@@ -93,14 +93,14 @@ final class InventoryLayout {
             panelCornerDp = 14;
             panelStrokeDp = 2;
 
-            headerHeight = 38;
+            headerHeight = 48;
             headerIconDp = 24;
             headerTitleSp = 20f;
             headerTitleMarginLeft = 8;
             closeTextSp = 13.5f;
             closeWidth = 96;
-            closeHeight = 40;
-            headerDividerMargin = 2;
+            closeHeight = 48;
+            headerDividerMargin = 0;
 
             leftWeight = 0.47f;
             rightWeight = 0.53f;
@@ -151,7 +151,7 @@ final class InventoryLayout {
             itemLabelHeight = 34;
             itemListBottomPadding = 10;
             itemButtonWidth = 76;
-            itemButtonHeight = 44;
+            itemButtonHeight = 48;
             itemButtonTextSp = 14f;
             itemButtonPadH = 2;
             itemButtonGap = 4;
@@ -160,17 +160,17 @@ final class InventoryLayout {
             emptyTextSp = 14.5f;
         } else {
             panelPaddingH = 16;
-            panelPaddingV = 4;
+            panelPaddingV = 2;
             panelCornerDp = 18;
             panelStrokeDp = 2;
 
-            headerHeight = 44;
+            headerHeight = 48;
             headerIconDp = 28;
             headerTitleSp = 26f;
             headerTitleMarginLeft = 10;
             closeTextSp = 15f;
             closeWidth = 116;
-            closeHeight = 44;
+            closeHeight = 48;
             headerDividerMargin = 2;
 
             leftWeight = 0.48f;
