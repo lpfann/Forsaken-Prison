@@ -15,6 +15,7 @@ import android.content.pm.ApplicationInfo;
 import android.content.pm.ConfigurationInfo;
 import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.Insets;
@@ -190,7 +191,6 @@ public class MainActivity extends Activity implements GameView.Listener {
     private Bitmap[][] singleItemIcons;
     private Bitmap[][] armorIcons;
     private Bitmap backpackIcon;
-    private Bitmap playerDollSprite;
     private Bitmap smallPotionIcon;
     private Bitmap mediumPotionIcon;
     private Bitmap bigPotionIcon;
@@ -1748,36 +1748,32 @@ public class MainActivity extends Activity implements GameView.Listener {
         smallPotionIcon = loadAssetBitmap("resources/small-potion.png");
         mediumPotionIcon = loadAssetBitmap("resources/medium-potion.png");
         bigPotionIcon = loadAssetBitmap("resources/big-potion.png");
-        playerDollSprite = loadPlayerDollSprite();
     }
 
-    /** Frame 0 (64x64) aus new-player.png, auf den sichtbaren Inhalt zugeschnitten. */
-    private Bitmap loadPlayerDollSprite() {
+    /** Held von vorn samt angelegter Ebenen, auf den sichtbaren Inhalt zugeschnitten. */
+    private Bitmap composeDollSprite(ArmorVisual.Style style) {
         Bitmap sheet = loadAssetBitmap("resources/new-player.png");
-        if (sheet == null || sheet.getWidth() < 64 || sheet.getHeight() < 64) {
+        if (sheet == null || sheet.getWidth() < 64 || sheet.getHeight() < 192) {
             return null;
         }
-        Bitmap frame = Bitmap.createBitmap(sheet, 0, 0, 64, 64);
-        int w = frame.getWidth();
-        int h = frame.getHeight();
-        int[] pixels = new int[w * h];
-        frame.getPixels(pixels, 0, w, 0, 0, w, h);
-        int minX = w, minY = h, maxX = -1, maxY = -1;
-        for (int y = 0; y < h; y++) {
-            int row = y * w;
-            for (int x = 0; x < w; x++) {
-                if ((pixels[row + x] >>> 24) != 0) {
-                    if (x < minX) minX = x;
-                    if (x > maxX) maxX = x;
-                    if (y < minY) minY = y;
-                    if (y > maxY) maxY = y;
+        Bitmap frame = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(frame);
+        int dir = LightMaskKey.dirIndex(MainModel.Richtung.DOWN);
+        Rect from = new Rect(0, dir * 64, 64, dir * 64 + 64);
+        Rect to = new Rect(0, 0, 64, 64);
+        for (HeroLayers.Layer layer : HeroLayers.drawOrder(dir)) {
+            if (layer == HeroLayers.Layer.BASE) {
+                canvas.drawBitmap(sheet, from, to, null);
+            } else if (style.visible() && HeroLayers.visible(layer, style.hasHelmet,
+                    style.hasBody, style.hasGloves, style.hasShield, style.hasShoes)) {
+                Bitmap part = loadAssetBitmap(HeroArt.asset(layer, false));
+                if (part != null) {
+                    canvas.drawBitmap(part, from, to, HeroArt.tintPaint(style.tier));
                 }
             }
         }
-        if (maxX < minX || maxY < minY) {
-            return frame;
-        }
-        return Bitmap.createBitmap(frame, minX, minY, maxX - minX + 1, maxY - minY + 1);
+        // Fester Ausschnitt, damit die Figur beim Umziehen nicht springt.
+        return Bitmap.createBitmap(frame, 10, 14, 44, 50);
     }
 
     private Bitmap singleItemIcon(int x, int y) {
@@ -2087,7 +2083,7 @@ public class MainActivity extends Activity implements GameView.Listener {
                 defenceOf(bodyArmor), defenceOf(helmet), defenceOf(shield),
                 defenceOf(gloves), defenceOf(shoes));
         InventoryDollView dollView = new InventoryDollView(this);
-        dollView.setSprite(playerDollSprite);
+        dollView.setSprite(composeDollSprite(armorStyle));
         dollView.setDollTier(armorStyle.tier);
         dollView.setContentDescription(InventoryText.equipmentSummary(
                 weapon, bow, bodyArmor, helmet, gloves, shield, shoes));

@@ -5,8 +5,6 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
-import android.graphics.PorterDuff;
-import android.graphics.PorterDuffXfermode;
 import android.graphics.RadialGradient;
 import android.graphics.Rect;
 import android.graphics.RectF;
@@ -14,9 +12,9 @@ import android.graphics.Shader;
 import android.view.View;
 
 /**
- * Zeichnet den Spieler als Paper-Doll auf einem dunklen Podest mit
- * Rüstungs-Tönung (ArmorVisual). Der Sprite ist bereits auf den sichtbaren
- * Frame-0-Inhalt zugeschnitten und wird ohne Filter (nearest neighbour)
+ * Zeichnet den Spieler als Paper-Doll auf einem dunklen Podest. Der Sprite trägt
+ * die Rüstungsebenen bereits, ist auf den sichtbaren Inhalt zugeschnitten und
+ * wird ohne Filter (nearest neighbour)
  * scharf skaliert.
  */
 final class InventoryDollView extends View {
@@ -33,7 +31,6 @@ final class InventoryDollView extends View {
     private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint spritePaint = new Paint();
-    private final Paint tintPaint = new Paint();
     private final RectF rect = new RectF();
     private final Rect src = new Rect();
     private final RectF dst = new RectF();
@@ -43,8 +40,6 @@ final class InventoryDollView extends View {
         spritePaint.setFilterBitmap(false);
         spritePaint.setAntiAlias(false);
         spritePaint.setDither(false);
-        tintPaint.setFilterBitmap(false);
-        tintPaint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.SRC_ATOP));
         strokePaint.setStyle(Paint.Style.STROKE);
     }
 
@@ -138,16 +133,7 @@ final class InventoryDollView extends View {
         src.set(0, 0, sprite.getWidth(), sprite.getHeight());
         dst.set(left, top, left + drawW, top + drawH);
 
-        int save = canvas.saveLayer(dst, null);
-        spritePaint.setAlpha(255);
         canvas.drawBitmap(sprite, src, dst, spritePaint);
-        if (tier != ArmorVisual.TIER_NONE) {
-            // Rüstungs-Tönung nur auf den undurchsichtigen Sprite-Pixeln.
-            int tint = ArmorVisual.highlightColor(tier);
-            tintPaint.setColor((tint & 0x00FFFFFF) | 0x66000000);
-            canvas.drawRect(dst, tintPaint);
-        }
-        canvas.restoreToCount(save);
     }
 
     private float dp(float value) {
