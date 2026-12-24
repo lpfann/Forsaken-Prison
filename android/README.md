@@ -7,6 +7,13 @@ die Ressourcen unter `../src/resources` werden als Assets unter
 `resources/...` verpackt. Es gibt keine AndroidX- oder Drittanbieter-Abhängigkeiten
 (nur JUnit für Unit-Tests).
 
+## Version 1.14.0 – Karte und Orientierung
+
+- Karte (Symbol oben rechts) mit hervorgehobenen unerkundeten Wegen.
+- Schlüssel und Treppe leuchten; HUD zeigt den gefundenen Schlüssel.
+- Kompasspfeil merkt sich Treppe und Zeit über Neustarts hinweg.
+- Fehlende Treppe oder fehlender Schlüssel werden beim Laden ersetzt.
+
 ## Version 1.13.0 – Gefahr, Händler und neue Oberfläche
 
 - Gegner greifen gleichzeitig mit eigenem Takt an, warnen vor dem Schlag,

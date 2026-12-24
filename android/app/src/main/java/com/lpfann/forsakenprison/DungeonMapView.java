@@ -86,6 +86,23 @@ final class DungeonMapView extends View {
                 }
             }
         }
+        // Große Ringe über allen Kacheln, damit offene Wege auf dem Handy auffallen.
+        for (int y = minY; y <= maxY; y++) {
+            for (int x = minX; x <= maxX; x++) {
+                if (!map.isFrontier(x, y)) {
+                    continue;
+                }
+                float cx = originX + (x + 0.5f) * tile;
+                float cy = originY + (y + 0.5f) * tile;
+                paint.setStyle(Paint.Style.FILL);
+                paint.setColor((FRONTIER & 0x00FFFFFF) | 0x44000000);
+                canvas.drawCircle(cx, cy, tile * 1.25f, paint);
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeWidth(Math.max(3f, tile * 0.22f));
+                paint.setColor(FRONTIER);
+                canvas.drawCircle(cx, cy, tile * 1.25f, paint);
+            }
+        }
         // Held zuletzt, damit kein anderes Symbol ihn verdeckt.
         for (MapSnapshot.Marker m : map.markers) {
             Legend symbol;
