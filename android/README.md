@@ -21,7 +21,7 @@ die Ressourcen unter `../src/resources` werden als Assets unter
   3 Minuten; Schlüssel-/Treppen-Symbol oben im HUD.
 - **Weltereignisse und Pfeiltreffer** werden im selben Tick in konsistenter
   Reihenfolge verarbeitet.
-- 340 Unit-Tests grün.
+- 342 Unit-Tests grün.
 
 ## Version 1.10.1 – Funktionen im Überblick
 
