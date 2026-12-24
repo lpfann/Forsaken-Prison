@@ -7,8 +7,31 @@ die Ressourcen unter `../src/resources` werden als Assets unter
 `resources/...` verpackt. Es gibt keine AndroidX- oder Drittanbieter-Abhängigkeiten
 (nur JUnit für Unit-Tests).
 
-## Version 1.9.0 – Funktionen im Überblick
+## Version 1.10.0 – Funktionen im Überblick
 
+- **Lokale Absturzberichte (kein automatisches Hochladen)**:
+  `ForsakenPrisonApp` installiert beim Start `CrashReporter` (globaler
+  `UncaughtExceptionHandler`, idempotent; vorheriger Handler wird immer
+  weiter aufgerufen) und liest crash-artige Prozessenden des letzten Laufs
+  (API 30+, `ApplicationExitInfo`: Java-/nativer Absturz, ANR,
+  Initialisierungsfehler, Ressourcenüberlastung; normale Beendigungen
+  werden ignoriert). Berichte liegen unter `files/crash_reports/`
+  (`crash-<ts>.txt`, `exit-<ts>.txt`), höchstens die 10 neuesten; Exit-Gründe
+  werden über den Schlüssel `(Paket, Zeitstempel, Grund)` in
+  `crash_reports_seen` dedupliziert; ein `REASON_CRASH`-Exit, für den der
+  eigene Handler bereits einen Java-Bericht mit Stacktrace geschrieben hat,
+  erzeugt keinen doppelten Exit-Bericht. Berichte enthalten Version/Paket,
+  Zeitstempel, Gerät/Android/ABIs/Display, letzten Zustand
+  (`last_state.txt`), Breadcrumb-Ringpuffer (64 Einträge), Render-Debug-
+  Zusammenfassung (~4 Hz aus `GameView`), Thread, Exception und Stacktrace
+  bzw. Exit-Beschreibung/-Trace sowie die letzten Aktionen (Laden/Speichern/
+  Schalter/Game Mode/GL-Fehler); Text wird von Steuer-/Binärzeichen befreit
+  und auf ~32 KB (Exit-Trace 16 KB) gekürzt. Im Hauptmenü öffnet
+  **Absturzberichte** die Liste (Zeit + Typ) mit Detailvorschau sowie
+  **Teilen** (`ACTION_SEND`-Chooser), **Kopieren** (Clipboard + Toast) und
+  **Schließen**; ein neuer Bericht erscheint beim nächsten Start einmalig
+  automatisch. Kein Netzwerk-Upload; als Fallback bleibt `adb logcat` bzw.
+  das Teilen/Kopieren des Textes.
 - **Als Spiel klassifiziert + Game Mode/Game State/ADPF (Android 12+)**:
   Das Manifest setzt `android:isGame="true"`, `android:appCategory="game"`,
   `android:hardwareAccelerated="true"`, die Launcher-Kategorie
@@ -632,6 +655,12 @@ Gegenstände herum.
   für 2400x1080, 1920x1080@420, 1280x720@320 und 600x340.
 - `SoundRuleTest`: Event-Zuordnung und Schrittschritt-Kadenz.
 - `MessageLogTest`: Ringpuffer und PrintStream-Zeilenaufteilung.
+- `CrashReportTest`: Berichtsformatierung (Kopfzeile mit Version/Gerät/
+  Zustand/Aktivitätsspur, Stacktrace, Exit-Metadaten inkl. Trace),
+  UTF-8-bytegenaues Kürzen mit Marker (32 KB/16 KB), Bereinigung von
+  Steuer-/Binärzeichen, null-sichere Felder, Exit-Grund-Mapping,
+  Listenlabel/Share-Betreff/Typ-Extraktion sowie Vorschau- und
+  Breadcrumb-Grenzen.
 - `RenderDebugTest`: FPS-Fenster (Rolling, Out-of-Order, Cap, Stale),
   Rolling-Average-Klemmen/Eviction, Stats-Timing-/GPU-Publish-Regeln,
   Ziel-FPS-Klemmen und Formatter (alle Zeilen inkl. `Ziel N Hz` auf der

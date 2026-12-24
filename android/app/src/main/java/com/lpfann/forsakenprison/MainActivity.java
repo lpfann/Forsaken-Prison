@@ -2,8 +2,14 @@ package com.lpfann.forsakenprison;
 
 import android.app.Activity;
 import android.app.ActivityManager;
+import android.app.AlertDialog;
 import android.app.GameManager;
 import android.app.GameState;
+import android.content.ActivityNotFoundException;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.DialogInterface;
+import android.content.Intent;
 import android.content.pm.ConfigurationInfo;
 import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
@@ -46,6 +52,7 @@ import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TimeZone;
 
 import Spiel.model.Entities.Items.Armor.Armor;
 import Spiel.model.Entities.Items.Armor.Armor.Armortype;
@@ -100,6 +107,7 @@ public class MainActivity extends Activity implements GameView.Listener {
                     + "Pausenmenü - Shader (GPU-Welt: HWUI RenderNode + GLES3 lighting/Post, API 29+) und Pixelgrid ein-/ausschalten\n"
                     + "Pausenmenü - Render-Debug: Gerät, Display, Spielmodus, Renderpfad, Ziel-FPS, ADPF und Live-Timings (FPS/ms) als Overlay\n"
                     + "Spielmodus (Android 12+): Performance = Display-Maximum (bis 120 Hz), Akku = 60 Hz, Standard/Benutzerdefiniert = Display-Maximum; Game Mode, Game State und ADPF-Hinweise werden automatisch gesetzt\n"
+                    + "Absturzberichte: Abstürze werden lokal gespeichert (max. 10, keine automatische Übertragung); im Hauptmenü unter „Absturzberichte“ ansehen, teilen oder kopieren. Ein neuer Bericht erscheint beim nächsten Start automatisch\n"
                     + "Tastatur: WASD/Pfeile - Bewegung, Leertaste - Angriff, B - Schuss, E - Aktion, R - Trank, I - Inventar, L - Licht\n\n"
                     + "Ziel: \n"
                     + "-Töte die Monster die sich dir in den Weg stellen und finde Schätze.\n"
@@ -290,6 +298,10 @@ public class MainActivity extends Activity implements GameView.Listener {
         applyFrameRateRequest(targetFps);
         hideSystemUi();
         showMenu();
+        CrashReporter.Report unseen = CrashReporter.takeUnseenReport(this);
+        if (unseen != null && !isFinishing()) {
+            showCrashReportDialog(unseen);
+        }
     }
 
     private void applyInsetsListener() {
@@ -395,16 +407,21 @@ public class MainActivity extends Activity implements GameView.Listener {
     }
 
     private String appVersionLabel() {
+        String versionName = appVersionNameRaw();
+        return "?".equals(versionName) ? "Version ?" : "Version " + versionName;
+    }
+
+    private String appVersionNameRaw() {
         try {
             String versionName = getPackageManager()
                     .getPackageInfo(getPackageName(), 0).versionName;
             if (versionName != null && !versionName.isEmpty()) {
-                return "Version " + versionName;
+                return versionName;
             }
         } catch (Exception ignored) {
             // Fall through to safe fallback.
         }
-        return "Version ?";
+        return "?";
     }
 
     private TextView createText(String text, float sizeSp, int color, boolean serif, boolean bold) {
@@ -481,6 +498,14 @@ public class MainActivity extends Activity implements GameView.Listener {
             @Override
             public void onClick(View v) {
                 showCredits();
+            }
+        });
+
+        Button crashReports = addButton(col, "Absturzberichte", 280, 44, 2);
+        crashReports.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showCrashReportsDialog();
             }
         });
 
@@ -897,6 +922,7 @@ public class MainActivity extends Activity implements GameView.Listener {
         root.addView(helpOverlay, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         applyGameState();
+        updateCrashState();
     }
 
     private void closeHelp() {
@@ -904,6 +930,7 @@ public class MainActivity extends Activity implements GameView.Listener {
             root.removeView(helpOverlay);
             helpOverlay = null;
             applyGameState();
+            updateCrashState();
         }
     }
 
@@ -923,6 +950,7 @@ public class MainActivity extends Activity implements GameView.Listener {
         root.addView(creditsOverlay, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         applyGameState();
+        updateCrashState();
     }
 
     private void closeCredits() {
@@ -930,6 +958,7 @@ public class MainActivity extends Activity implements GameView.Listener {
             root.removeView(creditsOverlay);
             creditsOverlay = null;
             applyGameState();
+            updateCrashState();
         }
     }
 
@@ -937,6 +966,91 @@ public class MainActivity extends Activity implements GameView.Listener {
         LinearLayout col = (LinearLayout) overlay;
         View last = col.getChildAt(col.getChildCount() - 1);
         return (Button) last;
+    }
+
+    // -------------------------------------------------------- crash reports
+
+    private void showCrashReportsDialog() {
+        final List<CrashReporter.Report> reports = CrashReporter.listReports(this);
+        if (reports.isEmpty()) {
+            new AlertDialog.Builder(this)
+                    .setTitle("Absturzberichte")
+                    .setMessage("Keine Absturzberichte vorhanden.")
+                    .setPositiveButton("Schließen", null)
+                    .show();
+            return;
+        }
+        TimeZone tz = TimeZone.getDefault();
+        String[] labels = new String[reports.size()];
+        for (int i = 0; i < reports.size(); i++) {
+            CrashReporter.Report r = reports.get(i);
+            labels[i] = CrashReportText.listLabel(r.timestampMillis, r.typeLabel, tz);
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Absturzberichte")
+                .setItems(labels, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        if (which >= 0 && which < reports.size()) {
+                            showCrashReportDialog(reports.get(which));
+                        }
+                    }
+                })
+                .setNegativeButton("Schließen", null)
+                .show();
+    }
+
+    private void showCrashReportDialog(final CrashReporter.Report report) {
+        if (report == null || isFinishing()) {
+            return;
+        }
+        String preview = CrashReportText.preview(report.content, CrashReportText.PREVIEW_CHARS);
+        new AlertDialog.Builder(this)
+                .setTitle("Absturzbericht")
+                .setMessage(preview)
+                .setPositiveButton("Teilen", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        shareCrashReport(report.content);
+                    }
+                })
+                .setNeutralButton("Kopieren", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        copyCrashReport(report.content);
+                    }
+                })
+                .setNegativeButton("Schließen", null)
+                .show();
+    }
+
+    private void shareCrashReport(String content) {
+        try {
+            Intent send = new Intent(Intent.ACTION_SEND);
+            send.setType("text/plain");
+            send.putExtra(Intent.EXTRA_SUBJECT,
+                    CrashReportText.shareSubject(appVersionNameRaw()));
+            send.putExtra(Intent.EXTRA_TEXT, content);
+            startActivity(Intent.createChooser(send, "Absturzbericht teilen"));
+        } catch (ActivityNotFoundException e) {
+            Toast.makeText(this, "Keine App zum Teilen gefunden", Toast.LENGTH_LONG).show();
+        } catch (Throwable t) {
+            Toast.makeText(this, "Teilen fehlgeschlagen", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void copyCrashReport(String content) {
+        try {
+            ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+            if (cm == null) {
+                Toast.makeText(this, "Kopieren fehlgeschlagen", Toast.LENGTH_LONG).show();
+                return;
+            }
+            cm.setPrimaryClip(ClipData.newPlainText("Forsaken Prison Absturzbericht", content));
+            Toast.makeText(this, "Absturzbericht kopiert", Toast.LENGTH_SHORT).show();
+        } catch (Throwable t) {
+            Toast.makeText(this, "Kopieren fehlgeschlagen", Toast.LENGTH_LONG).show();
+        }
     }
 
     // ------------------------------------------------------------- inventory
@@ -1691,6 +1805,7 @@ public class MainActivity extends Activity implements GameView.Listener {
         root.addView(inventoryOverlay, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         applyGameState();
+        updateCrashState();
     }
 
     private void removeInventoryOverlay() {
@@ -1699,6 +1814,9 @@ public class MainActivity extends Activity implements GameView.Listener {
         }
         inventoryOpen = false;
         applyGameState();
+        if (screen == Screen.GAME) {
+            updateCrashState();
+        }
     }
 
     private void closeInventoryAndResume() {
@@ -1718,6 +1836,28 @@ public class MainActivity extends Activity implements GameView.Listener {
 
     // ------------------------------------------------------------ screen flow
 
+    private void updateCrashState() {
+        String state;
+        if (helpOverlay != null) {
+            state = "Hilfe";
+        } else if (creditsOverlay != null) {
+            state = "Credits";
+        } else if (screen == Screen.MENU) {
+            state = "Hauptmenü";
+        } else if (screen == Screen.STORY) {
+            state = "Story";
+        } else if (gameOverVisible) {
+            state = "Spiel (Game Over)";
+        } else if (inventoryOpen) {
+            state = "Spiel (Inventar)";
+        } else if (pauseOpen) {
+            state = "Spiel (Pause)";
+        } else {
+            state = "Spiel";
+        }
+        CrashReporter.setState(state);
+    }
+
     private void showMenu() {
         screen = Screen.MENU;
         if (gameView != null) {
@@ -1735,6 +1875,7 @@ public class MainActivity extends Activity implements GameView.Listener {
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         refreshLoadButtons();
         applyGameState();
+        updateCrashState();
     }
 
     private void showStory() {
@@ -1743,12 +1884,14 @@ public class MainActivity extends Activity implements GameView.Listener {
         storyScreen.setVisibility(View.VISIBLE);
         gameContainer.setVisibility(View.GONE);
         applyGameState();
+        updateCrashState();
     }
 
     private void startGame() {
         if (gameView != null) {
             gameView.clearAnimations();
         }
+        CrashReporter.breadcrumb(hasStartedGame ? "Spiel neu gestartet" : "Spiel gestartet");
         if (!hasStartedGame) {
             hasStartedGame = true;
             controller.resumeGame();
@@ -1773,6 +1916,7 @@ public class MainActivity extends Activity implements GameView.Listener {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         gameView.requestFocus();
         applyGameState();
+        updateCrashState();
     }
 
     private String lightingLabel() {
@@ -1792,12 +1936,14 @@ public class MainActivity extends Activity implements GameView.Listener {
         lightingEnabled = !lightingEnabled;
         getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
                 .putBoolean(PREF_LIGHTING, lightingEnabled).apply();
+        CrashReporter.breadcrumb("Licht: " + (lightingEnabled ? "An" : "Aus"));
         applyLightingPreference();
     }
 
     private void handleShaderFailure(String reason) {
         shaderFailed = true;
         shaderFailureReason = reason == null ? "" : reason;
+        CrashReporter.breadcrumb("GL-Fehler: " + shaderFailureReason);
         applyShaderMode();
         updatePauseToggleLabels();
         if (gameView != null) {
@@ -1847,6 +1993,7 @@ public class MainActivity extends Activity implements GameView.Listener {
         renderDebugEnabled = !renderDebugEnabled;
         getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
                 .putBoolean(PREF_RENDER_DEBUG, renderDebugEnabled).apply();
+        CrashReporter.breadcrumb("Render-Debug: " + (renderDebugEnabled ? "An" : "Aus"));
         if (gameView != null) {
             gameView.setRenderDebugEnabled(renderDebugEnabled);
             gameView.invalidate();
@@ -2035,6 +2182,8 @@ public class MainActivity extends Activity implements GameView.Listener {
             if (shaderView != null) {
                 shaderView.setTargetFrameRate(targetFps);
             }
+            CrashReporter.breadcrumb("Game Mode: " + GameModePolicy.label(gameMode)
+                    + ", Ziel " + targetFps + " Hz");
         }
         applyRenderDebugInfo();
     }
@@ -2155,6 +2304,7 @@ public class MainActivity extends Activity implements GameView.Listener {
         }
         getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
                 .putBoolean(PREF_SHADER, shaderEnabled).apply();
+        CrashReporter.breadcrumb("Shader: " + (shaderEnabled ? "An" : "Aus"));
         applyShaderMode();
         if (gameView != null) {
             gameView.invalidate();
@@ -2165,6 +2315,7 @@ public class MainActivity extends Activity implements GameView.Listener {
         pixelGridEnabled = !pixelGridEnabled;
         getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
                 .putBoolean(PREF_PIXELGRID, pixelGridEnabled).apply();
+        CrashReporter.breadcrumb("Pixelgrid: " + (pixelGridEnabled ? "An" : "Aus"));
         applyShaderMode();
         if (gameView != null) {
             gameView.invalidate();
@@ -2187,6 +2338,7 @@ public class MainActivity extends Activity implements GameView.Listener {
         root.addView(pauseOverlay, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         applyGameState();
+        updateCrashState();
     }
 
     private void removePauseOverlay() {
@@ -2195,6 +2347,9 @@ public class MainActivity extends Activity implements GameView.Listener {
         }
         pauseOpen = false;
         applyGameState();
+        if (screen == Screen.GAME) {
+            updateCrashState();
+        }
     }
 
     private void hidePauseAndResume() {
@@ -2227,6 +2382,7 @@ public class MainActivity extends Activity implements GameView.Listener {
         root.addView(gameOverOverlay, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         applyGameState();
+        updateCrashState();
     }
 
     private void hideGameOver() {
@@ -2235,6 +2391,9 @@ public class MainActivity extends Activity implements GameView.Listener {
         }
         gameOverVisible = false;
         applyGameState();
+        if (screen == Screen.GAME) {
+            updateCrashState();
+        }
     }
 
     private void refreshLoadButtons() {
@@ -2251,6 +2410,7 @@ public class MainActivity extends Activity implements GameView.Listener {
 
     private void saveFromPause() {
         setGameStateLoading(true);
+        CrashReporter.breadcrumb("Speichern (Pause)");
         controller.saveAsync(new GameController.IoCallback() {
             @Override
             public void onSuccess() {
@@ -2270,6 +2430,7 @@ public class MainActivity extends Activity implements GameView.Listener {
 
     private void loadFromPause() {
         setGameStateLoading(true);
+        CrashReporter.breadcrumb("Laden (Pause)");
         controller.loadAsync(new GameController.IoCallback() {
             @Override
             public void onSuccess() {
@@ -2294,6 +2455,7 @@ public class MainActivity extends Activity implements GameView.Listener {
 
     private void loadFromMenu() {
         setGameStateLoading(true);
+        CrashReporter.breadcrumb("Laden (Menü)");
         controller.loadAsync(new GameController.IoCallback() {
             @Override
             public void onSuccess() {
@@ -2317,6 +2479,7 @@ public class MainActivity extends Activity implements GameView.Listener {
 
     private void quickSave() {
         setGameStateLoading(true);
+        CrashReporter.breadcrumb("Speichern (Schnell)");
         controller.saveAsync(new GameController.IoCallback() {
             @Override
             public void onSuccess() {
@@ -2336,6 +2499,7 @@ public class MainActivity extends Activity implements GameView.Listener {
 
     private void quickLoad() {
         setGameStateLoading(true);
+        CrashReporter.breadcrumb("Laden (Schnell)");
         controller.loadAsync(new GameController.IoCallback() {
             @Override
             public void onSuccess() {

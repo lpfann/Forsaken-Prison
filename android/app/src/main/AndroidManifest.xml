@@ -12,6 +12,7 @@
         android:required="false" />
 
     <application
+        android:name=".ForsakenPrisonApp"
         android:allowBackup="false"
         android:appCategory="game"
         android:enableOnBackInvokedCallback="false"

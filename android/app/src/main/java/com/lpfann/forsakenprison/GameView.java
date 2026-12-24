@@ -613,12 +613,14 @@ public final class GameView extends View implements Observer {
         lastDebugLogMs = -1L;
         if (enabled) {
             debugLines = Collections.emptyList();
+            CrashReporter.setRenderSummary("");
             if (!debugStats.hasGpuInfo()) {
                 GpuInfoProbe.probeAsync(debugStats);
             }
             invalidate();
         } else {
             debugLines = Collections.emptyList();
+            CrashReporter.setRenderSummary("");
         }
     }
 
@@ -708,6 +710,7 @@ public final class GameView extends View implements Observer {
             textSize = Math.max(7f * dp, textSize * 0.9f);
         }
         debugLines = lines;
+        CrashReporter.setRenderSummary(joinDebugLines(lines));
         debugTextPaint.setTextSize(textSize);
 
         if (nowMillis - lastDebugLogMs >= DEBUG_LOG_INTERVAL_MS
@@ -720,6 +723,20 @@ public final class GameView extends View implements Observer {
             android.util.Log.i("ForsakenPrison", sb.toString());
         }
         drawDebugPanel(canvas, w, h);
+    }
+
+    private static String joinDebugLines(List<String> lines) {
+        if (lines == null || lines.isEmpty()) {
+            return "";
+        }
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < lines.size(); i++) {
+            if (i > 0) {
+                sb.append(" | ");
+            }
+            sb.append(lines.get(i));
+        }
+        return sb.toString();
     }
 
     private void drawDebugPanel(Canvas canvas, int w, int h) {
