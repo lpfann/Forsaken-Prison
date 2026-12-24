@@ -1915,7 +1915,9 @@ public final class GameView extends View implements Observer {
         // 1) Basiskacheln
         for (int y = 0; y < mh; y++) {
             for (int x = 0; x < mw; x++) {
-                Bitmap tile = mapRef[y][x] == '*' ? wallimage : groundimage;
+                // Saeulen stehen auf Boden und werden spaeter als Figur gemalt.
+                Bitmap tile = mapRef[y][x] == '*' && !DungeonDecor.isPillar(mapRef, x, y)
+                        ? wallimage : groundimage;
                 if (tile == null) {
                     continue;
                 }
@@ -2018,7 +2020,7 @@ public final class GameView extends View implements Observer {
                 new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
         for (int y = 0; y < mh; y++) {
             for (int x = 0; x < mw; x++) {
-                if (mapRef[y][x] != '*') {
+                if (mapRef[y][x] != '*' || DungeonDecor.isPillar(mapRef, x, y)) {
                     continue;
                 }
                 int px = x * FIELDSIZE;
@@ -2135,8 +2137,66 @@ public final class GameView extends View implements Observer {
             }
         }
 
+        paintArchitecture(c, mapRef, mw, mh);
+
         // 5) Dungeon-/Gefängnis-Props (über Dekor/AO, unter Entities/Beleuchtung)
         paintProps(c, mapRef);
+    }
+
+    /**
+     * Saeulen und Torboegen, allein aus der Kartenform abgeleitet. Gemalt als
+     * grobe Pixelbloecke (Raster 16x16 je Kachel), ohne Kantenglaettung.
+     */
+    private void paintArchitecture(Canvas c, char[][] mapRef, int mw, int mh) {
+        Paint block = new Paint();
+        for (int y = 0; y < mh; y++) {
+            for (int x = 0; x < mw; x++) {
+                if (DungeonDecor.isPillar(mapRef, x, y)) {
+                    // Schatten, Sockel, Schaft mit Licht von links, Kapitell
+                    pixels(c, block, x, y, 3, 12, 12, 4, 0x70000000);
+                    pixels(c, block, x, y, 2, 11, 12, 4, 0xFF34322F);
+                    pixels(c, block, x, y, 3, 11, 10, 1, 0xFF77736A);
+                    pixels(c, block, x, y, 4, 4, 8, 8, 0xFF55524C);
+                    pixels(c, block, x, y, 5, 4, 2, 8, 0xFF8A867B);
+                    pixels(c, block, x, y, 10, 4, 2, 8, 0xFF38362F);
+                    pixels(c, block, x, y, 4, 8, 8, 1, 0xFF2A2926);
+                    pixels(c, block, x, y, 2, 1, 12, 4, 0xFF46433E);
+                    pixels(c, block, x, y, 3, 1, 10, 2, 0xFF97928A);
+                    pixels(c, block, x, y, 2, 4, 12, 1, 0xFF1F1E1C);
+                    continue;
+                }
+                int axis = DungeonDecor.archway(mapRef, x, y);
+                if (axis == 1) {
+                    // Durchgang waagrecht: Pfosten oben/unten, Schwelle senkrecht
+                    pixels(c, block, x, y, 6, 3, 4, 10, 0xFF5B574E);
+                    pixels(c, block, x, y, 6, 7, 4, 1, 0xFF34322F);
+                    for (int side = 0; side < 2; side++) {
+                        int v = side == 0 ? 0 : 12;
+                        pixels(c, block, x, y, 3, v, 10, 4, 0xFF8A867B);
+                        pixels(c, block, x, y, 3, side == 0 ? 3 : 12, 10, 1, 0xFF1F1E1C);
+                        pixels(c, block, x, y, 7, v, 1, 4, 0xFF45423C);
+                    }
+                } else if (axis == 2) {
+                    pixels(c, block, x, y, 3, 6, 10, 4, 0xFF5B574E);
+                    pixels(c, block, x, y, 7, 6, 1, 4, 0xFF34322F);
+                    for (int side = 0; side < 2; side++) {
+                        int u = side == 0 ? 0 : 12;
+                        pixels(c, block, x, y, u, 3, 4, 10, 0xFF8A867B);
+                        pixels(c, block, x, y, side == 0 ? 3 : 12, 3, 1, 10, 0xFF1F1E1C);
+                        pixels(c, block, x, y, u, 7, 4, 1, 0xFF45423C);
+                    }
+                }
+            }
+        }
+    }
+
+    private void pixels(Canvas c, Paint paint, int tileX, int tileY,
+                        int u, int v, int w, int h, int color) {
+        paint.setColor(color);
+        int left = tileX * FIELDSIZE;
+        int top = tileY * FIELDSIZE;
+        c.drawRect(left + u * FIELDSIZE / 16, top + v * FIELDSIZE / 16,
+                left + (u + w) * FIELDSIZE / 16, top + (v + h) * FIELDSIZE / 16, paint);
     }
 
     private void paintProps(Canvas c, char[][] mapRef) {

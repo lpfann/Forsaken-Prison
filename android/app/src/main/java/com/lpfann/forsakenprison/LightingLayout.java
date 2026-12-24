@@ -46,7 +46,7 @@ public final class LightingLayout {
                 if (row[x] != '*') {
                     continue;
                 }
-                if (!wallAdjacentToFloor(map, x, y)) {
+                if (!wallAdjacentToFloor(map, x, y) || DungeonDecor.isPillar(map, x, y)) {
                     continue;
                 }
                 if (nearDoor(map, x, y)) {

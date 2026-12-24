@@ -19,7 +19,6 @@ import Spiel.model.Entities.Items.Schwert;
 import Spiel.model.Entities.Items.Trank;
 import Spiel.model.MainModel;
 import Spiel.model.Room;
-import Spiel.model.UtilFunctions;
 import java.util.ArrayList;
 import java.util.LinkedList;
 
@@ -103,43 +102,19 @@ public class ChestFactory {
 
 
 
-    /**
-    * Den Dungeon mit Truhen füllen
-    * @param rooms Liste mit Räumen welche gefüllt werden
-    * @return Liste mit Truhen
+   /**
+    * Erzeugt eine Truhe auf der angegebenen Kachel.
+    * @param room Raum der Truhe
+    * @param x freie Kachel
+    * @param y freie Kachel
+    * @return die Truhe
     */
-   public LinkedList populateDungeon(LinkedList<Room> rooms) {
-        LinkedList chests = new LinkedList<>();
-
-        for (Room room : rooms) {
-            int size = room.getBreite() * room.getHoehe();
-           int max = 0;
-           int randmax = UtilFunctions.randomizer(1, 100);
-           if (randmax < 80) {
-              max = 1;
-           } else if (randmax >= 80 && randmax < 98) {
-              max = 2;
-
-           } else if (randmax >= 98 && randmax <= 100) {
-              max = 3;
-
-           }
-
-            for (int i = 0; i <= max; i++) {
-                //  Chance das Chest gespawnt wird.
-                if (Spiel.model.UtilFunctions.randomizer(1, 10) < 3) {
-
-                    Chest chest = new Chest(0, 0, 'C', main,items);
-
-                    chest.setstartpositionWithNPCcheck(room.getX1() + 1, room.getY1() + 1, room.getBreite() - 2, room.getHoehe() - 2, room.getEntities());
-
-                    chests.add(chest);
-                    room.getEntities().add(chest);
-                }
-            }
-        }
-        return chests;
-    }
+   public Chest createChest(Room room, int x, int y) {
+      Chest chest = new Chest(0, 0, 'C', main, items);
+      chest.setstartposition(x, y, 1, 1);
+      room.getEntities().add(chest);
+      return chest;
+   }
 
       /**
     *

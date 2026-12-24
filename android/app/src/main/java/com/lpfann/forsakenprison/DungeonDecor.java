@@ -129,6 +129,59 @@ public final class DungeonDecor {
         return tileAt(map, x, y) == '*';
     }
 
+    /** Säule: freistehende Wandkachel mit Boden auf allen vier Seiten. */
+    public static boolean isPillar(char[][] map, int x, int y) {
+        return isWall(map, x, y) && isOpen(map, x - 1, y) && isOpen(map, x + 1, y)
+                && isOpen(map, x, y - 1) && isOpen(map, x, y + 1);
+    }
+
+    /** Schmaler Durchgang: Wände auf zwei Gegenseiten, offen auf den anderen. */
+    public static boolean isPassage(char[][] map, int x, int y) {
+        return passageAxis(map, x, y) != 0;
+    }
+
+    /**
+     * Torbogen: ein genau eine Kachel langer, türloser Durchgang durch eine
+     * Wand. Längere Flure zählen nicht.
+     *
+     * @return 0 = keiner, 1 = Durchgang waagrecht, 2 = Durchgang senkrecht
+     */
+    public static int archway(char[][] map, int x, int y) {
+        int axis = passageAxis(map, x, y);
+        if (axis == 0 || isDoor(map, x, y)) {
+            return 0;
+        }
+        int dx = axis == 1 ? 1 : 0;
+        int dy = axis == 1 ? 0 : 1;
+        // Nachbarn dürfen beliebig belegt sein: die Karte enthält auch Objekte.
+        if (isDoor(map, x - dx, y - dy) || isDoor(map, x + dx, y + dy)
+                || passageAxis(map, x - dx, y - dy) == axis
+                || passageAxis(map, x + dx, y + dy) == axis) {
+            return 0;
+        }
+        return axis;
+    }
+
+    private static int passageAxis(char[][] map, int x, int y) {
+        if (!isOpen(map, x, y)) {
+            return 0;
+        }
+        if (isWall(map, x, y - 1) && isWall(map, x, y + 1)
+                && isOpen(map, x - 1, y) && isOpen(map, x + 1, y)) {
+            return 1;
+        }
+        if (isWall(map, x - 1, y) && isWall(map, x + 1, y)
+                && isOpen(map, x, y - 1) && isOpen(map, x, y + 1)) {
+            return 2;
+        }
+        return 0;
+    }
+
+    private static boolean isOpen(char[][] map, int x, int y) {
+        char c = tileAt(map, x, y);
+        return c != '\0' && c != '*';
+    }
+
     private static boolean isDoor(char[][] map, int x, int y) {
         return tileAt(map, x, y) == 'D';
     }
