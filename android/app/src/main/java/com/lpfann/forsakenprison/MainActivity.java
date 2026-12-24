@@ -10,6 +10,7 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.DialogInterface;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.ConfigurationInfo;
 import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
@@ -93,6 +94,12 @@ public class MainActivity extends Activity implements GameView.Listener {
     private static final String PREF_SHADER = "shader_enabled";
     private static final String PREF_PIXELGRID = "pixel_grid_enabled";
     private static final String PREF_RENDER_DEBUG = "render_debug_enabled";
+    private static final String PREF_RESUME_ACTIVE = "resume_session_active";
+    private static final String PREF_RESUME_STATE = "resume_session_state";
+    private static final String STATE_RESUME_ACTIVE = "state_resume_session_active";
+    private static final String STATE_RESUME_STATE = "state_resume_session_state";
+    private static final String STATE_STORY_VISIBLE = "state_story_visible";
+    private static final String STATE_HAS_STARTED_GAME = "state_has_started_game";
 
     private static final String HELP_TEXT =
             "Bedienung:\n"
@@ -206,6 +213,7 @@ public class MainActivity extends Activity implements GameView.Listener {
     private boolean inventoryOpen = false;
     private boolean gameOverVisible = false;
     private boolean pausedByLifecycle = false;
+    private boolean explicitExit = false;
 
     private boolean keyUp, keyDown, keyLeft, keyRight;
     private int lastKeyDir = TouchControlsState.DIR_NONE;
@@ -296,7 +304,7 @@ public class MainActivity extends Activity implements GameView.Listener {
         applyShaderMode();
         applyFrameRateRequest(targetFps);
         hideSystemUi();
-        showMenu();
+        restoreInitialScreen(savedInstanceState, prefs);
         CrashReporter.Report unseen = CrashReporter.takeUnseenReport(this);
         if (unseen != null && !isFinishing()) {
             showCrashReportDialog(unseen);
@@ -512,7 +520,7 @@ public class MainActivity extends Activity implements GameView.Listener {
         exit.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                finish();
+                exitApp();
             }
         });
 
@@ -759,7 +767,7 @@ public class MainActivity extends Activity implements GameView.Listener {
         exit.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                finish();
+                exitApp();
             }
         });
 
@@ -845,6 +853,7 @@ public class MainActivity extends Activity implements GameView.Listener {
         restart.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
+                clearResumableSession();
                 hideGameOver();
                 hasStartedGame = true;
                 controller.restartGame();
@@ -859,7 +868,7 @@ public class MainActivity extends Activity implements GameView.Listener {
         exit.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                finish();
+                exitApp();
             }
         });
         row.addView(exit, elp);
@@ -1835,6 +1844,67 @@ public class MainActivity extends Activity implements GameView.Listener {
 
     // ------------------------------------------------------------ screen flow
 
+    private void restoreInitialScreen(Bundle savedInstanceState, SharedPreferences prefs) {
+        boolean preferenceMarker = prefs.getBoolean(PREF_RESUME_ACTIVE, false);
+        boolean instanceMarker = savedInstanceState != null
+                && savedInstanceState.getBoolean(STATE_RESUME_ACTIVE, false);
+        boolean activeMarker = preferenceMarker || instanceMarker;
+        int savedState;
+        if (instanceMarker) {
+            savedState = savedInstanceState.getInt(
+                    STATE_RESUME_STATE, SessionResumePolicy.PLAYING);
+        } else {
+            savedState = prefs.getInt(PREF_RESUME_STATE, SessionResumePolicy.PLAYING);
+        }
+        if (savedInstanceState != null) {
+            hasStartedGame = savedInstanceState.getBoolean(STATE_HAS_STARTED_GAME, false);
+        }
+
+        boolean hasSave = controller.hasSave();
+        int resumeState = SessionResumePolicy.resumeState(activeMarker, hasSave, savedState);
+        if (resumeState != SessionResumePolicy.NONE) {
+            String error = controller.loadForResume();
+            if (error == null) {
+                hasStartedGame = true;
+                showGame();
+                if (controller.isGameOver()) {
+                    Player player = controller.getPlayer();
+                    showGameOver(player != null ? player.getLvl() : 1,
+                            player != null ? player.getCoins() : 0);
+                } else if (resumeState == SessionResumePolicy.PAUSE) {
+                    showPause();
+                } else if (resumeState == SessionResumePolicy.INVENTORY) {
+                    showInventory();
+                } else {
+                    pausedByLifecycle = false;
+                    controller.resumeGame();
+                }
+                CrashReporter.breadcrumb("Hintergrund-Sitzung wiederhergestellt");
+                return;
+            }
+            // Ein defekter Spielstand wird niemals durch das neue Default-Modell ersetzt.
+            clearResumableSession();
+            showMenu();
+            Toast.makeText(this, "Sitzung konnte nicht wiederhergestellt werden: " + error,
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+
+        if (activeMarker) {
+            clearResumableSession();
+            showMenu();
+            Toast.makeText(this, "Die letzte Sitzung konnte nicht wiederhergestellt werden.",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (savedInstanceState != null
+                && savedInstanceState.getBoolean(STATE_STORY_VISIBLE, false)) {
+            showStory();
+        } else {
+            showMenu();
+        }
+    }
+
     private void updateCrashState() {
         String state;
         if (helpOverlay != null) {
@@ -1887,6 +1957,8 @@ public class MainActivity extends Activity implements GameView.Listener {
     }
 
     private void startGame() {
+        // Ab jetzt zählt nur noch der neue Lauf als automatisch fortsetzbar.
+        clearResumableSession();
         if (gameView != null) {
             gameView.clearAnimations();
         }
@@ -2359,6 +2431,7 @@ public class MainActivity extends Activity implements GameView.Listener {
     }
 
     private void goToMainMenuFromPause() {
+        clearResumableSession();
         removePauseOverlay();
         controller.pauseGame();
         clearKeyboardDirection();
@@ -2366,6 +2439,8 @@ public class MainActivity extends Activity implements GameView.Listener {
     }
 
     private void showGameOver(int lvl, int coins) {
+        // Ein beendeter Lauf darf keinen älteren lebendigen Hintergrundstand wiederbeleben.
+        clearResumableSession();
         controller.pauseGame();
         gameView.cancelTouches();
         gameView.clearArrow();
@@ -2394,6 +2469,34 @@ public class MainActivity extends Activity implements GameView.Listener {
         if (screen == Screen.GAME) {
             updateCrashState();
         }
+    }
+
+    private void markResumableSession(int state) {
+        boolean committed = getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
+                .putBoolean(PREF_RESUME_ACTIVE, true)
+                .putInt(PREF_RESUME_STATE, state)
+                .commit();
+        if (!committed) {
+            android.util.Log.w("ForsakenPrison", "Sitzungsmarker konnte nicht gespeichert werden");
+        }
+    }
+
+    private void clearResumableSession() {
+        boolean committed = getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
+                .remove(PREF_RESUME_ACTIVE)
+                .remove(PREF_RESUME_STATE)
+                .commit();
+        if (!committed) {
+            android.util.Log.w("ForsakenPrison", "Sitzungsmarker konnte nicht gelöscht werden");
+        }
+    }
+
+    private void exitApp() {
+        explicitExit = true;
+        clearKeyboardDirection();
+        controller.pauseGame();
+        clearResumableSession();
+        finish();
     }
 
     private void refreshLoadButtons() {
@@ -2711,6 +2814,17 @@ public class MainActivity extends Activity implements GameView.Listener {
     // ------------------------------------------------------------ lifecycle
 
     @Override
+    protected void onSaveInstanceState(Bundle outState) {
+        boolean resumableGame = screen == Screen.GAME && !gameOverVisible && !explicitExit;
+        outState.putBoolean(STATE_RESUME_ACTIVE, resumableGame);
+        outState.putInt(STATE_RESUME_STATE,
+                SessionResumePolicy.backgroundState(pauseOpen, inventoryOpen));
+        outState.putBoolean(STATE_STORY_VISIBLE, screen == Screen.STORY);
+        outState.putBoolean(STATE_HAS_STARTED_GAME, hasStartedGame);
+        super.onSaveInstanceState(outState);
+    }
+
+    @Override
     protected void onPause() {
         resumed = false;
         gameModeHandler.removeCallbacks(gameModePoll);
@@ -2729,9 +2843,13 @@ public class MainActivity extends Activity implements GameView.Listener {
             clearKeyboardDirection();
         }
         applyGameState();
-        if (controller != null && BackgroundSavePolicy.shouldSaveOnPause(
+        if (!explicitExit && controller != null && BackgroundSavePolicy.shouldSaveOnPause(
                 screen == Screen.GAME, gameOverVisible, controller.isGameOver())) {
-            controller.saveForBackground();
+            int resumeState = SessionResumePolicy.backgroundState(pauseOpen, inventoryOpen);
+            if (controller.saveForBackground()) {
+                // commit(), nicht apply(): Marker und Spielstand liegen vor super.onPause fest.
+                markResumableSession(resumeState);
+            }
         }
         super.onPause();
     }
@@ -2828,7 +2946,7 @@ public class MainActivity extends Activity implements GameView.Listener {
             showPause();
             return;
         }
-        finish();
+        exitApp();
     }
 
     private void hideSystemUi() {

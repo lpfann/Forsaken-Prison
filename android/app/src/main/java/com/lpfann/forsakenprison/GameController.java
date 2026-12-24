@@ -4,15 +4,9 @@ import android.content.Context;
 import android.os.Handler;
 import android.os.Looper;
 
-import java.io.BufferedInputStream;
-import java.io.BufferedOutputStream;
 import java.io.File;
-import java.io.FileInputStream;
-import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InvalidClassException;
-import java.io.ObjectInputStream;
-import java.io.ObjectOutputStream;
 import java.io.WriteAbortedException;
 import java.util.ArrayList;
 
@@ -255,7 +249,7 @@ public final class GameController {
         return model.getPlayer();
     }
 
-    public boolean hasSave() {
+    public synchronized boolean hasSave() {
         return saveFile.exists() && saveFile.length() > 0;
     }
 
@@ -325,37 +319,34 @@ public final class GameController {
         }, "ForsakenSave").start();
     }
 
+    /**
+     * Lädt eine markierte Hintergrund-Sitzung synchron. Bei einem Fehler bleibt
+     * das bisherige Modell unverändert; insbesondere wird kein neues Spiel gespeichert.
+     * Rückgabe null bei Erfolg, sonst eine meldbare Fehlermeldung.
+     */
+    public String loadForResume() {
+        synchronized (this) {
+            try {
+                loadLocked();
+                return null;
+            } catch (Throwable t) {
+                return loadErrorMessage(t);
+            }
+        }
+    }
+
     public void loadAsync(final IoCallback callback) {
         new Thread(new Runnable() {
             @Override
             public void run() {
                 String error = null;
                 try {
-                    if (!hasSave()) {
-                        throw new IOException("Kein Speicherstand vorhanden");
-                    }
-                    MainModel loaded;
-                    try (ObjectInputStream in = new ObjectInputStream(
-                            new BufferedInputStream(new FileInputStream(saveFile)))) {
-                        Object o = in.readObject();
-                        if (!(o instanceof MainModel)) {
-                            throw new IOException("Ungültiger Speicherstand");
-                        }
-                        loaded = (MainModel) o;
-                    }
+                    // Lesen und Austauschen gehören zur selben Sperre wie Loop/Speichern.
                     synchronized (GameController.this) {
-                        loaded.setWait(true);
-                        attachObservers(loaded);
-                        ModelLifecycle.prepareForDisplay(loaded);
-                        model = loaded;
-                        loaded.notifyAllObservers();
+                        loadLocked();
                     }
                 } catch (Throwable t) {
-                    if (isIncompatibleSave(t)) {
-                        error = "Spielstand ist mit dieser Version nicht kompatibel";
-                    } else {
-                        error = messageOf(t);
-                    }
+                    error = loadErrorMessage(t);
                 }
                 final String err = error;
                 mainHandler.post(new Runnable() {
@@ -372,30 +363,31 @@ public final class GameController {
         }, "ForsakenLoad").start();
     }
 
+    private void loadLocked() throws IOException, ClassNotFoundException {
+        if (!hasSave()) {
+            throw new IOException("Kein Speicherstand vorhanden");
+        }
+        Object value = AtomicSaveFile.readObject(saveFile);
+        if (!(value instanceof MainModel)) {
+            throw new IOException("Ungültiger Spielstand");
+        }
+        MainModel loaded = (MainModel) value;
+        loaded.setWait(true);
+        attachObservers(loaded);
+        ModelLifecycle.prepareForDisplay(loaded);
+        model = loaded;
+        loaded.notifyAllObservers();
+    }
+
+    private static String loadErrorMessage(Throwable t) {
+        if (isIncompatibleSave(t)) {
+            return "Spielstand ist mit dieser Version nicht kompatibel";
+        }
+        return messageOf(t);
+    }
+
     private void writeModel(MainModel m) throws IOException {
-        File dir = saveFile.getParentFile();
-        if (dir != null && !dir.exists()) {
-            dir.mkdirs();
-        }
-        File tmp = new File(dir, saveFile.getName() + ".tmp");
-        if (tmp.exists()) {
-            tmp.delete();
-        }
-        try {
-            try (ObjectOutputStream out = new ObjectOutputStream(
-                    new BufferedOutputStream(new FileOutputStream(tmp)))) {
-                out.writeObject(m);
-            }
-            if (saveFile.exists() && !saveFile.delete()) {
-                throw new IOException("Alter Speicherstand konnte nicht ersetzt werden");
-            }
-            if (!tmp.renameTo(saveFile)) {
-                throw new IOException("Umbenennen der Speicherdatei fehlgeschlagen");
-            }
-        } catch (IOException e) {
-            tmp.delete();
-            throw e;
-        }
+        AtomicSaveFile.writeObject(saveFile, m);
     }
 
     private static boolean isIncompatibleSave(Throwable t) {
