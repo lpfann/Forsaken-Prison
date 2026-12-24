@@ -28,6 +28,10 @@ public class CombatTest {
         model.getEntities().clear();
         model.getEffects().clear();
         model.getTempEntities().clear();
+        // Auch die Raumlisten leeren, sonst trifft der Held übrig gebliebene Monster.
+        for (Spiel.model.Room room : model.getDungeon().getTree()) {
+            room.getEntities().clear();
+        }
         for (int y = 0; y < model.map.length; y++) {
             for (int x = 0; x < model.map[y].length; x++) {
                 model.map[y][x] = ' ';
