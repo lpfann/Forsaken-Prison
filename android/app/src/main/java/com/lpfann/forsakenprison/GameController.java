@@ -62,6 +62,7 @@ public final class GameController {
             }
         }
         this.appContext = app;
+        this.legacy = app == null ? null : new LegacyBank(new LegacyPrefs(app));
         this.model = new MainModel();
         ModelLifecycle.prepareForDisplay(this.model);
         this.thread = new Thread(new Runnable() {
@@ -74,6 +75,39 @@ public final class GameController {
     }
 
     private final WaypointGuide waypointGuide = new WaypointGuide();
+
+    /** Ohne Context (Tests) null. */
+    private final LegacyBank legacy;
+    private MainModel settledModel;
+    private boolean settledOver;
+    private LegacyBank.Award award;
+
+    LegacyBank legacy() {
+        return legacy;
+    }
+
+    /**
+     * Rechnet einen beendeten Lauf (Tod oder Sieg) ab. Beliebig oft aufrufbar.
+     *
+     * @return die Gutschrift dieses Laufs oder {@code null}, solange er läuft
+     */
+    synchronized LegacyBank.Award settleRun() {
+        boolean over = model.isGameover();
+        if (legacy == null || (!over && !model.isVictoryPending())) {
+            return null;
+        }
+        if (model != settledModel || over != settledOver) {
+            try {
+                award = legacy.settle(LegacyBank.resultOf(model));
+                settledModel = model;
+                settledOver = over;
+            } catch (RuntimeException e) {
+                android.util.Log.w("ForsakenPrison", "Abrechnung fehlgeschlagen: " + messageOf(e));
+                return null;
+            }
+        }
+        return award;
+    }
 
     WaypointGuide getWaypointGuide() {
         return waypointGuide;
@@ -165,6 +199,7 @@ public final class GameController {
                     logicStartNs = System.nanoTime();
                     m.computeDelta();
                     m.runTick();
+                    settleRun();
                     logicEndNs = System.nanoTime();
                     frameNanos = LoopTiming.frameNanos(targetFps);
                 }
@@ -213,6 +248,9 @@ public final class GameController {
         model.setWait(true);
         MainModel fresh = new MainModel();
         fresh.setWait(true);
+        if (legacy != null) {
+            legacy.applyTo(fresh);
+        }
         attachObservers(fresh);
         ModelLifecycle.prepareForDisplay(fresh);
         model = fresh;
@@ -322,6 +360,7 @@ public final class GameController {
      * vorherigen Pausenzustand wieder her. Wirft nie.
      */
     public synchronized boolean saveForBackground() {
+        settleRun();
         if (model == null || model.isGameover()) {
             return false;
         }
@@ -435,6 +474,7 @@ public final class GameController {
         attachObservers(loaded);
         ModelLifecycle.prepareForDisplay(loaded);
         model = loaded;
+        settleRun();
         WaypointTracker.restore(guideFile(), waypointGuide, loaded);
         loaded.notifyAllObservers();
     }

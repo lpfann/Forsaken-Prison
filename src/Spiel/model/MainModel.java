@@ -54,6 +54,9 @@ public class MainModel implements Subject, Serializable, Cloneable {
     private int currentDungeonLevel = 1;
     /** Sieg über den dritten Boss, der Siegbildschirm ist noch nicht bestätigt. */
     private boolean victoryPending;
+    // Ab hier neu; alte Spielstände bekommen 0.
+    private long runId;
+    private int miniBossesDefeated, bossesDefeated, startCoins;
     private transient Thread thread;
     private transient int lastFogPlayerX;
     private transient int lastFogPlayerY;
@@ -82,6 +85,7 @@ public class MainModel implements Subject, Serializable, Cloneable {
          */
         public MainModel() {
 
+                runId = new java.util.Random().nextLong() | 1;
                 init();
 
 
@@ -167,6 +171,38 @@ public class MainModel implements Subject, Serializable, Cloneable {
                         }
                 }
                 return false;
+        }
+
+        /** Kennung des Laufs; 0 bei Spielständen ohne Kennung. */
+        public long getRunId() {
+                return runId;
+        }
+
+        public int getMiniBossesDefeated() {
+                return miniBossesDefeated;
+        }
+
+        public int getBossesDefeated() {
+                return bossesDefeated;
+        }
+
+        public void countMiniBossDefeated() {
+                miniBossesDefeated++;
+        }
+
+        public void countBossDefeated() {
+                bossesDefeated++;
+        }
+
+        public int getStartCoins() {
+                return startCoins;
+        }
+
+        /** Dauerhafte Verbesserungen für einen neuen Lauf. */
+        public void applyStartBonus(int hp, int potions, int coins, double manaRegen,
+                        int dodgeMs, int skillPoints) {
+                startCoins = coins;
+                player.applyStartBonus(hp, potions, coins, manaRegen, dodgeMs, skillPoints);
         }
 
         public boolean isVictoryPending() {

@@ -115,6 +115,8 @@ public class MainActivity extends Activity implements GameView.Listener {
                     + "Schuss - Pfeil mit dem ausgerüsteten Bogen schießen (Bogen im Inventar ausrüsten; gedrückt halten = automatisch nachladen/schießen)\n"
                     + "Aktion - Türen/Truhen/Gegenstände benutzen\n"
                     + "Trank - Heiltrank benutzen\n"
+                    + "Ausweichrolle - schneller Sprung in Laufrichtung, kurz unverwundbar, danach Abklingzeit\n"
+                    + "Fertigkeiten (Pausenmenü) - je Stufenaufstieg ein Punkt für die Zweige Kämpfer, Jäger und Überlebender; aktive Fertigkeiten kosten Mana und haben eine Abklingzeit\n"
                     + "Karte (M) - erkundete Gebiete und noch Unerkundetes\n"
                     + "Menü - Pausenmenü\n"
                     + "Inventar - Ausrüstung und Items verwalten\n"
@@ -127,7 +129,15 @@ public class MainActivity extends Activity implements GameView.Listener {
                     + "Kompass: Nach kurzer Verzögerung weist ein Pfeil zur entdeckten Treppe (sobald der Schlüssel gefunden ist), nach 3 Minuten zum fehlenden Schlüssel; Schlüssel-/Treppen-Symbol oben im HUD\n"
                     + "Nebel des Krieges: Bereits gesehene Räume bleiben schwach sichtbar; aktive Objekte und Gegner bleiben verborgen, bis du sie wieder siehst\n"
                     + "Sitzung: Aktive Spiele werden nach Hintergrund oder Prozess-Ende automatisch fortgesetzt\n"
-                    + "Tastatur: WASD/Pfeile - Bewegung, Leertaste - Angriff, B - Schuss, E - Aktion, R - Trank, I - Inventar, L - Licht\n\n"
+                    + "Tastatur: WASD/Pfeile - Bewegung, Leertaste - Angriff, B - Schuss, E - Aktion, R - Trank, I - Inventar, L - Licht, F - Feger, Umschalt - Ausweichrolle, K - Fertigkeiten, 1/2/3 - Wirbelschlag/Pfeilhagel/Barriere, M - Karte\n\n"
+                    + "Bosse:\n"
+                    + "-Auf jeder 5. Ebene wartet ein Boss (Kerkermeister, Knochenkönigin, Gefallener Wächter). Die Treppe bleibt zu, bis er besiegt ist.\n"
+                    + "-Weiche seinen angekündigten Angriffen aus.\n"
+                    + "-Zwischenbosse haben eine besondere Eigenschaft und lassen mehr Beute fallen.\n"
+                    + "-Nach dem dritten Boss hast du gesiegt; im Endlosmodus kehren sie stärker zurück.\n\n"
+                    + "Vermächtnis:\n"
+                    + "-Am Ende eines Laufs (Tod oder Sieg) erhältst du einmal Seelensteine für Tiefe, Zwischenbosse, Bosse und übrige Münzen. Abgebrochene Läufe zählen nicht.\n"
+                    + "-Im Hauptmenü unter „Vermächtnis“ kaufst du damit dauerhafte Verbesserungen für neue Läufe.\n\n"
                     + "Ziel: \n"
                     + "-Töte die Monster die sich dir in den Weg stellen und finde Schätze.\n"
                     + "-Suche den Schlüssel zur Treppe um tiefer zu kommen\n"
@@ -159,6 +169,7 @@ public class MainActivity extends Activity implements GameView.Listener {
     private View pauseOverlay;
     private View gameOverOverlay;
     private View helpOverlay;
+    private View legacyOverlay;
     private View creditsOverlay;
     private View inventoryOverlay;
     private LinearLayout inventoryPanel;
@@ -536,6 +547,14 @@ public class MainActivity extends Activity implements GameView.Listener {
             @Override
             public void onClick(View v) {
                 loadFromMenu();
+            }
+        });
+
+        Button legacy = addButton(col, "Vermächtnis", 280, 44, 1);
+        legacy.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showLegacy();
             }
         });
 
@@ -1034,6 +1053,88 @@ public class MainActivity extends Activity implements GameView.Listener {
         lp.setMargins(0, dp(8), 0, 0);
         col.addView(close, lp);
         return col;
+    }
+
+    private void showLegacy() {
+        if (legacyOverlay != null || controller.legacy() == null) {
+            return;
+        }
+        View v = buildTextOverlay("", COLOR_BG, 15);
+        findCloseButton(v).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View view) {
+                closeLegacy();
+            }
+        });
+        ScrollView scroll = (ScrollView) ((ViewGroup) v).getChildAt(0);
+        scroll.removeAllViews();
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(list, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        fillLegacy(list);
+        legacyOverlay = v;
+        root.addView(legacyOverlay, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        applyGameState();
+        updateCrashState();
+    }
+
+    private void fillLegacy(final LinearLayout list) {
+        list.removeAllViews();
+        final LegacyBank bank = controller.legacy();
+        LegacyBank.Profile profile = bank.profile();
+        list.addView(createText("Vermächtnis  ·  Seelensteine: " + profile.stones,
+                22f, COLOR_WHITE, true, true));
+        list.addView(createText(recordText(profile)
+                + "\nVerbesserungen gelten ab dem nächsten neuen Lauf.",
+                14f, COLOR_WHITE, true, false));
+        for (final LegacyBank.Upgrade u : LegacyBank.Upgrade.values()) {
+            int owned = profile.level(u);
+            boolean full = owned >= u.maxLevel();
+            Button buy = createButton(u.title + " " + owned + "/" + u.maxLevel()
+                    + "  ·  " + u.description + "  ·  "
+                    + (full ? "Voll ausgebaut" : u.price(owned) + " Steine"));
+            buy.setEnabled(!full && profile.stones >= u.price(owned));
+            buy.setAlpha(buy.isEnabled() ? 1f : 0.5f);
+            buy.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    if (bank.buy(u)) {
+                        fillLegacy(list);
+                    }
+                }
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
+            lp.setMargins(0, dp(6), 0, 0);
+            list.addView(buy, lp);
+        }
+    }
+
+    private static String recordText(LegacyBank.Profile p) {
+        return "Rekorde: tiefste Ebene " + p.bestDepth + "  ·  Bosse besiegt " + p.bestBosses
+                + "  ·  Stufe " + p.bestLevel;
+    }
+
+    /** Gutschrift und Rekorde des beendeten Laufs, sonst leer. */
+    private String legacySummary() {
+        LegacyBank.Award award = controller.settleRun();
+        if (award == null) {
+            return "";
+        }
+        LegacyBank.Profile p = controller.legacy().profile();
+        return "\n\nSeelensteine für diesen Lauf: " + award.stones
+                + " (Vorrat: " + p.stones + ")\n" + recordText(p);
+    }
+
+    private void closeLegacy() {
+        if (legacyOverlay != null) {
+            root.removeView(legacyOverlay);
+            legacyOverlay = null;
+            applyGameState();
+            updateCrashState();
+        }
     }
 
     private void showHelp() {
@@ -2362,6 +2463,8 @@ public class MainActivity extends Activity implements GameView.Listener {
             state = "Hilfe";
         } else if (creditsOverlay != null) {
             state = "Credits";
+        } else if (legacyOverlay != null) {
+            state = "Vermächtnis";
         } else if (screen == Screen.MENU) {
             state = "Hauptmenü";
         } else if (screen == Screen.STORY) {
@@ -2394,6 +2497,7 @@ public class MainActivity extends Activity implements GameView.Listener {
         hideGameOver();
         closeHelp();
         closeCredits();
+        closeLegacy();
         menuScreen.setVisibility(View.VISIBLE);
         storyScreen.setVisibility(View.GONE);
         gameContainer.setVisibility(View.GONE);
@@ -2422,12 +2526,8 @@ public class MainActivity extends Activity implements GameView.Listener {
             gameView.clearAnimations();
         }
         CrashReporter.breadcrumb(hasStartedGame ? "Spiel neu gestartet" : "Spiel gestartet");
-        if (!hasStartedGame) {
-            hasStartedGame = true;
-            controller.resumeGame();
-        } else {
-            controller.restartGame();
-        }
+        hasStartedGame = true;
+        controller.restartGame();
         showGame();
     }
 
@@ -2720,7 +2820,7 @@ public class MainActivity extends Activity implements GameView.Listener {
     }
 
     private int currentGameStateMode() {
-        if (helpOverlay != null || creditsOverlay != null) {
+        if (helpOverlay != null || creditsOverlay != null || legacyOverlay != null) {
             return GameState.MODE_CONTENT;
         }
         if (screen != Screen.GAME) {
@@ -2914,7 +3014,8 @@ public class MainActivity extends Activity implements GameView.Listener {
         victoryDialog = new AlertDialog.Builder(this)
                 .setTitle("Sieg!")
                 .setMessage("Der Gefallene Wächter ist besiegt. Das Gefängnis liegt hinter dir.\n\n"
-                        + "Im Endlosmodus geht es tiefer hinab, und die Bosse kehren stärker zurück.")
+                        + "Im Endlosmodus geht es tiefer hinab, und die Bosse kehren stärker zurück."
+                        + legacySummary())
                 .setCancelable(false)
                 .setPositiveButton("Weiterspielen", new DialogInterface.OnClickListener() {
                     @Override
@@ -2953,7 +3054,8 @@ public class MainActivity extends Activity implements GameView.Listener {
             gameOverOverlay = buildGameOverOverlay();
         }
         gameOverScore.setText("Du hast es bis in das " + lvl
-                + ". Dungeonlevel geschafft und dabei " + coins + " Münzen gesammelt!");
+                + ". Dungeonlevel geschafft und dabei " + coins + " Münzen gesammelt!"
+                + legacySummary());
         gameOverVisible = true;
         root.addView(gameOverOverlay, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -3502,6 +3604,10 @@ public class MainActivity extends Activity implements GameView.Listener {
         }
         if (creditsOverlay != null) {
             closeCredits();
+            return;
+        }
+        if (legacyOverlay != null) {
+            closeLegacy();
             return;
         }
         if (pauseOpen) {

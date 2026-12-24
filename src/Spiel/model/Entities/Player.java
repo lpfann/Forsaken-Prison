@@ -36,6 +36,8 @@ public final class Player extends NPC implements Attackble {
    private EnumSet<Skill> skills;
    private int manapotions;
    private boolean manaInitialised;
+   private double bonusManaRegen;
+   private int dodgeReductionMs, bonusSkillPoints;
 
    public static final double CRIT_FACTOR = 1.8;
    private static final double DODGE_INVULNERABLE_MS = 350;
@@ -727,7 +729,7 @@ public final class Player extends NPC implements Attackble {
          skillCooldowns[i] = Math.max(0, skillCooldowns[i] - ms);
       }
       if (mana < getMaxMana()) {
-         manaFraction += ms / 1000 * (hasSkill(Skill.MEDITATION) ? 3.5 : 2);
+         manaFraction += ms / 1000 * ((hasSkill(Skill.MEDITATION) ? 3.5 : 2) + bonusManaRegen);
          int whole = (int) manaFraction;
          manaFraction -= whole;
          mana = Math.min(getMaxMana(), mana + whole);
@@ -757,13 +759,24 @@ public final class Player extends NPC implements Attackble {
       this.manapotions = manapotions;
    }
 
+   public void applyStartBonus(int hp, int potions, int coins, double manaRegen,
+           int dodgeMs, int skillPoints) {
+      setMaxhp(maxhp + hp);
+      setHp(maxhp);
+      smallpotions += potions;
+      this.coins += coins;
+      bonusManaRegen = manaRegen;
+      dodgeReductionMs = dodgeMs;
+      bonusSkillPoints = skillPoints;
+   }
+
    public boolean hasSkill(Skill s) {
       return skills != null && skills.contains(s);
    }
 
    /** Ein Punkt je Stufenaufstieg; alte Stände haben so Stufe - 1 Punkte. */
    public int getSkillPoints() {
-      return Math.max(0, lvl - 1 - (skills == null ? 0 : skills.size()));
+      return Math.max(0, lvl - 1 + bonusSkillPoints - (skills == null ? 0 : skills.size()));
    }
 
    public boolean canLearn(Skill s) {
@@ -802,7 +815,7 @@ public final class Player extends NPC implements Attackble {
    }
 
    public int getDodgeCooldown() {
-      return hasSkill(Skill.FLINKE_FUESSE) ? 1750 : 2500;
+      return (hasSkill(Skill.FLINKE_FUESSE) ? 1750 : 2500) - dodgeReductionMs;
    }
 
    public boolean isInvulnerable() {

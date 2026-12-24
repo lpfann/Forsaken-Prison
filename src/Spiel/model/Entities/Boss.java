@@ -402,6 +402,7 @@ public class Boss extends Monster {
    @Override
    protected void dropLoot() {
       MainModel main = getMain();
+      main.countBossDefeated();
       int x = getX() / getFIELDSIZE();
       int y = getY() / getFIELDSIZE();
       for (int i = 0; i < 5; i++) {

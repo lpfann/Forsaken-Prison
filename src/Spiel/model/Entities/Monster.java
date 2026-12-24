@@ -129,6 +129,7 @@ public abstract class Monster extends NPC implements Attackble {
          return;
       }
       MainModel main = getMain();
+      main.countMiniBossDefeated();
       int x = getX() / getFIELDSIZE();
       int y = getY() / getFIELDSIZE();
       for (int i = 0; i < 3; i++) {
