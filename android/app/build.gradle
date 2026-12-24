@@ -13,8 +13,8 @@ android {
         applicationId 'com.lpfann.forsakenprison'
         minSdk 24
         targetSdk 37
-        versionCode 24
-        versionName '1.17.0'
+        versionCode 25
+        versionName '1.17.1'
     }
 
     androidResources {

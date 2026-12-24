@@ -237,7 +237,7 @@ public final class Player extends NPC implements Attackble {
 
          if (getDelay() * attackspeed > 500) {
             setAttacking(true);
-            getMain().notifyObserver(Observer.sounds.slash);
+            getMain().notifyObserver(Observer.sounds.swing);
             strikeMelee(monster, 1.0);
             setDelay(0);
          }

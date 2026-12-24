@@ -120,6 +120,13 @@ public final class TouchControlsState {
         skillCy = actionCy - 2f * smallR - 8f * dp;
     }
 
+    /** Setzt das Steuerkreuz innerhalb der Safe-Insets, unabhängig von der Randverankerung. */
+    void placeDpad(int height, float safeLeft, float safeBottom, float density) {
+        float margin = 12f * density;
+        dpadCx = safeLeft + margin + dpadRadius;
+        dpadCy = height - safeBottom - margin - dpadRadius;
+    }
+
     /**
      * Wie oben ohne Safe-Insets; danach rückt jede Reihe nur so weit ein, wie
      * sie selbst mit Kameraausschnitt oder runder Ecke kollidiert.

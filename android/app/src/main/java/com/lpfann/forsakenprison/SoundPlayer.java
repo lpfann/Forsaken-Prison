@@ -123,7 +123,6 @@ public final class SoundPlayer implements Observer {
         }
         systemCheckedMs = now;
         mixer.setSilenced(focusLost
-                || audio.getRingerMode() != AudioManager.RINGER_MODE_NORMAL
                 || audio.getMode() != AudioManager.MODE_NORMAL);
     }
 

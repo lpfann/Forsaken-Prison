@@ -64,8 +64,8 @@ public class SfxMixerTest {
         assertEquals(1f, SfxMixer.gain(100), 1e-6);
         assertEquals(1f, SfxMixer.gain(500), 1e-6);
         assertEquals(0f, SfxMixer.gain(-5), 0f);
-        assertEquals(0.36f, SfxMixer.gain(SfxMixer.DEFAULT_VOLUME), 1e-6);
-        assertEquals(Sfx.COIN.gain * 0.36f, mixer.request(Sfx.COIN, 0).volume, 1e-6);
+        assertEquals(0.8f, SfxMixer.gain(SfxMixer.DEFAULT_VOLUME), 1e-6);
+        assertEquals(Sfx.COIN.gain * 0.8f, mixer.request(Sfx.COIN, 0).volume, 1e-6);
         mixer.setVolume(0);
         assertNull(mixer.request(Sfx.KEY, 5000));
         mixer.setVolume(100);

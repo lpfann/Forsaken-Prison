@@ -1636,6 +1636,8 @@ public final class GameView extends View implements Observer {
             return;
         }
         touch.configure(screenShape(w, h), density);
+        // Das Steuerkreuz bleibt an der gewohnten Stelle innerhalb der Safe-Insets.
+        touch.placeDpad(h, safeLeft, safeBottom, density);
     }
 
     // ---------------------------------------------------------------- touch

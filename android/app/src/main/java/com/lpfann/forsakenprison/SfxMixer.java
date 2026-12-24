@@ -11,7 +11,7 @@ import java.util.Random;
 final class SfxMixer {
 
     static final int MAX_VOICES = 8;
-    static final int DEFAULT_VOLUME = 60;
+    static final int DEFAULT_VOLUME = 80;
 
     static final class Shot {
         final int variant;
@@ -50,7 +50,7 @@ final class SfxMixer {
     /** Reglerstellung 0..100 zu Verstärkung; quadratisch, weil das gleichmäßiger klingt. */
     static float gain(int percent) {
         float v = Math.max(0, Math.min(100, percent)) / 100f;
-        return v * v;
+        return v;
     }
 
     synchronized void setVolume(int percent) {

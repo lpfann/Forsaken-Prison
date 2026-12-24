@@ -73,7 +73,8 @@ enum Sfx {
         switch (s) {
             case walkingon:
                 return values()[STEP_KERKER.ordinal() + (biome == null ? 0 : biome.ordinal())];
-            case slash: return SWING;
+            case slash:
+            case swing: return SWING;
             case enemyhit: return HIT;
             case crit: return CRIT;
             case bowshot: return BOW_SHOT;

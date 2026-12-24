@@ -207,6 +207,21 @@ public class SlashTest {
         assertEquals(1, recorder.count(Observer.sounds.slash));
     }
 
+    /** Der normale Angriff darf den Feger-Effekt (sounds.slash) nicht auslösen. */
+    @Test
+    public void basicAttackSwingsWithoutSlashEvent() {
+        Fixture f = new Fixture(MainModel.Richtung.DOWN);
+        f.monster(5, 6);
+        SoundRecorder recorder = new SoundRecorder();
+        f.model.addObserver(recorder);
+
+        f.player.setDelay(1000);
+        f.player.attackmonster();
+
+        assertEquals(1, recorder.count(Observer.sounds.swing));
+        assertEquals(0, recorder.count(Observer.sounds.slash));
+    }
+
     @Test
     public void slashUsesFacingAndExcludesBehindAndPureSideTiles() {
         Fixture f = new Fixture(MainModel.Richtung.RIGHT);
