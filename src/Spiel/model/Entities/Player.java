@@ -42,6 +42,8 @@ public final class Player extends NPC implements Attackble {
    public static final double CRIT_FACTOR = 1.8;
    private static final double DODGE_INVULNERABLE_MS = 350;
    private static final double BARRIER_MS = 4000;
+   private static final double FAN_FACTOR = 0.8;
+   private static final double SPLINTER_FACTOR = 0.5;
 
    private transient double dodgeCooldown, invulnerable, barrier, manaFraction;
    private transient double critMeter, bowCritMeter;
@@ -175,8 +177,7 @@ public final class Player extends NPC implements Attackble {
 
    /**
     * Schießt einen Pfeil entlang der Blickrichtung bis zur Reichweite des
-    * ausgerüsteten Bogens. Monster im Strahl werden getroffen; Wände, Türen,
-    * Truhen usw. stoppen den Pfeil.
+    * ausgerüsteten Bogens. Der Schaden entsteht erst beim Einschlag.
     */
    public void shootBow() {
       if (bogen == null) {
@@ -187,54 +188,61 @@ public final class Player extends NPC implements Attackble {
          return;
       }
       setDelay(0);
+      double[] dir = facing();
+      spawnArrow(centerX(), centerY(), dir[0], dir[1], bowRange(), bowDamage(1.0),
+              new ArrayList<Monster>());
+      getMain().notifyObserver(Observer.sounds.bowshot);
+      getMain().notifyObserver(Observer.transEnum.playerstats);
+   }
 
-      MainModel main = getMain();
-      char[][] map = main.map;
-      int px = getX() / getFIELDSIZE();
-      int py = getY() / getFIELDSIZE();
-      int dx = 0;
-      int dy = 0;
-      switch (getOrientierung()) {
-         case UP:
-            dy = -1;
-            break;
-         case DOWN:
-            dy = 1;
-            break;
-         case LEFT:
-            dx = -1;
-            break;
-         case RIGHT:
-            dx = 1;
-            break;
-         default:
-            dy = 1;
-            break;
+   private double[] facing() {
+      MainModel.Richtung r = getOrientierung();
+      if (r == MainModel.Richtung.UP) {
+         return new double[]{0, -1};
       }
-
-      Monster target = null;
-      for (int step = 1; step <= bogen.getRange(); step++) {
-         int tx = px + dx * step;
-         int ty = py + dy * step;
-         if (tx < 0 || ty < 0 || ty >= map.length || map[ty] == null || tx >= map[ty].length) {
-            break;
-         }
-         Monster monster = livingMonsterAt(tx, ty);
-         if (monster != null) {
-            target = monster;
-            break;
-         }
-         if (map[ty][tx] != ' ') {
-            break;
-         }
+      if (r == MainModel.Richtung.LEFT) {
+         return new double[]{-1, 0};
       }
-
-      if (target != null) {
-         strikeBow(target, 1.0);
+      if (r == MainModel.Richtung.RIGHT) {
+         return new double[]{1, 0};
       }
+      return new double[]{0, 1};
+   }
 
-      main.notifyObserver(Observer.sounds.bowshot);
-      main.notifyObserver(Observer.transEnum.playerstats);
+   private double centerX() {
+      return getX() + getFIELDSIZE() / 2;
+   }
+
+   private double centerY() {
+      return getY() + getFIELDSIZE() / 2;
+   }
+
+   private double bowRange() {
+      return bogen.getRange() * getFIELDSIZE();
+   }
+
+   private double bowDamage(double factor) {
+      return (bogen.getDamage() + getBasedamage()) * factor;
+   }
+
+   private void spawnArrow(double x, double y, double dx, double dy, double range,
+                           double damage, ArrayList<Monster> salvo) {
+      getMain().getTempEntities().add(new PlayerArrow(getMain(), x, y, dx, dy, range, damage,
+              hasSkill(Skill.ABPRALLER), hasSkill(Skill.DURCHSCHLAG), salvo));
+   }
+
+   /** Fächerschuss: 5 Pfeile über 60°, ab Stufe 8 sieben über 90°. */
+   private void shootFan() {
+      int count = lvl >= 8 ? 7 : 5;
+      double step = Math.toRadians(15);
+      double[] dir = facing();
+      double base = Math.atan2(dir[1], dir[0]);
+      ArrayList<Monster> salvo = new ArrayList<>();
+      for (int i = 0; i < count; i++) {
+         double angle = base + (i - count / 2) * step;
+         spawnArrow(centerX(), centerY(), Math.cos(angle), Math.sin(angle), bowRange(),
+                 bowDamage(FAN_FACTOR), salvo);
+      }
    }
 
    private Monster livingMonsterAt(int tileX, int tileY) {
@@ -857,7 +865,7 @@ public final class Player extends NPC implements Attackble {
    /** Wirkt eine aktive Fertigkeit; {@code false} = nicht möglich. */
    public boolean useSkill(Skill s) {
       if (!s.isActive() || !hasSkill(s) || getHp() <= 0 || cooldowns()[s.ordinal()] > 0
-              || mana < getManaCost(s) || (s == Skill.PFEILHAGEL && bogen == null)) {
+              || mana < getManaCost(s) || ((s == Skill.PFEILHAGEL || s == Skill.FAECHERSCHUSS) && bogen == null)) {
          return false;
       }
       mana -= getManaCost(s);
@@ -883,9 +891,24 @@ public final class Player extends NPC implements Attackble {
                }
             }
          }
+         ArrayList<Monster> salvo = new ArrayList<>();
+         double[] dir = facing();
          for (Monster m : monstersAround(target[0], target[1])) {
-            strikeBow(m, 1.0);
+            salvo.add(m);
+            strikeBow(m, bowDamage(1.0), dir[0], dir[1], hasSkill(Skill.DURCHSCHLAG));
          }
+         if (hasSkill(Skill.ABPRALLER)) {
+            // Der Hagel springt vom Boden ab: vier Splitter über Eck.
+            int size = getFIELDSIZE();
+            for (int i = 0; i < 4; i++) {
+               spawnArrow(target[0] * size + size / 2, target[1] * size + size / 2,
+                       i < 2 ? 1 : -1, i % 2 == 0 ? 1 : -1, 4 * size,
+                       bowDamage(SPLINTER_FACTOR), salvo);
+            }
+         }
+      } else if (s == Skill.FAECHERSCHUSS) {
+         main.notifyObserver(Observer.sounds.bowshot);
+         shootFan();
       } else {
          barrier = BARRIER_MS;
          setHp(getHp() + maxhp * 15 / 100);
@@ -939,12 +962,19 @@ public final class Player extends NPC implements Attackble {
       if (crit) {
          critMeter -= 1;
       }
-      strike(m, getDmg() * factor, crit);
+      int size = getFIELDSIZE();
+      strike(m, getDmg() * factor, crit, m.getX() / size - getX() / size,
+              m.getY() / size - getY() / size, false);
    }
 
-   private void strikeBow(Monster m, double factor) {
+   /**
+    * Bogentreffer aus Flugrichtung {@code dirX/dirY}.
+    *
+    * @return {@code false}, wenn ein Schild den Pfeil aufgehalten hat
+    */
+   boolean strikeBow(Monster m, double raw, double dirX, double dirY, boolean ignoreDefence) {
       if (hasSkill(Skill.SCHARFSCHUETZE)) {
-         factor *= 1.2;
+         raw *= 1.2;
       }
       bowCritMeter += 0.1 + (hasSkill(Skill.PRAEZISION) ? 0.1 : 0)
               + (hasSkill(Skill.JAEGERAUGE) ? 0.15 : 0);
@@ -952,31 +982,32 @@ public final class Player extends NPC implements Attackble {
       if (crit) {
          bowCritMeter -= 1;
       }
-      strike(m, (bogen.getDamage() + getBasedamage()) * factor, crit);
+      return strike(m, raw, crit, (int) Math.round(dirX * 100),
+              (int) Math.round(dirY * 100), ignoreDefence);
    }
 
-   private void strike(Monster m, double raw, boolean crit) {
+   /** {@code dx/dy}: Richtung vom Angreifer zum Monster. */
+   private boolean strike(Monster m, double raw, boolean crit, int dx, int dy,
+                          boolean ignoreDefence) {
       if (m.getHp() <= 0) {
-         return;
+         return true;
       }
       MainModel main = getMain();
       int size = getFIELDSIZE();
       int tx = m.getX() / size;
       int ty = m.getY() / size;
-      int dx = tx - getX() / size;
-      int dy = ty - getY() / size;
       if (m.blocks(-dx, -dy)) {
          main.effects.add(new Effect(tx, ty, main, "Geblockt", RGB.CYAN, 600));
          m.notice(this);
-         return;
+         return false;
       }
-      int def = m.getDefence();
+      int def = ignoreDefence ? 0 : m.getDefence();
       double reduced = raw * (crit ? CRIT_FACTOR : 1) * (1 - def / (3.0 * getLevel() + def));
       int damage = (int) reduced;
       damage += bernoulli(reduced - damage);
       if (damage <= 0) {
          main.effects.add(new Effect(tx, ty, main, "0", RGB.RED, 300));
-         return;
+         return true;
       }
       m.setHp(m.getHp() - damage);
       main.effects.add(new Effect(tx, ty, main, damage + (crit ? "!" : ""),
@@ -990,7 +1021,7 @@ public final class Player extends NPC implements Attackble {
          }
          m.stagger(Integer.signum(dx), Integer.signum(dy), crit,
                  hasSkill(Skill.SCHWERE_HIEBE) ? 550 : 350);
-         return;
+         return true;
       }
       if (hasSkill(Skill.BLUTRAUSCH)) {
          setHp(getHp() + 4);
@@ -998,5 +1029,6 @@ public final class Player extends NPC implements Attackble {
       setXp(getXp() + m.getXp());
       main.effects.add(new Effect(getX() / size, getY() / size, main,
               "+" + m.getXp() + " XP", RGB.YELLOW, 1000));
+      return true;
    }
 }

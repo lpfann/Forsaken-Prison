@@ -58,6 +58,13 @@ public class Arrow extends NPC {
       setDmg(damage);
    }
 
+   /** Für {@link PlayerArrow}, das seine Flugbahn selbst verwaltet. */
+   Arrow(MainModel main) {
+      super(0, 0, ' ', main);
+      spawnTileX = spawnTileY = targetTileX = targetTileY = attackerLevel = 0;
+      dirX = dirY = 0;
+   }
+
    public double getDirX() {
       return dirX;
    }

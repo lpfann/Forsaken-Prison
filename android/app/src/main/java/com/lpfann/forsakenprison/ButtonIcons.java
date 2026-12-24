@@ -88,6 +88,16 @@ final class ButtonIcons {
                 canvas.drawRect(-1.2f, -5f, 1.2f, 5f, fill);
                 canvas.drawRect(-4f, -2.5f, 4f, -0.2f, fill);
                 break;
+            case SKILL4:
+                for (int i = -2; i <= 2; i++) {
+                    double angle = Math.toRadians(i * 24 - 90);
+                    float ex = (float) Math.cos(angle) * 15f;
+                    float ey = (float) Math.sin(angle) * 15f + 7f;
+                    canvas.drawLine(0f, 7f, ex, ey, line);
+                    fill.setColor(UiStyle.GOLD);
+                    canvas.drawCircle(ex, ey, 1.6f, fill);
+                }
+                break;
             case SKILLS:
                 path.rewind();
                 for (int i = 0; i < 10; i++) {

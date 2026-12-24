@@ -30,6 +30,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.view.Display;
 import android.view.DisplayCutout;
+import android.view.RoundedCorner;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
@@ -396,6 +397,7 @@ public class MainActivity extends Activity implements GameView.Listener {
                 safeInsets.set(l, t, r, b);
                 if (gameView != null) {
                     gameView.setSafeInsets(l, t, r, b);
+                    applyScreenShape(insets);
                 }
                 for (int i = 0; i < root.getChildCount(); i++) {
                     applySafePadding(root.getChildAt(i));
@@ -417,6 +419,28 @@ public class MainActivity extends Activity implements GameView.Listener {
             public void onChildViewRemoved(View parent, View child) {
             }
         });
+    }
+
+    /** Das HUD richtet sich nach den echten Ausschnitten statt nach den Insets. */
+    private void applyScreenShape(WindowInsets insets) {
+        float[][] rects = new float[0][];
+        if (Build.VERSION.SDK_INT >= 28 && insets.getDisplayCutout() != null) {
+            List<Rect> bounds = insets.getDisplayCutout().getBoundingRects();
+            rects = new float[bounds.size()][];
+            for (int i = 0; i < rects.length; i++) {
+                Rect c = bounds.get(i);
+                rects[i] = new float[]{c.left, c.top, c.right, c.bottom};
+            }
+        }
+        float[] corners = new float[4];
+        if (Build.VERSION.SDK_INT >= 31) {
+            // Reihenfolge der Positionen: oben links, oben rechts, unten rechts, unten links.
+            for (int i = 0; i < 4; i++) {
+                RoundedCorner corner = insets.getRoundedCorner(i);
+                corners[i] = corner != null ? corner.getRadius() : 0f;
+            }
+        }
+        gameView.setScreenShape(rects, corners);
     }
 
     private void applySafePadding(View child) {
@@ -1196,7 +1220,6 @@ public class MainActivity extends Activity implements GameView.Listener {
         }
         controller.withModel(action);
         gameView.cancelTouches();
-        gameView.clearArrow();
         gameView.clearAnimations();
         clearKeyboardDirection();
         gameView.setWaypointGuideVisible(true);
@@ -2336,7 +2359,6 @@ public class MainActivity extends Activity implements GameView.Listener {
         inventoryOpen = true;
         controller.pauseGame();
         gameView.cancelTouches();
-        gameView.clearArrow();
         gameView.setWaypointGuideVisible(false);
         clearKeyboardDirection();
         InventoryLayout layout = computeInventoryLayout();
@@ -2396,7 +2418,6 @@ public class MainActivity extends Activity implements GameView.Listener {
         }
         controller.pauseGame();
         gameView.cancelTouches();
-        gameView.clearArrow();
         gameView.setWaypointGuideVisible(false);
         clearKeyboardDirection();
         mapOverlay = buildMapOverlay(controller.mapSnapshot());
@@ -2440,7 +2461,6 @@ public class MainActivity extends Activity implements GameView.Listener {
         }
         controller.pauseGame();
         gameView.cancelTouches();
-        gameView.clearArrow();
         gameView.setWaypointGuideVisible(false);
         clearKeyboardDirection();
         skillTreeOpen = true;
@@ -2617,7 +2637,6 @@ public class MainActivity extends Activity implements GameView.Listener {
         }
         controller.pauseGame();
         gameView.cancelTouches();
-        gameView.clearArrow();
         gameView.setWaypointGuideVisible(false);
         clearKeyboardDirection();
         ensureInventoryIcons();
@@ -2843,7 +2862,6 @@ public class MainActivity extends Activity implements GameView.Listener {
     private void showMenu() {
         screen = Screen.MENU;
         if (gameView != null) {
-            gameView.clearArrow();
             gameView.clearAnimations();
             gameView.setWaypointGuideVisible(false);
         }
@@ -2889,7 +2907,6 @@ public class MainActivity extends Activity implements GameView.Listener {
     private void showGame() {
         screen = Screen.GAME;
         if (gameView != null) {
-            gameView.clearArrow();
             gameView.clearAnimations();
         }
         closeInventoryIfOpen();
@@ -3318,7 +3335,6 @@ public class MainActivity extends Activity implements GameView.Listener {
         pauseOpen = true;
         controller.pauseGame();
         gameView.cancelTouches();
-        gameView.clearArrow();
         gameView.setWaypointGuideVisible(false);
         clearKeyboardDirection();
         if (pauseOverlay == null) {
@@ -3399,7 +3415,6 @@ public class MainActivity extends Activity implements GameView.Listener {
         clearResumableSession();
         controller.pauseGame();
         gameView.cancelTouches();
-        gameView.clearArrow();
         gameView.clearAnimations();
         gameView.setWaypointGuideVisible(false);
         clearKeyboardDirection();
@@ -3498,7 +3513,6 @@ public class MainActivity extends Activity implements GameView.Listener {
                 setGameStateLoading(false);
                 closeInventoryIfOpen();
                 removePauseOverlay();
-                gameView.clearArrow();
                 gameView.clearAnimations();
                 gameView.setWaypointGuideVisible(true);
                 applyLightingPreference();
@@ -3524,7 +3538,6 @@ public class MainActivity extends Activity implements GameView.Listener {
                 setGameStateLoading(false);
                 hasStartedGame = true;
                 closeInventoryIfOpen();
-                gameView.clearArrow();
                 showGame();
                 controller.resumeGame();
             }
@@ -3567,7 +3580,6 @@ public class MainActivity extends Activity implements GameView.Listener {
             public void onSuccess() {
                 setGameStateLoading(false);
                 closeInventoryIfOpen();
-                gameView.clearArrow();
                 gameView.clearAnimations();
                 gameView.setWaypointGuideVisible(true);
                 applyLightingPreference();
@@ -3736,6 +3748,9 @@ public class MainActivity extends Activity implements GameView.Listener {
                     case KeyEvent.KEYCODE_3:
                         controller.useSkill(Skill.BARRIERE);
                         return true;
+                    case KeyEvent.KEYCODE_4:
+                        controller.useSkill(Skill.FAECHERSCHUSS);
+                        return true;
                     case KeyEvent.KEYCODE_K:
                         onSkillsRequested();
                         return true;
@@ -3856,7 +3871,6 @@ public class MainActivity extends Activity implements GameView.Listener {
             controller.pauseGame();
             pausedByLifecycle = true;
             gameView.cancelTouches();
-            gameView.clearArrow();
             gameView.clearAnimations();
             clearKeyboardDirection();
         }

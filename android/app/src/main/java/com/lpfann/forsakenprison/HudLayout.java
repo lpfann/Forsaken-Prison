@@ -125,6 +125,16 @@ public final class HudLayout {
                 secondaryTextSize, secondaryIconSize, secondaryGap);
     }
 
+    /** Am linken Rand verankert; rückt nur ein, wenn das Panel selbst kollidiert. */
+    static HudLayout compute(ScreenShape shape, float density, float topRightLeft) {
+        HudLayout edge = compute(shape.width, shape.height, density, 0f, 0f, 0f,
+                topRightLeft);
+        float shift = shape.inwardShift(true, density, new float[]{edge.left, edge.top,
+                edge.right(), edge.bottom(), UiStyle.RADIUS_DP * density});
+        return shift <= 0f ? edge : compute(shape.width, shape.height, density, shift, 0f,
+                0f, topRightLeft);
+    }
+
     /** Rechte Kante des HUD-Panels. */
     public float right() {
         return left + width;

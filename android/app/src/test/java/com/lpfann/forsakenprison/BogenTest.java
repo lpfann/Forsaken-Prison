@@ -66,6 +66,7 @@ public class BogenTest {
     private static MainModel openModel() {
         MainModel model = new MainModel();
         model.getEntities().clear();
+        model.getTempEntities().clear();
         model.getEffects().clear();
         for (int y = 0; y < model.map.length; y++) {
             for (int x = 0; x < model.map[y].length; x++) {
@@ -90,6 +91,15 @@ public class BogenTest {
         p.getInventar().add(bow);
         p.useItem(bow);
         return bow;
+    }
+
+    private static void fly(MainModel model) {
+        for (int i = 0; i < 200; i++) {
+            for (Spiel.model.Entities.NPC e : new java.util.ArrayList<>(model.getTempEntities())) {
+                e.doLogic(16_000_000L);
+            }
+        }
+        model.getTempEntities().clear();
     }
 
     private static boolean hasEffect(MainModel model, String content, RGB color) {
@@ -195,6 +205,7 @@ public class BogenTest {
         SoundRecorder sounds = new SoundRecorder();
         model.addObserver(sounds);
         p.shootBow();
+        fly(model);
 
         assertEquals(95, first.getHp());
         assertEquals(100, second.getHp());
@@ -219,6 +230,7 @@ public class BogenTest {
         model.map[5][2] = 'T';
         model.getEntities().add(left);
         p.shootBow();
+        fly(model);
         assertEquals(95, left.getHp());
     }
 
@@ -238,6 +250,7 @@ public class BogenTest {
         model.getEntities().add(monster);
 
         p.shootBow();
+        fly(model);
 
         assertTrue(monster.getHp() <= 0);
         assertTrue(monster.isRemovethis());
@@ -262,6 +275,7 @@ public class BogenTest {
         SoundRecorder sounds = new SoundRecorder();
         model.addObserver(sounds);
         p.shootBow();
+        fly(model);
 
         assertEquals(100, behindWall.getHp());
         assertEquals(0, p.getDelay());
@@ -284,6 +298,7 @@ public class BogenTest {
         SoundRecorder sounds = new SoundRecorder();
         model.addObserver(sounds);
         p.shootBow();
+        fly(model);
 
         assertEquals(100, far.getHp());
         assertEquals(1, sounds.count(Observer.sounds.bowshot));
@@ -332,12 +347,14 @@ public class BogenTest {
 
         p.setDelay(100);
         p.shootBow();
+        fly(model);
         assertEquals(100, p.getDelay());
         assertEquals(100, monster.getHp());
         assertEquals(0, sounds.count(Observer.sounds.bowshot));
 
         p.setDelay(551);
         p.shootBow();
+        fly(model);
         assertEquals(0, p.getDelay());
         assertEquals(95, monster.getHp());
         assertEquals(1, sounds.count(Observer.sounds.bowshot));

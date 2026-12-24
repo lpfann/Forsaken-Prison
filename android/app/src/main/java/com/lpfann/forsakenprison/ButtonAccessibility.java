@@ -49,6 +49,8 @@ final class ButtonAccessibility extends AccessibilityNodeProvider {
                 return "Pfeilhagel";
             case SKILL3:
                 return "Heilige Barriere";
+            case SKILL4:
+                return "Fächerschuss";
             case SKILLS:
                 return "Fertigkeiten";
             default:
@@ -153,6 +155,7 @@ final class ButtonAccessibility extends AccessibilityNodeProvider {
             case SKILL1:
             case SKILL2:
             case SKILL3:
+            case SKILL4:
                 return circle(touch.getSkillCx(action.ordinal()
                                 - TouchControlsState.Action.SKILL1.ordinal()),
                         touch.getSkillCy(), touch.getExtraRadius());

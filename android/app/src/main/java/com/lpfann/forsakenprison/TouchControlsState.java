@@ -11,7 +11,7 @@ public final class TouchControlsState {
 
     public enum Action {
         ATTACK, ACTION, POTION, SHOOT, SLASH, MENU, INVENTORY, MAP,
-        DODGE, SKILL1, SKILL2, SKILL3, SKILLS
+        DODGE, SKILL1, SKILL2, SKILL3, SKILL4, SKILLS
     }
 
     public interface Listener {
@@ -42,11 +42,11 @@ public final class TouchControlsState {
     private float mapLeft, mapTop, mapRight, mapBottom;
 
     private float dodgeCx, dodgeCy, extraRadius;
-    private final float[] skillCx = new float[3];
+    private final float[] skillCx = new float[4];
     private float skillCy;
     private float skillsLeft, skillsRight;
     /** Fertigkeitsknöpfe erscheinen erst, wenn die Fertigkeit gelernt ist. */
-    private final boolean[] skillShown = new boolean[3];
+    private final boolean[] skillShown = new boolean[4];
 
     private int dpadPointerId = -1;
     private int direction = DIR_NONE;
@@ -116,7 +116,57 @@ public final class TouchControlsState {
         skillCx[0] = slashCx;
         skillCx[1] = potionCx;
         skillCx[2] = attackCx;
+        skillCx[3] = slashCx - 2f * smallR - 8f * dp;
         skillCy = actionCy - 2f * smallR - 8f * dp;
+    }
+
+    /**
+     * Wie oben ohne Safe-Insets; danach rückt jede Reihe nur so weit ein, wie
+     * sie selbst mit Kameraausschnitt oder runder Ecke kollidiert.
+     */
+    void configure(ScreenShape shape, float density) {
+        configure(shape.width, shape.height, 0f, 0f, 0f, 0f, density);
+        dpadCx += shape.inwardShift(true, density, circle(dpadCx, dpadCy, dpadRadius));
+
+        float corner = UiStyle.RADIUS_DP * density;
+        float top = shape.inwardShift(false, density,
+                new float[]{skillsLeft, menuTop, skillsRight, menuBottom, corner},
+                new float[]{mapLeft, mapTop, mapRight, mapBottom, corner},
+                new float[]{inventoryLeft, inventoryTop, inventoryRight, inventoryBottom, corner},
+                new float[]{menuLeft, menuTop, menuRight, menuBottom, corner});
+        skillsLeft -= top;
+        skillsRight -= top;
+        mapLeft -= top;
+        mapRight -= top;
+        inventoryLeft -= top;
+        inventoryRight -= top;
+        menuLeft -= top;
+        menuRight -= top;
+
+        float skillRow = shape.inwardShift(false, density,
+                circle(skillCx[0], skillCy, extraRadius), circle(skillCx[1], skillCy, extraRadius),
+                circle(skillCx[2], skillCy, extraRadius), circle(skillCx[3], skillCy, extraRadius));
+        for (int i = 0; i < skillCx.length; i++) {
+            skillCx[i] -= skillRow;
+        }
+
+        float middleRow = shape.inwardShift(false, density,
+                circle(actionCx, actionCy, actionRadius), circle(shootCx, shootCy, shootRadius),
+                circle(dodgeCx, dodgeCy, extraRadius));
+        actionCx -= middleRow;
+        shootCx -= middleRow;
+        dodgeCx -= middleRow;
+
+        float bottomRow = shape.inwardShift(false, density,
+                circle(attackCx, attackCy, attackRadius), circle(potionCx, potionCy, potionRadius),
+                circle(slashCx, slashCy, slashRadius));
+        attackCx -= bottomRow;
+        potionCx -= bottomRow;
+        slashCx -= bottomRow;
+    }
+
+    private static float[] circle(float x, float y, float r) {
+        return new float[]{x - r, y - r, x + r, y + r, r};
     }
 
     public void setSkillShown(int index, boolean shown) {
@@ -125,7 +175,7 @@ public final class TouchControlsState {
 
     public boolean isShown(Action action) {
         int skill = action.ordinal() - Action.SKILL1.ordinal();
-        return skill < 0 || skill >= 3 || skillShown[skill];
+        return skill < 0 || skill >= 4 || skillShown[skill];
     }
 
     public float getDodgeCx() { return dodgeCx; }
@@ -297,7 +347,7 @@ public final class TouchControlsState {
         if (inCircle(x, y, dodgeCx, dodgeCy, extraRadius)) {
             return Action.DODGE;
         }
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < 4; i++) {
             if (skillShown[i] && inCircle(x, y, skillCx[i], skillCy, extraRadius)) {
                 return Action.values()[Action.SKILL1.ordinal() + i];
             }

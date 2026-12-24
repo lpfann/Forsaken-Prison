@@ -30,6 +30,7 @@ public class UiOverlapTest {
                 circle(c.getSkillCx(0), c.getSkillCy(), c.getExtraRadius()),
                 circle(c.getSkillCx(1), c.getSkillCy(), c.getExtraRadius()),
                 circle(c.getSkillCx(2), c.getSkillCy(), c.getExtraRadius()),
+                circle(c.getSkillCx(3), c.getSkillCy(), c.getExtraRadius()),
         };
         for (int i = 0; i < boxes.length; i++) {
             float[] a = boxes[i];

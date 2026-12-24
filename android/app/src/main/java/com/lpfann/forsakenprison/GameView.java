@@ -58,6 +58,7 @@ import Spiel.model.RGB;
 import Spiel.model.Vision;
 import Spiel.model.Entities.Monster;
 import Spiel.model.Entities.Arrow;
+import Spiel.model.Entities.PlayerArrow;
 import Spiel.model.Entities.Boss;
 import Spiel.model.Entities.Chest;
 import Spiel.model.Entities.Explosion;
@@ -96,8 +97,6 @@ public final class GameView extends View implements Observer {
     }
 
     private static final int FIELDSIZE = ViewportMath.FIELDSIZE;
-    private static final int MAX_ARROW_TILES = 8;
-    private static final long ARROW_MS_PER_TILE = 120L;
     private static final long MESSAGE_TTL_MS = 6000L;
     private static final long MESSAGE_FADE_MS = 1000L;
     private static final long HOLD_REPEAT_INTERVAL_MS = 80L;
@@ -177,7 +176,7 @@ public final class GameView extends View implements Observer {
     private static final int MAX_ANIM_EVENTS = 48;
 
     private static final Skill[] ACTIVE_SKILLS = {
-            Skill.WIRBELSCHLAG, Skill.PFEILHAGEL, Skill.BARRIERE};
+            Skill.WIRBELSCHLAG, Skill.PFEILHAGEL, Skill.BARRIERE, Skill.FAECHERSCHUSS};
 
     private final GameController controller;
     private final AssetManager assets;
@@ -386,7 +385,6 @@ public final class GameView extends View implements Observer {
     private Bitmap[] bossChestImage;
     private Bitmap[][] bossImages;
     private final Paint[] elitePaints = new Paint[Monster.Trait.values().length];
-    private volatile ArrowSnap arrow;
     private double animationDelay = 0;
 
     // Viewport (dynamisch, randlos; pro View-Größe gecacht)
@@ -433,14 +431,15 @@ public final class GameView extends View implements Observer {
     private float density = 2f;
     private int safeLeft = 0, safeRight = 0, safeTop = 0, safeBottom = 0;
 
+    private float[][] cutoutRects = new float[0][];
+    private float[] cornerRadii = new float[4];
+    private float[][] hudLayoutCutouts;
+    private float[] hudLayoutCorners;
     // Gecachtes HUD-Layout (nur neu berechnet bei Größe/Inset-Änderung).
     private HudLayout hudLayout;
     private int hudLayoutW = -1;
     private int hudLayoutH = -1;
     private float hudLayoutDensity = -1f;
-    private float hudLayoutSafeLeft = -1f;
-    private float hudLayoutSafeTop = -1f;
-    private float hudLayoutSafeRight = -1f;
     private float hudLayoutTopRightLeft = -1f;
 
     private final TouchControlsState touch = new TouchControlsState();
@@ -619,6 +618,14 @@ public final class GameView extends View implements Observer {
         maskDetached = false;
     }
 
+    /** Kameraausschnitte und Eckradien für HUD und Steuerung. */
+    void setScreenShape(float[][] cutouts, float[] corners) {
+        cutoutRects = cutouts;
+        cornerRadii = corners;
+        configureTouch(getWidth(), getHeight());
+        invalidate();
+    }
+
     public void setSafeInsets(int left, int top, int right, int bottom) {
         safeLeft = left;
         safeTop = top;
@@ -672,6 +679,7 @@ public final class GameView extends View implements Observer {
             case SKILL1:
             case SKILL2:
             case SKILL3:
+            case SKILL4:
                 performHaptic();
                 controller.useSkill(ACTIVE_SKILLS[action.ordinal()
                         - TouchControlsState.Action.SKILL1.ordinal()]);
@@ -1244,7 +1252,6 @@ public final class GameView extends View implements Observer {
             if (MainModel.dungeonrepaint) {
                 MainModel.dungeonrepaint = false;
                 dungeonGeneration++;
-                arrow = null;
                 clearAnimations();
             }
         }
@@ -1269,9 +1276,7 @@ public final class GameView extends View implements Observer {
 
     @Override
     public void update(sounds s, long delta) {
-        if (s == sounds.bowshot) {
-            triggerArrow();
-        } else if (s == sounds.slash) {
+        if (s == sounds.slash) {
             triggerSlash();
         }
     }
@@ -1287,61 +1292,6 @@ public final class GameView extends View implements Observer {
             event.orient = ps.orient != null ? ps.orient : MainModel.Richtung.DOWN;
         }
         postInvalidate();
-    }
-
-    /** Entfernt ein eventuell laufendes Pfeil-Visual (Pause/Inventar/Laden). */
-    public void clearArrow() {
-        arrow = null;
-    }
-
-    private void triggerArrow() {
-        PlayerSnap ps = playerSnap;
-        char[][] mapRef;
-        synchronized (snapshotLock) {
-            mapRef = map;
-        }
-        if (ps == null || mapRef == null) {
-            return;
-        }
-        int px = ps.x / FIELDSIZE;
-        int py = ps.y / FIELDSIZE;
-        int dx = 0;
-        int dy = 0;
-        if (ps.orient == MainModel.Richtung.UP) {
-            dy = -1;
-        } else if (ps.orient == MainModel.Richtung.LEFT) {
-            dx = -1;
-        } else if (ps.orient == MainModel.Richtung.RIGHT) {
-            dx = 1;
-        } else {
-            dy = 1;
-        }
-        int steps = 0;
-        for (int step = 1; step <= MAX_ARROW_TILES; step++) {
-            int tx = px + dx * step;
-            int ty = py + dy * step;
-            if (ty < 0 || ty >= mapRef.length || mapRef[ty] == null
-                    || tx < 0 || tx >= mapRef[ty].length) {
-                break;
-            }
-            steps = step;
-            if (mapRef[ty][tx] != ' ') {
-                break;
-            }
-        }
-        if (steps == 0) {
-            return;
-        }
-        ArrowSnap a = new ArrowSnap();
-        a.startX = px * FIELDSIZE + FIELDSIZE / 2f;
-        a.startY = py * FIELDSIZE + FIELDSIZE / 2f;
-        a.endX = (px + dx * steps) * FIELDSIZE + FIELDSIZE / 2f;
-        a.endY = (py + dy * steps) * FIELDSIZE + FIELDSIZE / 2f;
-        a.dx = dx;
-        a.dy = dy;
-        a.startNanos = System.nanoTime();
-        a.durationNanos = steps * ARROW_MS_PER_TILE * 1_000_000L;
-        arrow = a;
     }
 
     /** Liest Ziele und Erkundung im Loop-Thread; Zeit zählt nur in aktiven Ticks. */
@@ -1421,6 +1371,12 @@ public final class GameView extends View implements Observer {
                     Arrow arrowEntity = (Arrow) e;
                     s.dirX = (float) arrowEntity.getDirX();
                     s.dirY = (float) arrowEntity.getDirY();
+                    if (!(e instanceof PlayerArrow)) {
+                        // Feindpfeile führen ihre Position als Kachelmitte.
+                        s.x -= FIELDSIZE / 2;
+                        s.y -= FIELDSIZE / 2;
+                    }
+                    s.type = "Arrow";
                 } else if (e instanceof Corpse) {
                     s.variant = ((Corpse) e).getVariant();
                 }
@@ -1661,7 +1617,7 @@ public final class GameView extends View implements Observer {
         if (w <= 0 || h <= 0) {
             return;
         }
-        touch.configure(w, h, safeLeft, safeRight, safeTop, safeBottom, density);
+        touch.configure(screenShape(w, h), density);
     }
 
     // ---------------------------------------------------------------- touch
@@ -1853,7 +1809,6 @@ public final class GameView extends View implements Observer {
         // Lichthöfe liegen unter der Sichtmaske und verraten so nichts.
         drawTileGlows(canvas, fogRef, nowMillis, TileGlow.Mode.PULSE);
         drawAnimations(canvas, collectActiveAnimations(nowMillis), nowMillis, fogRef);
-        drawProjectile(canvas, System.nanoTime(), fogRef);
         drawHiddenWorld(canvas);
         drawTileGlows(canvas, fogRef, nowMillis, TileGlow.Mode.STATIC);
     }
@@ -4400,82 +4355,6 @@ public final class GameView extends View implements Observer {
         arrowPaint.setStrokeCap(Paint.Cap.BUTT);
     }
 
-    private void drawProjectile(Canvas canvas, long nowNanos, boolean[][] fogRef) {
-        ArrowSnap a = arrow;
-        if (a == null) {
-            return;
-        }
-        long elapsed = nowNanos - a.startNanos;
-        if (elapsed < 0 || elapsed >= a.durationNanos) {
-            if (elapsed >= a.durationNanos) {
-                arrow = null;
-            }
-            return;
-        }
-        float t = (float) elapsed / (float) a.durationNanos;
-        float worldX = a.startX + (a.endX - a.startX) * t;
-        float worldY = a.startY + (a.endY - a.startY) * t;
-        if (!FogRenderPolicy.shouldDrawEffect(fogRef,
-                (int) (worldX / FIELDSIZE), (int) (worldY / FIELDSIZE))
-                && (view == null || !view.intersectsBox(
-                (worldX - 10f) / FIELDSIZE, (worldY - 10f) / FIELDSIZE,
-                (worldX + 10f) / FIELDSIZE, (worldY + 10f) / FIELDSIZE))) {
-            return;
-        }
-        float x = worldX - viewportx;
-        float y = worldY - viewporty;
-        float ux = a.dx;
-        float uy = a.dy;
-        float px = -uy;
-        float py = ux;
-        float tipX = x + ux * 10f;
-        float tipY = y + uy * 10f;
-        float tailX = x - ux * 10f;
-        float tailY = y - uy * 10f;
-
-        if (lightingEnabled && torchGlowBitmap != null) {
-            addFxPaint.setStyle(Paint.Style.FILL);
-            for (int i = 0; i < 6; i++) {
-                float back = 10f + i * 5f;
-                float tx = x - ux * back;
-                float ty = y - uy * back;
-                float r = 2.6f - i * 0.35f;
-                int alpha = Math.round(120f * (1f - i / 6f));
-                addFxPaint.setColor(0xFFFFD070);
-                addFxPaint.setAlpha(alpha);
-                canvas.drawCircle(tx, ty, r, addFxPaint);
-            }
-            float glowR = 14f;
-            lightDstRect.set(tipX - glowR, tipY - glowR,
-                    tipX + glowR, tipY + glowR);
-            addFxPaint.setAlpha(110);
-            canvas.drawBitmap(torchGlowBitmap, null, lightDstRect, addFxPaint);
-            addFxPaint.setAlpha(255);
-        }
-
-        arrowPaint.setStyle(Paint.Style.STROKE);
-        arrowPaint.setStrokeWidth(2.5f);
-        arrowPaint.setColor(0xFFFFE08A);
-        canvas.drawLine(tailX, tailY, tipX, tipY, arrowPaint);
-
-        arrowPaint.setStyle(Paint.Style.FILL);
-        arrowPaint.setColor(0xFFFFFFFF);
-        arrowPath.reset();
-        arrowPath.moveTo(tipX, tipY);
-        arrowPath.lineTo(tipX - ux * 6f + px * 3.5f, tipY - uy * 6f + py * 3.5f);
-        arrowPath.lineTo(tipX - ux * 6f - px * 3.5f, tipY - uy * 6f - py * 3.5f);
-        arrowPath.close();
-        canvas.drawPath(arrowPath, arrowPaint);
-
-        arrowPaint.setStyle(Paint.Style.STROKE);
-        arrowPaint.setStrokeWidth(2f);
-        arrowPaint.setColor(0xFFE0B050);
-        canvas.drawLine(tailX, tailY, tailX + ux * 4f + px * 3f,
-                tailY + uy * 4f + py * 3f, arrowPaint);
-        canvas.drawLine(tailX, tailY, tailX + ux * 4f - px * 3f,
-                tailY + uy * 4f - py * 3f, arrowPaint);
-    }
-
     /**
      * Nicht-interaktiver Kompass als kleine, beruehrungsdurchlaessige Canvas-
      * Grafik. Der Pfeil zeigt absolut in Weltkoordinaten (Norden = Bild oben);
@@ -4496,7 +4375,7 @@ public final class GameView extends View implements Observer {
         float badgeW = 64f * dp;
         float badgeH = 42f * dp;
         float margin = 8f * dp;
-        float top = safeTop + 12f * dp;
+        float top = 12f * dp;
         float left = (w - badgeW) / 2f;
         HudLayout hud = currentHudLayout(w, h);
         float minLeft = hud.right() + margin;
@@ -4505,12 +4384,10 @@ public final class GameView extends View implements Observer {
             left = Math.max(minLeft, Math.min(maxLeft, left));
         } else {
             // Schmale Displays mit Cutout: freie schwebende Position unter HUD/Buttons.
-            left = Math.max(safeLeft + margin,
-                    Math.min(w - safeRight - margin - badgeW, left));
+            left = Math.max(margin, Math.min(w - margin - badgeW, left));
             top = Math.max(hud.bottom(), touch.getMenuBottom()) + margin;
         }
-        if (left < safeLeft || top < safeTop || left + badgeW > w - safeRight
-                || top + badgeH > h - safeBottom) {
+        if (left < 0 || left + badgeW > w || top + badgeH > h) {
             return;
         }
 
@@ -4555,20 +4432,21 @@ public final class GameView extends View implements Observer {
         }
     }
 
+    private ScreenShape screenShape(int w, int h) {
+        return new ScreenShape(w, h, cutoutRects, cornerRadii);
+    }
+
     private HudLayout currentHudLayout(int w, int h) {
         float topRightLeft = touch.getTopRightLeft();
         if (hudLayout == null || hudLayoutW != w || hudLayoutH != h
-                || hudLayoutDensity != density || hudLayoutSafeLeft != safeLeft
-                || hudLayoutSafeTop != safeTop || hudLayoutSafeRight != safeRight
-                || hudLayoutTopRightLeft != topRightLeft) {
-            hudLayout = HudLayout.compute(w, h, density, safeLeft, safeTop,
-                    safeRight, topRightLeft);
+                || hudLayoutDensity != density || hudLayoutCutouts != cutoutRects
+                || hudLayoutCorners != cornerRadii || hudLayoutTopRightLeft != topRightLeft) {
+            hudLayout = HudLayout.compute(screenShape(w, h), density, topRightLeft);
             hudLayoutW = w;
             hudLayoutH = h;
             hudLayoutDensity = density;
-            hudLayoutSafeLeft = safeLeft;
-            hudLayoutSafeTop = safeTop;
-            hudLayoutSafeRight = safeRight;
+            hudLayoutCutouts = cutoutRects;
+            hudLayoutCorners = cornerRadii;
             hudLayoutTopRightLeft = topRightLeft;
         }
         return hudLayout;
@@ -4895,7 +4773,7 @@ public final class GameView extends View implements Observer {
             return;
         }
         HudLayout L = currentHudLayout(w, h);
-        float left = L.left;
+        float left = HudLayout.MARGIN_DP * density;
         float top = L.bottom() + 4f * density;
         float menuLeft = touch.getTopRightLeft();
         float maxW = menuLeft - left - 12f * density;
@@ -4925,7 +4803,10 @@ public final class GameView extends View implements Observer {
             ellipsized[i] = cs.toString();
             maxLineW = Math.max(maxLineW, logTextPaint.measureText(ellipsized[i]));
         }
-        tempRect.set(left, top, left + maxLineW + pad * 2, top + lineH * lines.size() + pad * 2);
+        float bottom = top + lineH * lines.size() + pad * 2;
+        left += screenShape(w, h).inwardShift(true, density, new float[]{left, top,
+                left + maxLineW + pad * 2, bottom, UiStyle.RADIUS_DP * density});
+        tempRect.set(left, top, left + maxLineW + pad * 2, bottom);
         canvas.drawRoundRect(tempRect, UiStyle.RADIUS_DP * density,
                 UiStyle.RADIUS_DP * density, logBgPaint);
         float baseline = top + pad - fm.ascent;
@@ -5183,10 +5064,10 @@ public final class GameView extends View implements Observer {
         boolean barrier;
         float dodgeCooldown;
         float dodgeSeconds;
-        final boolean[] skillLearned = new boolean[3];
-        final boolean[] skillAffordable = new boolean[3];
-        final float[] skillCooldown = new float[3];
-        final float[] skillSeconds = new float[3];
+        final boolean[] skillLearned = new boolean[4];
+        final boolean[] skillAffordable = new boolean[4];
+        final float[] skillCooldown = new float[4];
+        final float[] skillSeconds = new float[4];
         MainModel.Richtung orient;
         int armorTier;
         boolean armorBody;
@@ -5205,16 +5086,5 @@ public final class GameView extends View implements Observer {
         int y;
         long start;
         MainModel.Richtung orient;
-    }
-
-    private static final class ArrowSnap {
-        float startX;
-        float startY;
-        float endX;
-        float endY;
-        int dx;
-        int dy;
-        long startNanos;
-        long durationNanos;
     }
 }
