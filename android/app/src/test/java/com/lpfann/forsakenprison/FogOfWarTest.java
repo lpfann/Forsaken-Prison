@@ -2,8 +2,11 @@ package com.lpfann.forsakenprison;
 
 import org.junit.Test;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.io.ObjectInputStream;
+import java.io.ObjectOutputStream;
 import java.util.ArrayList;
 import java.util.Arrays;
 
@@ -89,6 +92,61 @@ public class FogOfWarTest {
         door.use(model.getPlayer());
         assertFalse("Erneutes Öffnen zeigt den Raum wieder",
                 model.getFogofwar()[5][9]);
+    }
+
+    @Test
+    public void closingDoorKeepsSeenRoomExploredButNotCurrentlyVisible() {
+        MainModel model = openModel('*');
+        carveCorridor(model);
+        model.map[5][8] = 'D';
+        placePlayer(model, 4, 5);
+        model.getPlayer().setOrientierung(MainModel.Richtung.RIGHT);
+        Door door = new Door(8, 5, model);
+        model.updateFogofWar();
+
+        assertTrue("Ungesehener Raum ist weder sichtbar noch erkundet",
+                model.getUnseenFogofwar()[5][9]);
+        door.use(model.getPlayer());
+        assertFalse("Offene Tür macht den Raum aktuell sichtbar",
+                model.getFogofwar()[5][9]);
+        assertFalse("Gesehener Raum wird dauerhaft erkundet",
+                model.getUnseenFogofwar()[5][9]);
+        assertFalse(model.getUnseenFogofwar()[5][12]);
+        assertTrue("Monster ist in geoeffnetem Raum sichtbar",
+                FogRenderPolicy.shouldDrawEntity(model.getFogofwar(), "Ork", 9, 5));
+        assertTrue(FogRenderPolicy.shouldDrawEntity(model.getFogofwar(), "Corpse", 9, 5));
+        assertTrue(FogRenderPolicy.shouldDrawEffect(model.getFogofwar(), 9, 5));
+
+        MainModel.fogofwarrepaint = false;
+        door.opencloseDoorSwitch();
+
+        assertTrue("Schließen verdeckt den Raum sofort ohne Loop-Tick",
+                model.getFogofwar()[5][9]);
+        assertTrue(model.getFogofwar()[5][12]);
+        assertFalse("Architektur des gesehenen Raums bleibt erkundet",
+                model.getUnseenFogofwar()[5][9]);
+        assertFalse(model.getUnseenFogofwar()[5][12]);
+        assertFalse("Monster verschwindet im erinnerten Raum",
+                FogRenderPolicy.shouldDrawEntity(model.getFogofwar(), "Ork", 9, 5));
+        assertFalse("Leichen bleiben nicht als aktive Information stehen",
+                FogRenderPolicy.shouldDrawEntity(model.getFogofwar(), "Corpse", 9, 5));
+        assertFalse("Items verschwinden ebenfalls",
+                FogRenderPolicy.shouldDrawEntity(model.getFogofwar(), "Coin", 9, 5));
+        assertFalse("Effekte verschwinden im erinnerten Raum",
+                FogRenderPolicy.shouldDrawEffect(model.getFogofwar(), 9, 5));
+        assertTrue("Held bleibt immer sichtbar",
+                FogRenderPolicy.shouldDrawEntity(model.getFogofwar(), "Player", 9, 5));
+        assertTrue("Unbekannte Kacheln bleiben UNSEEN",
+                model.getUnseenFogofwar()[5][35]);
+        assertTrue(MainModel.fogofwarrepaint);
+
+        door.opencloseDoorSwitch();
+        assertFalse("Erneutes Öffnen stellt aktuelle Sicht sofort wieder her",
+                model.getFogofwar()[5][9]);
+        assertFalse(model.getUnseenFogofwar()[5][9]);
+        assertTrue("Monster wird beim erneuten Beobachten wieder sichtbar",
+                FogRenderPolicy.shouldDrawEntity(model.getFogofwar(), "Ork", 9, 5));
+        assertTrue(FogRenderPolicy.shouldDrawEffect(model.getFogofwar(), 9, 5));
     }
 
     @Test
@@ -186,6 +244,43 @@ public class FogOfWarTest {
         assertTrue(model.getFogofwar()[5][5 + r + 1]);
         assertFalse(model.getFogofwar()[5 + 11][5 + 11]);
         assertTrue(model.getFogofwar()[5 + 12][5 + 12]);
+    }
+
+    @Test
+    public void rememberedFogSurvivesSaveLoad() throws Exception {
+        MainModel model = openModel(' ');
+        placePlayer(model, 5, 5);
+        model.updateFogofWar();
+        assertFalse(model.getUnseenFogofwar()[5][6]);
+
+        model.map[5][5] = ' ';
+        placePlayer(model, 35, 5);
+        model.updateFogofWar();
+        assertTrue("Alter Bereich ist nach dem Weitergehen nicht mehr sichtbar",
+                model.getFogofwar()[5][6]);
+        assertFalse("Alter Bereich bleibt erkundet", model.getUnseenFogofwar()[5][6]);
+
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (ObjectOutputStream out = new ObjectOutputStream(bytes)) {
+            out.writeObject(model);
+        }
+        MainModel loaded;
+        try (ObjectInputStream in = new ObjectInputStream(
+                new ByteArrayInputStream(bytes.toByteArray()))) {
+            loaded = (MainModel) in.readObject();
+        }
+        loaded.setObserver(new ArrayList<Observer>());
+        ModelLifecycle.prepareForDisplay(loaded);
+
+        assertTrue("Geladener alter Bereich ist nur erinnert, nicht aktuell sichtbar",
+                loaded.getFogofwar()[5][6]);
+        assertFalse("Erkundungsstatus überlebt Speichern/Laden",
+                loaded.getUnseenFogofwar()[5][6]);
+        assertFalse("Aktuelle Position ist nach dem Laden sichtbar",
+                loaded.getFogofwar()[5][35]);
+        assertFalse(loaded.getUnseenFogofwar()[5][35]);
+        assertTrue("Nie gesehene Kacheln bleiben nach dem Laden unbekannt",
+                loaded.getUnseenFogofwar()[39][39]);
     }
 
     @Test
