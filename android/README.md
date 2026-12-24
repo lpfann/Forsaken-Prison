@@ -7,6 +7,13 @@ die Ressourcen unter `../src/resources` werden als Assets unter
 `resources/...` verpackt. Es gibt keine AndroidX- oder Drittanbieter-Abhängigkeiten
 (nur JUnit für Unit-Tests).
 
+## Version 1.17.1 – Korrekturen und Balance
+
+- Ton auch im Vibrations-/Stumm-Modus des Telefons (Medienlautstärke), lauter.
+- Steuerkreuz wieder an der alten Position.
+- Normaler Angriff zeigt nicht mehr den Feger-Effekt.
+- Gleichmäßig steigende Schwierigkeit, sicherer Start je Ebene.
+
 ## Version 1.17.0 – Bogenschütze, Biome und Klang
 
 - Fächerschuss, Abpraller und Durchschlag im Jäger-Zweig.
