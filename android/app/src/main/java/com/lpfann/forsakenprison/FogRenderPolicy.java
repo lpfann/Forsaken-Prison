@@ -38,6 +38,27 @@ public final class FogRenderPolicy {
         return isCurrentlyVisible(currentFog, x, y);
     }
 
+    /**
+     * Wie {@link #shouldDrawEntity(boolean[][], String, int, int)}, aber in
+     * Weltpixeln: gezeichnet wird auch, was nur ins Sichtpolygon hineinragt.
+     * Den verdeckten Rest schneidet die Maske des Renderers ab.
+     */
+    public static boolean shouldDrawEntity(boolean[][] currentFog, VisibilityPolygon view,
+                                           String type, int px, int py, int tileSize) {
+        return "Player".equals(type) || shouldDrawEffect(currentFog, view, px, py, tileSize);
+    }
+
+    /** Effekt/Objekt mit Kachelbox ab (px, py): sichtbare Kachel oder Polygonschnitt. */
+    public static boolean shouldDrawEffect(boolean[][] currentFog, VisibilityPolygon view,
+                                           int px, int py, int tileSize) {
+        if (isCurrentlyVisible(currentFog, px / tileSize, py / tileSize)) {
+            return true;
+        }
+        float size = tileSize;
+        return view != null && view.intersectsBox(px / size, py / size,
+                px / size + 1f, py / size + 1f);
+    }
+
     private static boolean isCurrentlyVisible(boolean[][] currentFog, int x, int y) {
         return contains(currentFog, x, y) && !currentFog[y][x];
     }

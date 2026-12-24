@@ -16,6 +16,7 @@ import android.graphics.Path;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
 import android.graphics.PorterDuffXfermode;
+import android.graphics.Region;
 import android.graphics.RadialGradient;
 import android.graphics.Rect;
 import android.graphics.RectF;
@@ -51,6 +52,7 @@ import java.util.concurrent.Executors;
 import Spiel.View.Observer;
 import Spiel.model.MainModel;
 import Spiel.model.RGB;
+import Spiel.model.Vision;
 import Spiel.model.Entities.Arrow;
 import Spiel.model.Entities.Chest;
 import Spiel.model.Entities.Corpse;
@@ -134,6 +136,11 @@ public final class GameView extends View implements Observer {
     private static final int WALL_PROP_ALPHA = 134;
     // UNSEEN bleibt deckend schwarz; die 1-Pixel-Maske wird weich skaliert.
     private static final int FOG_COLOR = FogRenderPolicy.UNSEEN_COLOR;
+    // Weiche Sichtkante: Streifen (Weltpixel) nur auf der sichtbaren Seite der
+    // Schattenkanten, übereinander gelegt ergibt das einen Verlauf.
+    private static final float[] SOFT_EDGE_WIDTHS = {6f, 3.5f, 1.5f};
+    private static final int SOFT_EDGE_COLOR = 0x3206080E;
+    private static final int MAX_SOFT_EDGES = 512;
     // Post-FX (nur bei aktiver Beleuchtung).
     private static final int VIGNETTE_CENTER_COLOR = 0x00000000;
     private static final int VIGNETTE_EDGE_COLOR = 0x50000008;
@@ -305,8 +312,27 @@ public final class GameView extends View implements Observer {
     // Caches
     private Bitmap dungeonBitmap;
     private Bitmap rememberedDungeonBitmap;
-    private final Path rememberedPath = new Path();
     private Bitmap fogBitmap;
+    // Pixelgenaue Sicht (nur UI-Thread). Neu berechnet, wenn sich Heldenpixel,
+    // Verdecker oder Nebel ändern; alle Puffer werden wiederverwendet.
+    private final VisibilityPolygon viewPolygon = new VisibilityPolygon();
+    /** viewPolygon, solange gültig, sonst {@code null}. */
+    private VisibilityPolygon view;
+    /** Sichtbare Wand-/Türzellen ({@code y * Breite + x}). */
+    private boolean[] litWalls = new boolean[0];
+    private int litWallsWidth;
+    /** Voll sichtbare Rechtecke: Wände/Türen und die Heldenbox. */
+    private final Path solidPath = new Path();
+    /** solidPath vereinigt mit dem Polygon; invers gefüllt = verdeckter Bereich. */
+    private final Path hiddenPath = new Path();
+    private final float[][] softEdges = new float[SOFT_EDGE_WIDTHS.length][4 * MAX_SOFT_EDGES];
+    private int softEdgeValues;
+    private final Paint softEdgePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private int viewHeroX;
+    private int viewHeroY;
+    private long viewSignature;
+    private int viewFogGeneration;
+    private int viewDungeonGeneration;
     private int cachedMapW = -1;
     private int cachedMapH = -1;
 
@@ -460,6 +486,8 @@ public final class GameView extends View implements Observer {
         propsPaint.setDither(false);
         propsPaint.setColorFilter(new ColorMatrixColorFilter(buildPropsMatrix()));
         ColorMatrix rememberedMatrix = new ColorMatrix();
+        softEdgePaint.setStyle(Paint.Style.STROKE);
+        softEdgePaint.setColor(SOFT_EDGE_COLOR);
         rememberedMatrix.setScale(FogRenderPolicy.REMEMBERED_RED_SCALE,
                 FogRenderPolicy.REMEMBERED_GREEN_SCALE,
                 FogRenderPolicy.REMEMBERED_BLUE_SCALE, 1f);
@@ -1618,6 +1646,7 @@ public final class GameView extends View implements Observer {
                     ? playerEntity.orient : ps.orient;
             updateViewport(playerX, playerY);
             updateCaches(mapRef, fogRef, unseenRef, dGen, fGen);
+            updateView(mapRef, fogRef, playerX, playerY, dGen);
             if (shaderMode) {
                 renderLowResWorld(mapRef, fogRef, playerX, playerY, playerOrient, ps, nowMillis);
             } else {
@@ -1702,29 +1731,159 @@ public final class GameView extends View implements Observer {
         drawEffects(canvas, fogRef);
         drawAnimations(canvas, collectActiveAnimations(nowMillis), nowMillis, fogRef);
         drawProjectile(canvas, System.nanoTime(), fogRef);
-        drawRememberedDungeon(canvas);
-        if (fogBitmap != null) {
-            fogDstRect.set(-viewportx, -viewporty,
-                    -viewportx + fogBitmap.getWidth() * FIELDSIZE,
-                    -viewporty + fogBitmap.getHeight() * FIELDSIZE);
-            canvas.drawBitmap(fogBitmap, null, fogDstRect, fogPaint);
-        }
+        drawHiddenWorld(canvas);
     }
 
     /**
-     * Ersetzt erinnerte Kacheln vollstaendig durch die statische, dunkle
-     * Dungeonkopie. Dadurch koennen weder alte Entities/Effekte noch Licht
-     * durch die Erinnerungsschicht scheinen.
+     * Übermalt alles außerhalb der Sicht (Polygon plus sichtbare Wände) mit
+     * der statischen, dunklen Dungeonkopie und deckt nie Erkundetes schwarz
+     * ab. Dadurch scheinen weder Entities/Effekte noch Licht durch die
+     * Erinnerungsschicht. Letzte Schicht in beiden Renderpfaden.
      */
-    private void drawRememberedDungeon(Canvas canvas) {
-        if (rememberedDungeonBitmap == null || rememberedPath.isEmpty()) {
+    private void drawHiddenWorld(Canvas canvas) {
+        if (view == null || fogBitmap == null || rememberedDungeonBitmap == null) {
             return;
         }
         canvas.save();
         canvas.translate(-viewportx, -viewporty);
-        canvas.clipPath(rememberedPath);
+
+        canvas.save();
+        canvas.clipPath(hiddenPath);
         canvas.drawBitmap(rememberedDungeonBitmap, 0f, 0f, spritePaint);
+        fogDstRect.set(0f, 0f, fogBitmap.getWidth() * FIELDSIZE,
+                fogBitmap.getHeight() * FIELDSIZE);
+        canvas.drawBitmap(fogBitmap, null, fogDstRect, fogPaint);
         canvas.restore();
+
+        // Weiche Schattenkante; Wände und Held bleiben unberührt. Kein saveLayer.
+        if (softEdgeValues > 0) {
+            clipOut(canvas, solidPath);
+            for (int i = 0; i < SOFT_EDGE_WIDTHS.length; i++) {
+                softEdgePaint.setStrokeWidth(SOFT_EDGE_WIDTHS[i]);
+                canvas.drawLines(softEdges[i], 0, softEdgeValues, softEdgePaint);
+            }
+        }
+        canvas.restore();
+    }
+
+    @SuppressWarnings("deprecation")
+    private static void clipOut(Canvas canvas, Path path) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            canvas.clipOutPath(path);
+        } else {
+            canvas.clipPath(path, Region.Op.DIFFERENCE);
+        }
+    }
+
+    /**
+     * Berechnet Sichtpolygon und Masken aus der Spritemitte des Helden. Reine
+     * Darstellung: die Kachel-Fog-Arrays des Modells bleiben maßgeblich für
+     * die Spiellogik und für blockierende Kacheln.
+     */
+    private void updateView(char[][] mapRef, boolean[][] fog, int playerX, int playerY,
+                            int dGen) {
+        if (fog == null) {
+            view = null;
+            return;
+        }
+        if (view != null && viewHeroX == playerX && viewHeroY == playerY
+                && viewSignature == occluderSignature
+                && viewFogGeneration == cachedFogGeneration
+                && viewDungeonGeneration == dGen) {
+            return;
+        }
+        viewHeroX = playerX;
+        viewHeroY = playerY;
+        viewSignature = occluderSignature;
+        viewFogGeneration = cachedFogGeneration;
+        viewDungeonGeneration = dGen;
+        view = viewPolygon;
+        viewPolygon.compute(mapRef, (playerX + FIELDSIZE / 2f) / FIELDSIZE,
+                (playerY + FIELDSIZE / 2f) / FIELDSIZE, Vision.RADIUS);
+
+        int mw = mapRef[0].length;
+        int mh = mapRef.length;
+        if (litWalls.length != mw * mh) {
+            litWalls = new boolean[mw * mh];
+        } else {
+            Arrays.fill(litWalls, false);
+        }
+        litWallsWidth = mw;
+        viewPolygon.markBoundingWalls(mapRef, litWalls);
+
+        solidPath.rewind();
+        for (int y = 0; y < mh; y++) {
+            int runStart = -1;
+            for (int x = 0; x <= mw; x++) {
+                boolean lit = false;
+                if (x < mw && Vision.blocksSight(mapRef[y][x])) {
+                    lit = litWalls[y * mw + x]
+                            || FogRenderPolicy.shouldDrawEffect(fog, x, y);
+                    litWalls[y * mw + x] = lit;
+                }
+                if (lit && runStart < 0) {
+                    runStart = x;
+                } else if (!lit && runStart >= 0) {
+                    solidPath.addRect(runStart * FIELDSIZE, y * FIELDSIZE,
+                            x * FIELDSIZE, (y + 1) * FIELDSIZE, Path.Direction.CW);
+                    runStart = -1;
+                }
+            }
+        }
+        // Der Held wird nie von der Maske angeschnitten.
+        solidPath.addRect(playerX, playerY, playerX + FIELDSIZE, playerY + FIELDSIZE,
+                Path.Direction.CW);
+
+        // Gleiche Umlaufrichtung wie die Rechtecke: WINDING vereinigt ohne Löcher.
+        hiddenPath.rewind();
+        hiddenPath.addPath(solidPath);
+        softEdgeValues = 0;
+        int n = viewPolygon.size();
+        for (int i = 0; i < n; i++) {
+            float ax = viewPolygon.x(i) * FIELDSIZE;
+            float ay = viewPolygon.y(i) * FIELDSIZE;
+            if (i == 0) {
+                hiddenPath.moveTo(ax, ay);
+            } else {
+                hiddenPath.lineTo(ax, ay);
+            }
+            if (!viewPolygon.isWallEdge(i)) {
+                addSoftEdge(ax, ay, viewPolygon.x((i + 1) % n) * FIELDSIZE,
+                        viewPolygon.y((i + 1) % n) * FIELDSIZE);
+            }
+        }
+        hiddenPath.close();
+        hiddenPath.setFillType(Path.FillType.INVERSE_WINDING);
+    }
+
+    /** Streifen je Breite, um die halbe Breite nach innen (rechts der Laufrichtung). */
+    private void addSoftEdge(float ax, float ay, float bx, float by) {
+        float dx = bx - ax;
+        float dy = by - ay;
+        float length = (float) Math.sqrt(dx * dx + dy * dy);
+        if (length < 1f || softEdgeValues + 4 > 4 * MAX_SOFT_EDGES) {
+            return;
+        }
+        for (int i = 0; i < SOFT_EDGE_WIDTHS.length; i++) {
+            float ox = -dy / length * SOFT_EDGE_WIDTHS[i] / 2f;
+            float oy = dx / length * SOFT_EDGE_WIDTHS[i] / 2f;
+            float[] line = softEdges[i];
+            line[softEdgeValues] = ax + ox;
+            line[softEdgeValues + 1] = ay + oy;
+            line[softEdgeValues + 2] = bx + ox;
+            line[softEdgeValues + 3] = by + oy;
+        }
+        softEdgeValues += 4;
+    }
+
+    private boolean isLitWall(int x, int y) {
+        return view != null && x >= 0 && y >= 0 && x < litWallsWidth
+                && y * litWallsWidth + x < litWalls.length && litWalls[y * litWallsWidth + x];
+    }
+
+    private boolean isEntityShown(boolean[][] fogRef, EntitySnap e) {
+        return FogRenderPolicy.shouldDrawEntity(fogRef, view, e.type, e.x, e.y, FIELDSIZE)
+                || isLitWall(e.x / FIELDSIZE, e.y / FIELDSIZE);
     }
 
     /**
@@ -1883,7 +2042,6 @@ public final class GameView extends View implements Observer {
                 // erzeugt weiche, gefeatherte Nebelkanten.
                 fogBitmap = Bitmap.createBitmap(mw, mh, Bitmap.Config.ARGB_8888);
             }
-            rememberedPath.rewind();
             int[] pixels = new int[mw * mh];
             for (int y = 0; y < mh; y++) {
                 int rowOff = y * mw;
@@ -1891,17 +2049,11 @@ public final class GameView extends View implements Observer {
                     int state = FogRenderPolicy.stateAt(fog, unseen, x, y);
                     if (state == FogRenderPolicy.UNSEEN) {
                         pixels[rowOff + x] = FOG_COLOR;
-                    } else if (state == FogRenderPolicy.REMEMBERED) {
-                        rememberedPath.addRect(x * FIELDSIZE, y * FIELDSIZE,
-                                (x + 1) * FIELDSIZE, (y + 1) * FIELDSIZE,
-                                Path.Direction.CW);
                     }
                 }
             }
             fogBitmap.setPixels(pixels, 0, mw, 0, 0, mw, mh);
             cachedFogGeneration = fGen;
-        } else if (dungeonChanged) {
-            rememberedPath.rewind();
         }
     }
 
@@ -3016,8 +3168,7 @@ public final class GameView extends View implements Observer {
         PlayerSnap armorSnap = playerSnap;
         // Leichen liegen auf dem Boden unter Schatten und lebenden Sprites.
         for (EntitySnap e : snaps) {
-            if (!FogRenderPolicy.shouldDrawEntity(fogRef, e.type,
-                    e.x / FIELDSIZE, e.y / FIELDSIZE)) {
+            if (!isEntityShown(fogRef, e)) {
                 continue;
             }
             if (!"Corpse".equals(e.type)) {
@@ -3032,8 +3183,7 @@ public final class GameView extends View implements Observer {
         }
         // Erster Durchgang: alle Kontaktschatten liegen unter allen Sprites.
         for (EntitySnap e : snaps) {
-            if (!FogRenderPolicy.shouldDrawEntity(fogRef, e.type,
-                    e.x / FIELDSIZE, e.y / FIELDSIZE)) {
+            if (!isEntityShown(fogRef, e)) {
                 continue;
             }
             if (!castsContactShadow(e.type)) {
@@ -3046,8 +3196,7 @@ public final class GameView extends View implements Observer {
             drawEntityShadow(canvas, e);
         }
         for (EntitySnap e : snaps) {
-            if (!FogRenderPolicy.shouldDrawEntity(fogRef, e.type,
-                    e.x / FIELDSIZE, e.y / FIELDSIZE)) {
+            if (!isEntityShown(fogRef, e)) {
                 continue;
             }
             if ("Corpse".equals(e.type)) {
@@ -3236,8 +3385,7 @@ public final class GameView extends View implements Observer {
         ensureGlowBitmaps();
         for (int i = 0; i < anims.size(); i++) {
             AnimEvent ev = anims.get(i);
-            if (!FogRenderPolicy.shouldDrawEffect(fogRef,
-                    ev.x / FIELDSIZE, ev.y / FIELDSIZE)) {
+            if (!FogRenderPolicy.shouldDrawEffect(fogRef, view, ev.x, ev.y, FIELDSIZE)) {
                 continue;
             }
             long elapsed = now - ev.start;
@@ -3669,8 +3817,7 @@ public final class GameView extends View implements Observer {
         textPaint.setTextSize(20f);
         textPaint.setTextAlign(Paint.Align.LEFT);
         for (EffectSnap e : snaps) {
-            if (!FogRenderPolicy.shouldDrawEffect(fogRef,
-                    e.x / FIELDSIZE, e.y / FIELDSIZE)) {
+            if (!FogRenderPolicy.shouldDrawEffect(fogRef, view, e.x, e.y, FIELDSIZE)) {
                 continue;
             }
             if (e.x < viewportx - FIELDSIZE || e.x > viewportx + FIELDSIZE + worldW
@@ -3760,7 +3907,10 @@ public final class GameView extends View implements Observer {
         float worldX = a.startX + (a.endX - a.startX) * t;
         float worldY = a.startY + (a.endY - a.startY) * t;
         if (!FogRenderPolicy.shouldDrawEffect(fogRef,
-                (int) (worldX / FIELDSIZE), (int) (worldY / FIELDSIZE))) {
+                (int) (worldX / FIELDSIZE), (int) (worldY / FIELDSIZE))
+                && (view == null || !view.intersectsBox(
+                (worldX - 10f) / FIELDSIZE, (worldY - 10f) / FIELDSIZE,
+                (worldX + 10f) / FIELDSIZE, (worldY + 10f) / FIELDSIZE))) {
             return;
         }
         float x = worldX - viewportx;

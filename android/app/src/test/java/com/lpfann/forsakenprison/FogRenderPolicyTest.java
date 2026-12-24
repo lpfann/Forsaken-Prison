@@ -63,6 +63,28 @@ public class FogRenderPolicyTest {
     }
 
     @Test
+    public void entitiesAndEffectsShowWhenTheirBoxReachesIntoTheViewPolygon() {
+        char[][] map = new char[6][12];
+        for (char[] line : map) {
+            java.util.Arrays.fill(line, '*');
+        }
+        for (int x = 1; x <= 10; x++) {
+            map[2][x] = ' ';
+        }
+        VisibilityPolygon view = new VisibilityPolygon();
+        view.compute(map, 1.5f, 2.5f, 16f);
+        boolean[][] hidden = new boolean[6][12];
+        for (boolean[] line : hidden) {
+            java.util.Arrays.fill(line, true);
+        }
+        assertTrue(FogRenderPolicy.shouldDrawEntity(hidden, view, "Ork", 5 * 32 + 7, 2 * 32, 32));
+        assertFalse(FogRenderPolicy.shouldDrawEntity(hidden, view, "Ork", 5 * 32, 4 * 32, 32));
+        assertTrue(FogRenderPolicy.shouldDrawEntity(hidden, view, "Player", 5 * 32, 4 * 32, 32));
+        assertTrue(FogRenderPolicy.shouldDrawEffect(hidden, view, 5 * 32 + 7, 2 * 32, 32));
+        assertFalse(FogRenderPolicy.shouldDrawEffect(hidden, null, 5 * 32, 2 * 32, 32));
+    }
+
+    @Test
     public void unseenIsOpaqueAndRememberedArchitectureIsDimmedNotBlank() {
         assertEquals("UNSEEN muss vollstaendig deckend sein", 255,
                 (FogRenderPolicy.UNSEEN_COLOR >>> 24) & 0xFF);
