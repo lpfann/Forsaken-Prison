@@ -7,6 +7,21 @@ die Ressourcen unter `../src/resources` werden als Assets unter
 `resources/...` verpackt. Es gibt keine AndroidX- oder Drittanbieter-Abhängigkeiten
 (nur JUnit für Unit-Tests).
 
+## Version 1.12.0 – Sichtkegel und neue Level
+
+- **Pixelgenaue Sicht**: Ein Sichtpolygon aus der Mitte des Helden ersetzt die
+  kachelweise Nebelkante; Sichtlinien durch Türen und um Ecken sind gerade
+  und wandern beim Gehen stufenlos mit. Wände bleiben ganze Kacheln.
+- **Neuer Levelgenerator**: Flure (1–2 Kacheln breit, Kreuzungen, Knicke),
+  Säulenhallen, L-/T-/Kreuzräume, Nischen und Zellentrakte.
+- **Mehr Wege**: mehr Türen, offene Torbögen und Rundwege; die mittlere
+  Laufstrecke zwischen Räumen sinkt um etwa ein Drittel.
+- **Kein Hänger mehr** beim Erzeugen eines Levels; Treppe, Schlüssel und
+  Truhen versperren keinen Weg, der Start liegt abseits von Treppe und
+  Monstern.
+- Spielstände aus 1.11.1 bleiben ladbar.
+- 378 Unit-Tests grün.
+
 ## Version 1.11.1 – Wandbeleuchtung
 
 - **Sicht auf Wände**: Wandkacheln, die eine sichtbare Bodenkachel berühren,
