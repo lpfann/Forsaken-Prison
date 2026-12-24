@@ -1797,6 +1797,7 @@ public class MainActivity extends Activity implements GameView.Listener {
         controller.pauseGame();
         gameView.cancelTouches();
         gameView.clearArrow();
+        gameView.setWaypointGuideVisible(false);
         clearKeyboardDirection();
         InventoryLayout layout = computeInventoryLayout();
         if (inventoryOverlay == null || inventoryLayout == null
@@ -1832,6 +1833,7 @@ public class MainActivity extends Activity implements GameView.Listener {
             return;
         }
         removeInventoryOverlay();
+        gameView.setWaypointGuideVisible(true);
         controller.resumeGame();
         gameView.requestFocus();
     }
@@ -1932,6 +1934,7 @@ public class MainActivity extends Activity implements GameView.Listener {
         if (gameView != null) {
             gameView.clearArrow();
             gameView.clearAnimations();
+            gameView.setWaypointGuideVisible(false);
         }
         closeInventoryIfOpen();
         removePauseOverlay();
@@ -1949,6 +1952,9 @@ public class MainActivity extends Activity implements GameView.Listener {
 
     private void showStory() {
         screen = Screen.STORY;
+        if (gameView != null) {
+            gameView.setWaypointGuideVisible(false);
+        }
         menuScreen.setVisibility(View.GONE);
         storyScreen.setVisibility(View.VISIBLE);
         gameContainer.setVisibility(View.GONE);
@@ -1982,6 +1988,7 @@ public class MainActivity extends Activity implements GameView.Listener {
         menuScreen.setVisibility(View.GONE);
         storyScreen.setVisibility(View.GONE);
         gameContainer.setVisibility(View.VISIBLE);
+        gameView.setWaypointGuideVisible(true);
         applyLightingPreference();
         applyShaderMode();
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -2402,6 +2409,7 @@ public class MainActivity extends Activity implements GameView.Listener {
         controller.pauseGame();
         gameView.cancelTouches();
         gameView.clearArrow();
+        gameView.setWaypointGuideVisible(false);
         clearKeyboardDirection();
         if (pauseOverlay == null) {
             pauseOverlay = buildPauseOverlay();
@@ -2426,6 +2434,7 @@ public class MainActivity extends Activity implements GameView.Listener {
 
     private void hidePauseAndResume() {
         removePauseOverlay();
+        gameView.setWaypointGuideVisible(true);
         controller.resumeGame();
         gameView.requestFocus();
     }
@@ -2445,6 +2454,7 @@ public class MainActivity extends Activity implements GameView.Listener {
         gameView.cancelTouches();
         gameView.clearArrow();
         gameView.clearAnimations();
+        gameView.setWaypointGuideVisible(false);
         clearKeyboardDirection();
         closeInventoryIfOpen();
         removePauseOverlay();
@@ -2542,6 +2552,7 @@ public class MainActivity extends Activity implements GameView.Listener {
                 removePauseOverlay();
                 gameView.clearArrow();
                 gameView.clearAnimations();
+                gameView.setWaypointGuideVisible(true);
                 applyLightingPreference();
                 controller.resumeGame();
                 gameView.requestFocus();
@@ -2610,6 +2621,7 @@ public class MainActivity extends Activity implements GameView.Listener {
                 closeInventoryIfOpen();
                 gameView.clearArrow();
                 gameView.clearAnimations();
+                gameView.setWaypointGuideVisible(true);
                 applyLightingPreference();
                 controller.resumeGame();
                 Toast.makeText(MainActivity.this, "Spielstand geladen", Toast.LENGTH_SHORT).show();

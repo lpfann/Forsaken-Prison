@@ -55,8 +55,10 @@ import Spiel.model.Entities.Chest;
 import Spiel.model.Entities.Corpse;
 import Spiel.model.Entities.Door;
 import Spiel.model.Entities.Effect;
+import Spiel.model.Entities.Key;
 import Spiel.model.Entities.NPC;
 import Spiel.model.Entities.Player;
+import Spiel.model.Entities.Stairs;
 import Spiel.model.Entities.Items.Armor.Armor;
 import Spiel.model.Entities.Items.Armor.Armor.Armortype;
 
@@ -365,6 +367,13 @@ public final class GameView extends View implements Observer {
 
     private final TouchControlsState touch = new TouchControlsState();
 
+    // Kompass-Wegweiser: rein transient, Levelidentitaet = Dungeongenerator.
+    private final WaypointGuide waypointGuide = new WaypointGuide();
+    private final WaypointGuide.RenderState waypointRenderState = new WaypointGuide.RenderState();
+    private final Paint waypointIconPaint = new Paint();
+    private Object waypointLevelToken;
+    private boolean waypointGuideVisible = true;
+
     // Render-Debug-Overlay (nur aktiv, wenn im Pausenmenü eingeschaltet).
     private static final long DEBUG_REFRESH_MS = 250L;
     private static final long DEBUG_LOG_INTERVAL_MS = 4000L;
@@ -463,6 +472,9 @@ public final class GameView extends View implements Observer {
         controlStrokePaint.setStyle(Paint.Style.STROKE);
         addPaint.setXfermode(addMode);
         addFxPaint.setXfermode(addMode);
+        waypointIconPaint.setFilterBitmap(false);
+        waypointIconPaint.setAntiAlias(false);
+        waypointIconPaint.setDither(false);
 
         loadAssets();
         initGrain();
@@ -576,6 +588,15 @@ public final class GameView extends View implements Observer {
 
     public boolean isLightingEnabled() {
         return lightingEnabled;
+    }
+
+    /** Verbirgt den Kompass unter Pause/Inventar/Game-Over und ausserhalb des Spiels. */
+    public void setWaypointGuideVisible(boolean visible) {
+        if (waypointGuideVisible == visible) {
+            return;
+        }
+        waypointGuideVisible = visible;
+        invalidate();
     }
 
     /** Teilt GameView die GPU-Welt-Bridge mit dem GL-Renderer. */
@@ -1068,6 +1089,9 @@ public final class GameView extends View implements Observer {
 
     @Override
     public void update(transEnum enu, MainModel mm) {
+        if (enu == transEnum.entities || enu == transEnum.fps) {
+            updateWaypointGuide(mm, enu == transEnum.fps);
+        }
         if (enu == transEnum.entities) {
             snapshotEntities(mm);
         } else if (enu == transEnum.fps) {
@@ -1198,6 +1222,52 @@ public final class GameView extends View implements Observer {
         a.startNanos = System.nanoTime();
         a.durationNanos = steps * ARROW_MS_PER_TILE * 1_000_000L;
         arrow = a;
+    }
+
+    /**
+     * Liest Zielpositionen und Sichtbarkeit im Loop-Thread. Der Dungeon ist ein
+     * stabiles Identitaetstoken pro Ebene und wechselt bei Neustart/Laden/Ebene,
+     * auch wenn MainModel.notifyObserver einen flachen Model-Klon uebergibt.
+     */
+    private void updateWaypointGuide(MainModel mm, boolean advanceActiveTime) {
+        if (mm == null) {
+            return;
+        }
+        Object levelToken = mm.getDungeon();
+        if (levelToken != waypointLevelToken) {
+            waypointLevelToken = levelToken;
+            waypointGuide.resetLevel();
+        }
+        if (advanceActiveTime) {
+            waypointGuide.advanceActiveTimeNanos(mm.getDelta());
+        }
+
+        Stairs stairs = mm.getDungeon() != null ? mm.getDungeon().getStairs() : null;
+        Key key = null;
+        List<NPC> entities = mm.getEntities();
+        if (entities != null) {
+            for (NPC e : entities) {
+                if (e instanceof Key && !e.isRemovethis()) {
+                    key = (Key) e;
+                    break;
+                }
+            }
+        }
+        boolean keyPresent = key != null;
+        boolean keyFound = stairs != null && !stairs.isLocked();
+        float keyX = keyPresent ? key.getX() + FIELDSIZE / 2f : 0f;
+        float keyY = keyPresent ? key.getY() + FIELDSIZE / 2f : 0f;
+        float stairsX = stairs != null ? stairs.getX() + FIELDSIZE / 2f : 0f;
+        float stairsY = stairs != null ? stairs.getY() + FIELDSIZE / 2f : 0f;
+        boolean stairsVisible = stairs != null && isWaypointTileVisible(mm.getFogofwar(),
+                stairs.getX() / FIELDSIZE, stairs.getY() / FIELDSIZE);
+        waypointGuide.update(keyPresent, keyX, keyY, keyFound,
+                stairs != null, stairsX, stairsY, stairsVisible);
+    }
+
+    private static boolean isWaypointTileVisible(boolean[][] fog, int tileX, int tileY) {
+        return fog != null && tileY >= 0 && tileY < fog.length && fog[tileY] != null
+                && tileX >= 0 && tileX < fog[tileY].length && !fog[tileY][tileX];
     }
 
     private void snapshotEntities(MainModel mm) {
@@ -1509,6 +1579,8 @@ public final class GameView extends View implements Observer {
             ps = playerSnap;
             snapsRef = entitySnaps;
         }
+        float guidePlayerX = ps != null ? ps.x + FIELDSIZE / 2f : 0f;
+        float guidePlayerY = ps != null ? ps.y + FIELDSIZE / 2f : 0f;
         long worldStartNs = debug ? System.nanoTime() : 0L;
         if (mapRef != null && ps != null) {
             // Kamera/Licht kommen aus demselben Entity-Snapshot wie die Sprites,
@@ -1523,6 +1595,8 @@ public final class GameView extends View implements Observer {
             }
             int playerX = playerEntity != null ? playerEntity.x : ps.x;
             int playerY = playerEntity != null ? playerEntity.y : ps.y;
+            guidePlayerX = playerX + FIELDSIZE / 2f;
+            guidePlayerY = playerY + FIELDSIZE / 2f;
             MainModel.Richtung playerOrient = playerEntity != null && playerEntity.orient != null
                     ? playerEntity.orient : ps.orient;
             updateViewport(playerX, playerY);
@@ -1547,6 +1621,8 @@ public final class GameView extends View implements Observer {
         drawHud(canvas, w, h, ps, nowMillis);
         drawMessageLog(canvas, w, h);
         drawControls(canvas);
+        // Ueber HUD und Steuerung; das optionale Debug-Panel bleibt darueber lesbar.
+        drawWaypointGuide(canvas, w, h, guidePlayerX, guidePlayerY, nowMillis);
         if (debug) {
             long nowNs = System.nanoTime();
             float hudMs = (nowNs - hudStartNs) / 1_000_000f;
@@ -3728,6 +3804,85 @@ public final class GameView extends View implements Observer {
                 tailY + uy * 4f + py * 3f, arrowPaint);
         canvas.drawLine(tailX, tailY, tailX + ux * 4f - px * 3f,
                 tailY + uy * 4f - py * 3f, arrowPaint);
+    }
+
+    /**
+     * Nicht-interaktiver Kompass als kleine, beruehrungsdurchlaessige Canvas-
+     * Grafik. Der Pfeil zeigt absolut in Weltkoordinaten (Norden = Bild oben);
+     * nur der Pfeil rotiert, das Ziel-Icon bleibt daneben aufrecht.
+     */
+    private void drawWaypointGuide(Canvas canvas, int w, int h,
+                                   float playerX, float playerY, long nowMillis) {
+        if (!waypointGuideVisible || playerSnap == null) {
+            return;
+        }
+        waypointGuide.fillRenderState(playerX, playerY, waypointRenderState);
+        WaypointGuide.RenderState state = waypointRenderState;
+        if (!state.visible) {
+            return;
+        }
+
+        float dp = density > 0f ? density : 1f;
+        float badgeW = 64f * dp;
+        float badgeH = 42f * dp;
+        float margin = 8f * dp;
+        float top = safeTop + 12f * dp;
+        float left = (w - badgeW) / 2f;
+        HudLayout hud = currentHudLayout(w, h);
+        float minLeft = hud.right() + margin;
+        float maxLeft = touch.getTopRightLeft() - margin - badgeW;
+        if (minLeft <= maxLeft) {
+            left = Math.max(minLeft, Math.min(maxLeft, left));
+        } else {
+            // Schmale Displays mit Cutout: freie schwebende Position unter HUD/Buttons.
+            left = Math.max(safeLeft + margin,
+                    Math.min(w - safeRight - margin - badgeW, left));
+            top = Math.max(hud.bottom(), touch.getMenuBottom()) + margin;
+        }
+        if (left < safeLeft || top < safeTop || left + badgeW > w - safeRight
+                || top + badgeH > h - safeBottom) {
+            return;
+        }
+
+        tempRect.set(left, top, left + badgeW, top + badgeH);
+        canvas.drawRoundRect(tempRect, 12f * dp, 12f * dp, hudBgPaint);
+        hudBorderPaint.setStrokeWidth(1.2f * dp);
+        canvas.drawRoundRect(tempRect, 12f * dp, 12f * dp, hudBorderPaint);
+
+        float arrowCx = left + 21f * dp;
+        float arrowCy = top + badgeH / 2f
+                + (float) Math.sin(nowMillis * (Math.PI * 2.0 / 1400.0)) * 1.5f * dp;
+        arrowPath.reset();
+        arrowPath.moveTo(arrowCx, arrowCy - 13f * dp);
+        arrowPath.lineTo(arrowCx + 9f * dp, arrowCy - 2f * dp);
+        arrowPath.lineTo(arrowCx + 3.5f * dp, arrowCy - 2f * dp);
+        arrowPath.lineTo(arrowCx + 3.5f * dp, arrowCy + 11f * dp);
+        arrowPath.lineTo(arrowCx - 3.5f * dp, arrowCy + 11f * dp);
+        arrowPath.lineTo(arrowCx - 3.5f * dp, arrowCy - 2f * dp);
+        arrowPath.lineTo(arrowCx - 9f * dp, arrowCy - 2f * dp);
+        arrowPath.close();
+
+        canvas.save();
+        canvas.rotate(state.angleDegrees, arrowCx, arrowCy);
+        arrowPaint.setStyle(Paint.Style.STROKE);
+        arrowPaint.setStrokeWidth(3f * dp);
+        arrowPaint.setStrokeJoin(Paint.Join.ROUND);
+        arrowPaint.setColor(0xCC000000);
+        canvas.drawPath(arrowPath, arrowPaint);
+        arrowPaint.setStyle(Paint.Style.FILL);
+        arrowPaint.setColor(state.icon == WaypointGuide.Icon.KEY
+                ? 0xFFFFD35A : 0xFFB9E7FF);
+        canvas.drawPath(arrowPath, arrowPaint);
+        canvas.restore();
+
+        Bitmap icon = state.icon == WaypointGuide.Icon.KEY
+                ? keyimage : frame1D(stairsimage, 0);
+        if (icon != null) {
+            float iconLeft = left + badgeW - 25f * dp;
+            float iconTop = top + (badgeH - 20f * dp) / 2f;
+            spriteDst.set(iconLeft, iconTop, iconLeft + 20f * dp, iconTop + 20f * dp);
+            canvas.drawBitmap(icon, null, spriteDst, waypointIconPaint);
+        }
     }
 
     private HudLayout currentHudLayout(int w, int h) {
