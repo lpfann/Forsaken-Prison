@@ -8,6 +8,7 @@ import java.util.List;
 import Spiel.View.Observer;
 import Spiel.model.MainModel;
 import Spiel.model.RGB;
+import Spiel.model.SlashTargeting;
 import Spiel.model.Room;
 import Spiel.model.Entities.Corpse;
 import Spiel.model.Entities.Effect;
@@ -298,5 +299,44 @@ public class SlashTest {
         assertEquals(97, third.getHp());
         assertEquals(97, fourth.getHp());
         assertEquals(0, f.player.getXp());
+    }
+
+    @Test
+    public void slashAtMapEdgeFacingOutwardNeverThrowsAndSkipsOutOfBoundsTiles() {
+        for (MainModel.Richtung dir : MainModel.Richtung.values()) {
+            for (int corner = 0; corner < 4; corner++) {
+                Fixture f = new Fixture(dir);
+                int maxY = f.model.map.length - 1;
+                int maxX = f.model.map[0].length - 1;
+                int tx = (corner & 1) == 0 ? 0 : maxX;
+                int ty = (corner & 2) == 0 ? 0 : maxY;
+                f.model.map[5][5] = ' ';
+                f.player.setX(tx * 40);
+                f.player.setY(ty * 40);
+                f.model.map[ty][tx] = 'P';
+
+                List<Monster> targets = SlashTargeting.selectTargets(f.model, f.player);
+                for (Monster m : targets) {
+                    int mx = m.getX() / m.getFIELDSIZE();
+                    int my = m.getY() / m.getFIELDSIZE();
+                    assertTrue(mx >= 0 && mx <= maxX && my >= 0 && my <= maxY);
+                }
+                f.player.slash();
+            }
+        }
+    }
+
+    @Test
+    public void slashFacingOutwardAtEdgeHitsNothingEvenWithInBoundsMonsterBehind() {
+        Fixture f = new Fixture(MainModel.Richtung.UP);
+        f.model.map[5][5] = ' ';
+        f.player.setX(0);
+        f.player.setY(0);
+        f.model.map[0][0] = 'P';
+        TestMonster behind = f.monster(0, 1);
+
+        assertTrue(SlashTargeting.selectTargets(f.model, f.player).isEmpty());
+        f.player.slash();
+        assertEquals(100, behind.getHp());
     }
 }

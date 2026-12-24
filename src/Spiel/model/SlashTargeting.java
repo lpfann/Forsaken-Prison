@@ -53,6 +53,10 @@ public final class SlashTargeting {
             }
             int tx = px + dx * forward + lx * lateral;
             int ty = py + dy * forward + ly * lateral;
+            if (main.map == null || ty < 0 || ty >= main.map.length
+                    || main.map[ty] == null || tx < 0 || tx >= main.map[ty].length) {
+               continue;
+            }
             if (!Vision.hasLineOfSight(main.map, px, py, tx, ty)
                     || Vision.blocksSight(main.map[ty][tx])) {
                continue;
