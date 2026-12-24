@@ -5,6 +5,7 @@
 package Spiel.model.Entities;
 
 import Spiel.View.Observer;
+import Spiel.model.Entities.Items.Item;
 import Spiel.model.Entities.monsterpack.EvilMonk;
 import Spiel.model.Entities.monsterpack.Knight;
 import Spiel.model.Entities.monsterpack.Ork;
@@ -13,6 +14,7 @@ import Spiel.model.Entities.monsterpack.Troll;
 import Spiel.model.MainModel;
 import Spiel.model.PathFinder;
 import Spiel.model.RGB;
+import Spiel.model.UtilFunctions;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
@@ -27,6 +29,7 @@ public abstract class Monster extends NPC implements Attackble {
    private static final long serialVersionUID = 1774803525205969254L;
 
    private static final int SIGHT_TILES = 10;
+   private static final int ELITE_ITEM_PERCENT = 40;
    private static final int[][] SIDES = {{0, -1}, {-1, 0}, {0, 1}, {1, 0}};
 
    // attackdelay/walkdelay bleiben nur wegen des Speicherformats erhalten.
@@ -36,6 +39,25 @@ public abstract class Monster extends NPC implements Attackble {
    private int xp;
    private int monsterlvl;
    private transient MonsterBrain brain;
+   private transient boolean telegraphed;
+   /** Volle Lebenspunkte; 0 in Spielständen vor den Zwischenbossen. */
+   private int maxHp;
+   /** Eigenschaft eines Zwischenbosses; {@code null} = gewöhnliches Monster. */
+   private Trait trait;
+   /** Der Held hat diesen Boss schon gesehen (Karte). */
+   private boolean seen;
+
+   /** Zufällige Eigenschaft eines Zwischenbosses. */
+   public enum Trait {
+      SCHNELL("schnell"), VAMPIRISCH("vampirisch"), EXPLOSIV("explosiv"),
+      GEPANZERT("gepanzert");
+
+      public final String label;
+
+      Trait(String label) {
+         this.label = label;
+      }
+   }
 
    /**
     *
@@ -54,8 +76,76 @@ public abstract class Monster extends NPC implements Attackble {
       setHp((int) (hp + (hp * monsterlvl * statmultiplier)));
       setDmg((int) (dmg + (dmg * monsterlvl * statmultiplier)));
       setName(name);
+      maxHp = getHp();
+   }
 
+   /** Macht aus dem Monster den Zwischenboss des Levels. */
+   public void makeElite(Trait t) {
+      trait = t;
+      maxHp = getHp() * 3;
+      setHp(maxHp);
+      setDmg((int) Math.ceil(getDmg() * 1.4));
+      setXp(getXp() * 4);
+      if (t == Trait.GEPANZERT) {
+         setDefence(2 + monsterlvl * 2);
+      }
+      setName(getName() + " (" + t.label + ")");
+   }
 
+   public boolean isElite() {
+      return trait != null;
+   }
+
+   public Trait getTrait() {
+      return trait;
+   }
+
+   public int getMaxHp() {
+      return Math.max(maxHp, getHp());
+   }
+
+   void initMaxHp(int hp) {
+      maxHp = hp;
+      setHp(hp);
+   }
+
+   public boolean isSeen() {
+      return seen;
+   }
+
+   @Override
+   public void attack(NPC d) {
+      int before = d.getHp();
+      super.attack(d);
+      if (trait == Trait.VAMPIRISCH && d.getHp() < before) {
+         setHp(Math.min(getMaxHp(), getHp() + (before - d.getHp()) * 2));
+      }
+   }
+
+   @Override
+   protected void dropLoot() {
+      if (trait == null) {
+         super.dropLoot();
+         return;
+      }
+      MainModel main = getMain();
+      int x = getX() / getFIELDSIZE();
+      int y = getY() / getFIELDSIZE();
+      for (int i = 0; i < 3; i++) {
+         main.getTempEntities().add(new Coin(x, y, main));
+      }
+      Player pl = main.getPlayer();
+      if (pl != null && UtilFunctions.gambler(ELITE_ITEM_PERCENT)) {
+         Item item = new ChestFactory(main).randomItem();
+         if (item != null) {
+            ChestFactory.grant(pl, item);
+            main.effects.add(new Effect(x, y, main, item.getName() + " gefunden",
+                    RGB.GREEN, 3000));
+         }
+      }
+      if (trait == Trait.EXPLOSIV) {
+         main.getTempEntities().add(new Explosion(x, y, getDmg(), getLevel(), main));
+      }
    }
 
    @Override
@@ -71,11 +161,20 @@ public abstract class Monster extends NPC implements Attackble {
       double ms = Math.max(0L, delta) / 1e6;
       b.cooldown = Math.max(0, b.cooldown - ms);
       b.swing = Math.max(0, b.swing - ms);
+      if (!seen && (trait != null || this instanceof Boss)) {
+         int size = getFIELDSIZE();
+         int x = getX() / size;
+         int y = getY() / size;
+         int px = pl.getX() / size;
+         int py = pl.getY() / size;
+         seen = Math.abs(px - x) <= SIGHT_TILES && Math.abs(py - y) <= SIGHT_TILES
+                 && PathFinder.hasSightLine(getMain().map, x, y, px, py);
+      }
       think(b, pl, ms);
       setAttacking(b.windup > 0 || b.swing > 0);
    }
 
-   private void think(MonsterBrain b, Player pl, double ms) {
+   void think(MonsterBrain b, Player pl, double ms) {
       int size = getFIELDSIZE();
       int x = getX() / size;
       int y = getY() / size;
@@ -195,7 +294,7 @@ public abstract class Monster extends NPC implements Attackble {
    /** Ende des Ausholens: der angekündigte Angriff findet statt. */
    private void release(MonsterBrain b, Player pl, int x, int y, int px, int py) {
       b.swing = MonsterBrain.SWING_MS;
-      b.cooldown = b.between(800, 1100);
+      b.cooldown = b.between(800, 1100) * (trait == Trait.SCHNELL ? 0.7 : 1);
       if (b.kind == MonsterBrain.MELEE) {
          if (px == b.strikeX && py == b.strikeY) {
             attack(pl);
@@ -230,11 +329,19 @@ public abstract class Monster extends NPC implements Attackble {
       }
    }
 
-   private void strikeHero(Player pl, double factor) {
+   void strikeHero(Player pl, double factor) {
       int base = getDmg();
       setDmg((int) Math.round(base * factor));
+      telegraphed = true;
       attack(pl);
+      telegraphed = false;
       setDmg(base);
+   }
+
+   /** Angekündigte Flächen treffen unabhängig von der Entfernung. */
+   @Override
+   double reach() {
+      return telegraphed ? Double.MAX_VALUE : super.reach();
    }
 
    /** Vom Angriff bedrohte Kacheln, {@code x/y} = eigene Kachel. */
@@ -349,7 +456,7 @@ public abstract class Monster extends NPC implements Attackble {
     */
    void stagger(int dx, int dy, boolean crit, int millis) {
       MonsterBrain b = brain();
-      boolean heavy = this instanceof Knight || this instanceof Troll;
+      boolean heavy = this instanceof Knight || this instanceof Troll || trait != null;
       if (!crit && (heavy || b.staggerImmune > 0)) {
          return;
       }
@@ -393,7 +500,7 @@ public abstract class Monster extends NPC implements Attackble {
       windUp(b, MonsterBrain.SHOT, 450, px, py);
    }
 
-   private void chase(MonsterBrain b, int x, int y, int px, int py) {
+   void chase(MonsterBrain b, int x, int y, int px, int py) {
       char[][] map = getMain().map;
       boolean[][] occupied = new boolean[map.length][map[0].length];
       boolean[][] blocked = new boolean[map.length][map[0].length];
@@ -453,7 +560,7 @@ public abstract class Monster extends NPC implements Attackble {
       setWalking(canEnterTile(x + route[0], y + route[1]));
    }
 
-   private void face(int dx, int dy) {
+   void face(int dx, int dy) {
       if (Math.abs(dx) >= Math.abs(dy) && dx != 0) {
          setOrientierung(dx < 0 ? MainModel.Richtung.LEFT : MainModel.Richtung.RIGHT);
       } else if (dy != 0) {
@@ -465,7 +572,12 @@ public abstract class Monster extends NPC implements Attackble {
     * Millisekunden pro Kachel; der Held braucht 200. Bewusst hier statt in den
     * Unterklassen, deren Standard-UIDs sich sonst ändern würden.
     */
-   private int stepMillis() {
+   int stepMillis() {
+      int millis = baseStepMillis();
+      return trait == Trait.SCHNELL ? millis * 13 / 20 : millis;
+   }
+
+   private int baseStepMillis() {
       if (this instanceof EvilMonk) {
          return 260;
       }
@@ -543,7 +655,7 @@ public abstract class Monster extends NPC implements Attackble {
       brain().seed(new Random(seed));
    }
 
-   private MonsterBrain brain() {
+   MonsterBrain brain() {
       if (brain == null) {
          brain = new MonsterBrain();
       }

@@ -11,6 +11,7 @@ import Spiel.model.Entities.Items.Armor.Helmet;
 import Spiel.model.Entities.Items.Armor.Shield;
 import Spiel.model.Entities.Items.Armor.Shoes;
 import Spiel.model.Entities.Items.Heiltrank;
+import Spiel.model.Entities.Items.Item;
 import Spiel.model.Entities.Items.Manatrank;
 import Spiel.model.Entities.Items.Kriegsbogen;
 import Spiel.model.Entities.Items.Kurzbogen;
@@ -21,13 +22,17 @@ import Spiel.model.Entities.Items.Trank;
 import Spiel.model.MainModel;
 import Spiel.model.Room;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedList;
+import java.util.List;
+import java.util.Random;
 
 /**
  * Klasse zur Truhen-Erstellung
  * @author Lukas
  */
 public class ChestFactory {
+       private static final int RARE_DROPRATE = 200;
        private LinkedList chestlist;
        private MainModel main;
        private ArrayList items= new ArrayList();
@@ -116,6 +121,83 @@ public class ChestFactory {
       chest.setstartposition(x, y, 1, 1);
       room.getEntities().add(chest);
       return chest;
+   }
+
+   /** Ein zum Level passender Fund, häufige Dinge öfter. */
+   Item randomItem() {
+      int level = main.getCurrentDungeonLevel();
+      List<Item> fitting = new ArrayList<>();
+      double total = 0;
+      for (Object o : items) {
+         Item item = (Item) o;
+         if (item.getItemlvl() <= level) {
+            fitting.add(item);
+            total += item.getDroprate();
+         }
+      }
+      double roll = Math.random() * total;
+      for (Item item : fitting) {
+         roll -= item.getDroprate();
+         if (roll < 0) {
+            return item;
+         }
+      }
+      return fitting.isEmpty() ? null : fitting.get(fitting.size() - 1);
+   }
+
+   /** Seltene Ausrüstung, die zur Tiefe passt. */
+   private List<Item> rareGear(int level) {
+      List<Item> rare = new ArrayList<>();
+      int lowest = Math.max(2, Math.min(5, level / 2));
+      for (Object o : items) {
+         Item item = (Item) o;
+         if (!(item instanceof Trank) && item.getDroprate() <= RARE_DROPRATE
+                 && item.getItemlvl() >= lowest && item.getItemlvl() <= level + 2) {
+            rare.add(item);
+         }
+      }
+      return rare;
+   }
+
+   /**
+    * Verschlossene Truhe des Bossraums mit zwei seltenen Ausrüstungsteilen und
+    * einem großen Trank.
+    */
+   public BossChest createBossChest(Room room, int x, int y, Random random) {
+      List<Item> pool = rareGear(main.getCurrentDungeonLevel());
+      Collections.shuffle(pool, random);
+      LinkedList<Item> content = new LinkedList<>();
+      for (int i = 0; i < 2 && i < pool.size(); i++) {
+         content.add(pool.get(i));
+      }
+      content.add(new Heiltrank(Trank.Size.GROß, null));
+      BossChest chest = new BossChest(main, new ArrayList<Item>(items));
+      chest.setItems(content);
+      chest.setstartposition(x, y, 1, 1);
+      room.getEntities().add(chest);
+      return chest;
+   }
+
+   /** Legt einen Fund beim Helden ab. */
+   static void grant(Player p, Item item) {
+      item.setPlayer(p);
+      if (item instanceof Heiltrank) {
+         switch (((Trank) item).getSize()) {
+            case KLEIN:
+               p.setSmallpotions(p.getSmallpotions() + 1);
+               break;
+            case MITTEL:
+               p.setMediumpotions(p.getMediumpotions() + 1);
+               break;
+            default:
+               p.setBigpotions(p.getBigpotions() + 1);
+               break;
+         }
+      } else if (item instanceof Manatrank) {
+         p.setManapotions(p.getManapotions() + 1);
+      } else {
+         p.getInventar().add(item);
+      }
    }
 
       /**

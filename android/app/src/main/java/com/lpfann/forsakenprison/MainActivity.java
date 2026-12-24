@@ -233,6 +233,7 @@ public class MainActivity extends Activity implements GameView.Listener {
     private boolean skillTreeOpen;
     private boolean skillTreeFromPause;
     private boolean gameOverVisible = false;
+    private AlertDialog victoryDialog;
     private boolean pausedByLifecycle = false;
     private boolean explicitExit = false;
 
@@ -2902,6 +2903,41 @@ public class MainActivity extends Activity implements GameView.Listener {
         showMenu();
     }
 
+    @Override
+    public void onVictory() {
+        if (screen != Screen.GAME || gameOverVisible || victoryDialog != null) {
+            return;
+        }
+        controller.pauseGame();
+        gameView.cancelTouches();
+        clearKeyboardDirection();
+        victoryDialog = new AlertDialog.Builder(this)
+                .setTitle("Sieg!")
+                .setMessage("Der Gefallene Wächter ist besiegt. Das Gefängnis liegt hinter dir.\n\n"
+                        + "Im Endlosmodus geht es tiefer hinab, und die Bosse kehren stärker zurück.")
+                .setCancelable(false)
+                .setPositiveButton("Weiterspielen", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        acknowledgeVictory();
+                        controller.resumeGame();
+                    }
+                })
+                .setNegativeButton("Hauptmenü", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        acknowledgeVictory();
+                        showMenu();
+                    }
+                })
+                .show();
+    }
+
+    private void acknowledgeVictory() {
+        victoryDialog = null;
+        controller.acknowledgeVictory();
+    }
+
     private void showGameOver(int lvl, int coins) {
         // Ein beendeter Lauf darf keinen älteren lebendigen Hintergrundstand wiederbeleben.
         clearResumableSession();
@@ -3404,7 +3440,8 @@ public class MainActivity extends Activity implements GameView.Listener {
         gameModeHandler.removeCallbacks(gameModePoll);
         gameModeHandler.postDelayed(gameModePoll, 1000L);
         if (pausedByLifecycle && screen == Screen.GAME && !pauseOpen && !inventoryOpen
-                && shopOverlay == null && mapOverlay == null && !gameOverVisible) {
+                && shopOverlay == null && mapOverlay == null && !gameOverVisible
+                && victoryDialog == null) {
             controller.resumeGame();
             pausedByLifecycle = false;
             applyGameState();

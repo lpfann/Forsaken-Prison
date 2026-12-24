@@ -91,6 +91,10 @@ final class DungeonLayout {
 
    final char[][] map;
    final List<Area> areas = new ArrayList<>();
+   /** Die Bosshalle, {@code null} auf gewöhnlichen Ebenen. */
+   Area bossArea;
+   private static final int HALL_WIDTH = 17;
+   private static final int HALL_HEIGHT = 12;
    private final boolean[][] corridor;
    private final int width;
    private final int height;
@@ -112,8 +116,25 @@ final class DungeonLayout {
       for (char[] row : map) {
          java.util.Arrays.fill(row, WAND);
       }
-      region(1, 1, width - 2, height - 2, 0);
+      if (level > 0 && level % 5 == 0) {
+         bossFloor();
+      } else {
+         region(1, 1, width - 2, height - 2, 0);
+      }
       connect();
+   }
+
+   /** Bossebene: eine große Halle in einer oberen Ecke, der Rest wie gewohnt. */
+   private void bossFloor() {
+      boolean left = chance(0.5);
+      int x0 = left ? 1 : width - 1 - HALL_WIDTH;
+      int x1 = x0 + HALL_WIDTH - 1;
+      bossArea = new Area(x0, 1, x1, HALL_HEIGHT);
+      bossArea.shape = "BOSS";
+      areas.add(bossArea);
+      fill(x0, 1, x1, HALL_HEIGHT, BODEN);
+      region(1, HALL_HEIGHT + 2, width - 2, height - 2, 0);
+      region(left ? x1 + 2 : 1, 1, left ? width - 2 : x0 - 2, HALL_HEIGHT, 1);
    }
 
    private boolean chance(double p) {

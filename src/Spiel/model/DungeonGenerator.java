@@ -4,6 +4,7 @@ package Spiel.model;
  * To change this template, choose Tools | Templates and open the template in
  * the editor.
  */
+import Spiel.model.Entities.Boss;
 import Spiel.model.Entities.Chest;
 import Spiel.model.Entities.ChestFactory;
 import Spiel.model.Entities.Door;
@@ -13,6 +14,7 @@ import Spiel.model.Entities.Monster;
 import Spiel.model.Entities.MonsterFactory;
 import Spiel.model.Entities.Player;
 import Spiel.model.Entities.Stairs;
+import Spiel.model.Entities.monsterpack.Skelett;
 import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -32,7 +34,8 @@ public class DungeonGenerator implements Serializable {
    /** Monster je Bodenkachel: {@code LEVEL * Dungeonlevel + Sockel} (Dichte wie 1.11.1). */
    private static final double MONSTERS_PER_FLOOR_AND_LEVEL = 0.0262;
    private static final double MONSTERS_PER_FLOOR = 0.007;
-   private static final double CHESTS_PER_FLOOR = 0.0065;
+   /** Eine Truhe je Level, gelegentlich eine zweite. */
+   private static final double SECOND_CHEST_CHANCE = 0.35;
    /** Kein Monster innerhalb dieser Schrittzahl um den Startplatz. */
    private static final int SAFE_DISTANCE = 7;
 
@@ -51,6 +54,7 @@ public class DungeonGenerator implements Serializable {
    private int width;
    private int height;
    private transient Random random;
+   private transient Room bossRoom;
    private transient List<String> roomShapes;
    private transient int startx;
    private transient int starty;
@@ -96,11 +100,71 @@ public class DungeonGenerator implements Serializable {
       entitiesinLevel.add(stairs);
       entitiesinLevel.add(key);
       chooseStart(stairRoom, blocked);
+      if (bossRoom != null) {
+         placeBoss(blocked);
+      }
       List<Chest> chests = placeChests(blocked);
       // Vor den Monstern, damit seine Kachel für sie belegt ist.
       entitiesinLevel.add(placeMerchant(blocked));
-      entitiesinLevel.addAll(placeMonsters());
+      List<Monster> monsters = placeMonsters();
+      makeMiniBoss(monsters);
+      entitiesinLevel.addAll(monsters);
       entitiesinLevel.addAll(chests);
+   }
+
+   /** Boss in die Hallenmitte, seine Truhe an den entferntesten Platz. */
+   private void placeBoss(boolean[][] blocked) {
+      int cx = bossRoom.getX1() + bossRoom.getBreite() / 2;
+      int cy = bossRoom.getY1() + bossRoom.getHoehe() / 2;
+      int[] centre = null;
+      for (int[] t : safeTiles(bossRoom, blocked)) {
+         if (centre == null || Math.abs(t[0] - cx) + Math.abs(t[1] - cy)
+                 < Math.abs(centre[0] - cx) + Math.abs(centre[1] - cy)) {
+            centre = t;
+         }
+      }
+      if (centre == null) {
+         centre = anyFloorTile(blocked);
+      }
+      entitiesinLevel.add(new Boss(main, bossRoom, centre[0], centre[1]));
+      blocked[centre[1]][centre[0]] = true;
+
+      int[] corner = null;
+      int best = -1;
+      for (int[] t : safeTiles(bossRoom, blocked)) {
+         if (nextToObject(t[0], t[1], blocked)) {
+            continue;
+         }
+         int score = wallNeighbours(t[0], t[1]) * 100
+                 + Math.abs(t[0] - centre[0]) + Math.abs(t[1] - centre[1]);
+         if (score > best) {
+            best = score;
+            corner = t;
+         }
+      }
+      if (corner == null) {
+         corner = anyFloorTile(blocked);
+      }
+      entitiesinLevel.add(new ChestFactory(main).createBossChest(bossRoom,
+              corner[0], corner[1], random));
+      blocked[corner[1]][corner[0]] = true;
+      // Der Boss läuft weiter und versperrt keinen Weg.
+      blocked[centre[1]][centre[0]] = false;
+   }
+
+   /** Genau ein Monster je Level wird zum Zwischenboss. */
+   private void makeMiniBoss(List<Monster> monsters) {
+      if (monsters.isEmpty()) {
+         return;
+      }
+      Monster monster = monsters.get(random.nextInt(monsters.size()));
+      Monster.Trait[] traits = Monster.Trait.values();
+      Monster.Trait trait = traits[random.nextInt(traits.length)];
+      // Pfeile heilen den Schützen nicht.
+      if (trait == Monster.Trait.VAMPIRISCH && monster instanceof Skelett) {
+         trait = Monster.Trait.SCHNELL;
+      }
+      monster.makeElite(trait);
    }
 
    /**
@@ -123,6 +187,9 @@ public class DungeonGenerator implements Serializable {
       List<Room> shuffled = shuffledRooms();
       Room stairRoom = null;
       int[] stairTile = null;
+      if (bossRoom != null) {
+         Collections.swap(shuffled, 0, shuffled.indexOf(bossRoom));
+      }
       for (Room room : shuffled) {
          List<int[]> tiles = safeTiles(room, blocked);
          if (!tiles.isEmpty()) {
@@ -140,7 +207,7 @@ public class DungeonGenerator implements Serializable {
       int[] keyTile = null;
       for (Room room : shuffled) {
          List<int[]> tiles = safeTiles(room, blocked);
-         if (room != stairRoom && !tiles.isEmpty()) {
+         if (room != stairRoom && room != bossRoom && !tiles.isEmpty()) {
             keyTile = tiles.get(random.nextInt(tiles.size()));
             break;
          }
@@ -185,10 +252,11 @@ public class DungeonGenerator implements Serializable {
 
    /** Truhen nach Bodenfläche, bevorzugt in Zellen, Nischen und Ecken. */
    private List<Chest> placeChests(boolean[][] blocked) {
-      int wanted = (int) (floorCount() * CHESTS_PER_FLOOR + random.nextDouble());
+      int wanted = random.nextDouble() < SECOND_CHEST_CHANCE ? 2 : 1;
       List<Chest> chests = new ArrayList<>();
       ChestFactory factory = new ChestFactory(main);
       List<Room> shuffled = shuffledRooms();
+      shuffled.remove(bossRoom);
       for (int round = 0; round < 3 && chests.size() < wanted; round++) {
          for (Room room : shuffled) {
             if (chests.size() >= wanted) {
@@ -222,6 +290,9 @@ public class DungeonGenerator implements Serializable {
    private Merchant placeMerchant(boolean[][] blocked) {
       List<int[]> tiles = new ArrayList<>();
       for (Room room : dungeonTree) {
+         if (room == bossRoom) {
+            continue;
+         }
          for (int[] t : safeTiles(room, blocked)) {
             if (map[t[1]][t[0]] == ' ' && !(t[0] == startx && t[1] == starty)
                     && !nextToObject(t[0], t[1], blocked)) {
@@ -245,6 +316,9 @@ public class DungeonGenerator implements Serializable {
       List<int[]> tiles = new ArrayList<>();
       List<Room> owners = new ArrayList<>();
       for (Room room : dungeonTree) {
+         if (room == bossRoom) {
+            continue;
+         }
          for (int y = room.getY1() + 1; y < room.getY1() + room.getHoehe(); y++) {
             for (int x = room.getX1() + 1; x < room.getX1() + room.getBreite(); x++) {
                if (map[y][x] == ' ' && fromStart[y][x] > SAFE_DISTANCE && !nextToDoor(x, y)) {
@@ -257,7 +331,9 @@ public class DungeonGenerator implements Serializable {
       Collections.shuffle(tiles, random);
       double density = MONSTERS_PER_FLOOR_AND_LEVEL * main.getCurrentDungeonLevel()
               + MONSTERS_PER_FLOOR;
-      int wanted = (int) Math.round(floorCount() * Math.max(0, density));
+      int hall = bossRoom == null ? 0
+              : (bossRoom.getBreite() - 1) * (bossRoom.getHoehe() - 1);
+      int wanted = (int) Math.round((floorCount() - hall) * Math.max(0, density));
       wanted = Math.min(wanted, tiles.size() * 3 / 5);
       MonsterFactory factory = new MonsterFactory(main);
       List<Monster> monsters = new ArrayList<>();
@@ -412,6 +488,9 @@ public class DungeonGenerator implements Serializable {
       for (DungeonLayout.Area a : layout.areas) {
          dungeonTree.add(Room.leaf(a.x0 - 1, a.y0 - 1, a.x1 - a.x0 + 2, a.y1 - a.y0 + 2, this));
          roomShapes.add(a.shape);
+         if (a == layout.bossArea) {
+            bossRoom = dungeonTree.getLast();
+         }
       }
       for (int y = 0; y < height; y++) {
          for (int x = 0; x < width; x++) {

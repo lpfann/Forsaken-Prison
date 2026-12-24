@@ -305,6 +305,13 @@ public final class GameController {
         return saveFile.exists() && saveFile.length() > 0;
     }
 
+    /** Der Siegbildschirm wurde bestätigt. */
+    public synchronized void acknowledgeVictory() {
+        if (model != null) {
+            model.setVictoryPending(false);
+        }
+    }
+
     public synchronized boolean isGameOver() {
         return model == null || model.isGameover();
     }

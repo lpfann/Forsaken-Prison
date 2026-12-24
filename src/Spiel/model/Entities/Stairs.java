@@ -35,6 +35,9 @@ public class Stairs extends NPC implements Usable{
     public void use(Player p) {
         if (locked) {
             System.out.println("Der Weg ist verschlossen.");
+        } else if (getMain().isBossAlive()) {
+           getMain().effects.add(new Effect(getX() / getFIELDSIZE(), getY() / getFIELDSIZE(),
+                   getMain(), "Erst muss der Boss fallen!", Spiel.model.RGB.RED, 1500));
         } else {
            getMain().changeLevel();
 

@@ -181,7 +181,7 @@ public class LevelGenerationTest {
                 int[][] fromStart = LevelMetrics.distances(map, tx(model.getPlayer()), ty(model.getPlayer()), null);
                 int monsters = 0;
                 for (NPC e : model.getEntities()) {
-                    if (e instanceof Monster) {
+                    if (e instanceof Monster && !(e instanceof Spiel.model.Entities.Boss)) {
                         monsters++;
                         assertTrue(id + " Monster am Start", fromStart[ty(e)][tx(e)] > 7);
                     }
@@ -190,7 +190,9 @@ public class LevelGenerationTest {
                     }
                 }
                 // Dichte wie 1.11.1: dort 38,6 (L1) bis 159 (L5) Monster auf ca. 1163 Kacheln.
-                double expected = floor * (0.0262 * level + 0.007);
+                // Die Bosshalle (17x12) bleibt ohne gewöhnliche Monster.
+                int hall = level % 5 == 0 ? 17 * 12 : 0;
+                double expected = (floor - hall) * (0.0262 * level + 0.007);
                 assertTrue(id + " Monster " + monsters + " / " + expected,
                         monsters >= 0.8 * expected && monsters <= expected + 1);
 
@@ -293,7 +295,8 @@ public class LevelGenerationTest {
             System.out.println("level " + level + " " + stats);
             // 1.11.1: Raumabstand ca. 54, Treppe-Schlüssel ca. 51, 0 % auf Rundwegen.
             assertTrue(stats.roomDistance / stats.count < 40);
-            assertTrue(stats.stairKeyDistance / stats.count < 40);
+            // Auf Bossebenen liegt die Treppe in der Halle am Rand.
+            assertTrue(stats.stairKeyDistance / stats.count < (level % 5 == 0 ? 46 : 40));
             assertTrue(stats.onCycle / stats.count > 0.6);
         }
     }

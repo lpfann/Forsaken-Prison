@@ -8,6 +8,8 @@ import Spiel.View.Observer;
 import Spiel.View.Observer.sounds;
 import Spiel.View.Observer.transEnum;
 import Spiel.model.Entities.Arrow;
+import Spiel.model.Entities.Boss;
+import Spiel.model.Entities.Explosion;
 import Spiel.model.Entities.Corpse;
 import Spiel.model.Entities.Effect;
 import Spiel.model.Entities.Monster;
@@ -50,6 +52,8 @@ public class MainModel implements Subject, Serializable, Cloneable {
     public static boolean fogofwarrepaint = true;
     public static boolean dungeonrepaint = true;
     private int currentDungeonLevel = 1;
+    /** Sieg über den dritten Boss, der Siegbildschirm ist noch nicht bestätigt. */
+    private boolean victoryPending;
     private transient Thread thread;
     private transient int lastFogPlayerX;
     private transient int lastFogPlayerY;
@@ -153,6 +157,24 @@ public class MainModel implements Subject, Serializable, Cloneable {
                         fogofwarrepaint = true;
                 }
                 return repaired;
+        }
+
+        /** Lebt auf diesem Level noch ein Boss? Dann bleibt die Treppe zu. */
+        public boolean isBossAlive() {
+                for (NPC e : entities) {
+                        if (e instanceof Boss && e.getHp() > 0 && !e.isRemovethis()) {
+                                return true;
+                        }
+                }
+                return false;
+        }
+
+        public boolean isVictoryPending() {
+                return victoryPending;
+        }
+
+        public void setVictoryPending(boolean victoryPending) {
+                this.victoryPending = victoryPending;
         }
 
         private void initFogofwar() {
@@ -284,7 +306,8 @@ public class MainModel implements Subject, Serializable, Cloneable {
                effects.remove(e);
             } else {
                entities.remove(e);
-               if (!(e instanceof Arrow) && !(e instanceof Corpse)) {
+               if (!(e instanceof Arrow) && !(e instanceof Corpse)
+                       && !(e instanceof Explosion)) {
                   int tx = e.getX() / FIELDSIZE;
                   int ty = e.getY() / FIELDSIZE;
                   if (ty >= 0 && ty < map.length && map[ty] != null
@@ -386,7 +409,8 @@ public class MainModel implements Subject, Serializable, Cloneable {
          */
         public void placeAllNPConMap() {
                 for (NPC e : entities) {
-                        if (e instanceof Arrow || e instanceof Corpse) {
+                        if (e instanceof Arrow || e instanceof Corpse
+                                || e instanceof Explosion) {
                                 continue;
                         }
                         map[e.getY()/FIELDSIZE][e.getX()/FIELDSIZE] = e.getIcon();

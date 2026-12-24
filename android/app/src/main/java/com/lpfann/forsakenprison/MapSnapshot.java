@@ -3,10 +3,13 @@ package com.lpfann.forsakenprison;
 import java.util.ArrayList;
 import java.util.List;
 
+import Spiel.model.Entities.Boss;
+import Spiel.model.Entities.BossChest;
 import Spiel.model.Entities.Chest;
 import Spiel.model.Entities.Door;
 import Spiel.model.Entities.Key;
 import Spiel.model.Entities.Merchant;
+import Spiel.model.Entities.Monster;
 import Spiel.model.Entities.NPC;
 import Spiel.model.Entities.Player;
 import Spiel.model.Entities.Stairs;
@@ -22,7 +25,7 @@ final class MapSnapshot {
     static final byte DOOR_OPEN = 4;
 
     enum Type {
-        HERO, STAIRS, KEY, CHEST, CHEST_OPEN, MERCHANT
+        HERO, STAIRS, KEY, CHEST, CHEST_OPEN, MERCHANT, BOSS_ROOM, BOSS, MINI_BOSS
     }
 
     static final class Marker {
@@ -101,6 +104,10 @@ final class MapSnapshot {
                 }
             } else if (e instanceof Key && !e.isRemovethis()) {
                 s.mark(unseen, Type.KEY, e);
+            } else if (e instanceof Monster) {
+                s.markBoss(unseen, (Monster) e);
+            } else if (e instanceof BossChest) {
+                s.mark(unseen, Type.BOSS_ROOM, e);
             } else if (e instanceof Chest) {
                 s.mark(unseen, ((Chest) e).isOpened() ? Type.CHEST_OPEN : Type.CHEST, e);
             } else if (e instanceof Merchant) {
@@ -112,6 +119,16 @@ final class MapSnapshot {
             s.markers.add(new Marker(Type.HERO, p.getX() / FIELDSIZE, p.getY() / FIELDSIZE));
         }
         return s;
+    }
+
+    /** Einmal gesehene Bosse bleiben auf der Karte. */
+    private void markBoss(boolean[][] unseen, Monster m) {
+        boolean boss = m instanceof Boss;
+        int x = m.getX() / FIELDSIZE;
+        int y = m.getY() / FIELDSIZE;
+        if ((boss || m.isElite()) && (m.isSeen() || boss && explored(unseen, x, y))) {
+            markers.add(new Marker(boss ? Type.BOSS : Type.MINI_BOSS, x, y));
+        }
     }
 
     private void mark(boolean[][] unseen, Type type, NPC e) {

@@ -328,6 +328,17 @@ public class Fieldpainter extends JPanel implements Observer {
 
 
                   switch (e.getClass().getSimpleName()) {
+                     // Einfache Platzhalter; die eigenen Grafiken hat nur Android.
+                     case "Boss":
+                        cg.setColor(java.awt.Color.RED);
+                        cg.fillOval(x1 - FIELDSIZE / 2, y1 - FIELDSIZE, FIELDSIZE * 2, FIELDSIZE * 2);
+                        cg.setColor(java.awt.Color.WHITE);
+                        cg.drawString(e.getName(), x1 - FIELDSIZE / 2, y1 - FIELDSIZE);
+                        break;
+                     case "BossChest":
+                        cg.setColor(java.awt.Color.MAGENTA);
+                        cg.fillRect(x1 + 4, y1 + 8, FIELDSIZE - 8, FIELDSIZE - 12);
+                        break;
                      case "Player":
                         switch (e.getOrientierung()) {
                            case DOWN:

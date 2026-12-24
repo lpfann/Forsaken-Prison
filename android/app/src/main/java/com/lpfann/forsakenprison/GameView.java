@@ -56,8 +56,11 @@ import Spiel.View.Observer;
 import Spiel.model.MainModel;
 import Spiel.model.RGB;
 import Spiel.model.Vision;
+import Spiel.model.Entities.Monster;
 import Spiel.model.Entities.Arrow;
+import Spiel.model.Entities.Boss;
 import Spiel.model.Entities.Chest;
+import Spiel.model.Entities.Explosion;
 import Spiel.model.Entities.Corpse;
 import Spiel.model.Entities.Door;
 import Spiel.model.Entities.Effect;
@@ -77,6 +80,9 @@ public final class GameView extends View implements Observer {
 
     public interface Listener {
         void onGameOver(int lvl, int coins);
+
+        /** Der Boss der 15. Ebene ist gefallen. */
+        void onVictory();
 
         void onMenuRequested();
 
@@ -370,6 +376,10 @@ public final class GameView extends View implements Observer {
     private volatile PlayerSnap playerSnap;
     private volatile int animCounter = 0;
     private volatile boolean gameoverNotified = false;
+    private volatile boolean victoryNotified = false;
+    private Bitmap[] bossChestImage;
+    private Bitmap[][] bossImages;
+    private final Paint[] elitePaints = new Paint[Monster.Trait.values().length];
     private volatile ArrowSnap arrow;
     private double animationDelay = 0;
 
@@ -974,6 +984,11 @@ public final class GameView extends View implements Observer {
             trollimage = loadPic1D("resources/troll.png", 20);
             doorimage = loadPic1D("resources/new-door.png", 24);
             chestimage = loadPic1D("resources/chest.png", 32);
+            bossChestImage = loadPic1D("resources/boss-chest.png", 32);
+            bossImages = new Bitmap[][]{
+                    loadPic1D("resources/boss-jailer.png", 64),
+                    loadPic1D("resources/boss-queen.png", 64),
+                    loadPic1D("resources/boss-guardian.png", 64)};
             bloodimage = loadPic1D("resources/bloodsplatter.png", 20);
             knightimage = loadPic1D("resources/knight.png", 40);
             stairsimage = loadPic1D("resources/stairs.png", 40);
@@ -1202,6 +1217,7 @@ public final class GameView extends View implements Observer {
             return;
         } else if (enu == transEnum.playerstats) {
             snapshotPlayer(mm);
+            notifyVictoryOnce(mm);
             if (mm.isGameover()) {
                 notifyGameOverOnce(mm);
             } else {
@@ -1369,6 +1385,20 @@ public final class GameView extends View implements Observer {
                     s.windup = m.getWindupProgress();
                     s.tiles = m.getTelegraphTiles();
                     s.staggered = m.isStaggered();
+                    if (m instanceof Boss) {
+                        s.variant = ((Boss) m).getKind().ordinal();
+                        s.awake = ((Boss) m).isAwake();
+                        s.enraged = ((Boss) m).isEnraged();
+                    } else if (m.isElite()) {
+                        s.elite = m.getTrait().ordinal();
+                    }
+                    if (m instanceof Boss || m.isElite()) {
+                        s.name = m.getName();
+                        s.hpFraction = Math.max(0f, m.getHp() / (float) m.getMaxHp());
+                    }
+                } else if (e instanceof Explosion) {
+                    s.windup = ((Explosion) e).getProgress();
+                    s.tiles = ((Explosion) e).getTelegraphTiles();
                 }
                 boolean hasFlag = false;
                 if (e instanceof Merchant) {
@@ -1526,7 +1556,7 @@ public final class GameView extends View implements Observer {
 
     private static boolean isMonsterType(String type) {
         return "EvilMonk".equals(type) || "Skelett".equals(type) || "Ork".equals(type)
-                || "Knight".equals(type) || "Troll".equals(type);
+                || "Knight".equals(type) || "Troll".equals(type) || "Boss".equals(type);
     }
 
     private static long animDuration(int type) {
@@ -1573,6 +1603,25 @@ public final class GameView extends View implements Observer {
                 fogGeneration++;
             }
         }
+    }
+
+    private void notifyVictoryOnce(MainModel mm) {
+        if (!mm.isVictoryPending()) {
+            victoryNotified = false;
+            return;
+        }
+        if (victoryNotified) {
+            return;
+        }
+        victoryNotified = true;
+        mainHandler.post(new Runnable() {
+            @Override
+            public void run() {
+                if (listener != null) {
+                    listener.onVictory();
+                }
+            }
+        });
     }
 
     private void notifyGameOverOnce(MainModel mm) {
@@ -1730,6 +1779,7 @@ public final class GameView extends View implements Observer {
             drawFloatingTexts(canvas, w, h, fogRef);
         }
         drawHud(canvas, w, h, ps, nowMillis);
+        drawBossBar(canvas, w, h);
         drawMessageLog(canvas, w, h);
         drawControls(canvas, ps);
         // Ueber HUD und Steuerung; das optionale Debug-Panel bleibt darueber lesbar.
@@ -3324,7 +3374,7 @@ public final class GameView extends View implements Observer {
     private static boolean castsContactShadow(String type) {
         return "Player".equals(type) || isMonsterType(type) || "Chest".equals(type)
                 || "Key".equals(type) || "Heart".equals(type) || "Coin".equals(type)
-                || "Merchant".equals(type);
+                || "Merchant".equals(type) || "BossChest".equals(type);
     }
 
     private void drawEntityShadow(Canvas canvas, EntitySnap e) {
@@ -3452,8 +3502,9 @@ public final class GameView extends View implements Observer {
             if ("Corpse".equals(e.type)) {
                 continue;
             }
-            if (e.x < viewportx - FIELDSIZE || e.x > viewportx + FIELDSIZE + worldW
-                    || e.y < viewporty - FIELDSIZE || e.y > viewporty + FIELDSIZE + worldH) {
+            float reach = "Boss".equals(e.type) || e.elite >= 0 ? FIELDSIZE * 2f : FIELDSIZE;
+            if (e.x < viewportx - reach || e.x > viewportx + reach + worldW
+                    || e.y < viewporty - reach || e.y > viewporty + reach + worldH) {
                 continue;
             }
             float x1 = e.x - viewportx;
@@ -3473,7 +3524,18 @@ public final class GameView extends View implements Observer {
                     || "Coin".equals(e.type))) {
                 drawLootGlint(canvas, e, dx, dy, now);
             }
+            int eliteLayer = -1;
+            if (e.elite >= 0) {
+                eliteLayer = beginElite(canvas, e, dx, dy, now);
+            }
             switch (e.type) {
+                case "Boss":
+                    drawBoss(canvas, e, dx, dy, now);
+                    break;
+                case "BossChest":
+                    drawFrameScaled(canvas, frame1D(bossChestImage, e.flag ? 1 : 0), dx, dy,
+                            chestPopScale(e, anims, now));
+                    break;
                 case "Player":
                     drawHumanoid(canvas, e, dx, dy, playerimage, playerattackingimage, now, armorSnap);
                     break;
@@ -3523,6 +3585,10 @@ public final class GameView extends View implements Observer {
                 default:
                     break;
             }
+            if (eliteLayer >= 0) {
+                canvas.restoreToCount(eliteLayer);
+                drawEliteLabel(canvas, e, dx, dy);
+            }
             if (e.windup > 0f) {
                 // Ausholen: roter Kreis wächst bis zum Schlag.
                 fxPaint.setStyle(Paint.Style.STROKE);
@@ -3562,6 +3628,128 @@ public final class GameView extends View implements Observer {
                             hashSeed(e.x, e.y), now);
                 }
             }
+        }
+    }
+
+    /** Boss: vier Bilder (zwei zum Gehen, zwei zum Angreifen), 2,8 Kacheln groß. */
+    private void drawBoss(Canvas canvas, EntitySnap e, float x, float y, long now) {
+        if (bossImages == null) {
+            return;
+        }
+        float cx = x + FIELDSIZE / 2f;
+        float bottom = y + FIELDSIZE + 2f;
+        float size = FIELDSIZE * 2.8f;
+        if (e.enraged) {
+            fxPaint.setStyle(Paint.Style.FILL);
+            fxPaint.setColor(Color.argb(50 + (int) (30 * Math.sin(now / 90.0)), 255, 40, 20));
+            canvas.drawCircle(cx, bottom - size * 0.45f, size * 0.5f, fxPaint);
+        }
+        int frame = (e.attacking ? 2 : 0) + (int) ((now / (e.walking ? 220L : 500L)) % 2L);
+        spriteDst.set(cx - size / 2f, bottom - size, cx + size / 2f, bottom);
+        Bitmap bmp = frame1D(bossImages[e.variant % bossImages.length], frame);
+        if (bmp != null) {
+            canvas.drawBitmap(bmp, null, spriteDst, spriteContrastPaint);
+        }
+    }
+
+    private static int traitColor(int trait) {
+        switch (Monster.Trait.values()[trait]) {
+            case SCHNELL:
+                return 0xFF40D8FF;
+            case VAMPIRISCH:
+                return 0xFFFF3050;
+            case EXPLOSIV:
+                return 0xFFFF9A20;
+            default:
+                return 0xFFC8D4E8;
+        }
+    }
+
+    /**
+     * Zeichnet die Aura und öffnet eine um die Hälfte vergrößerte, umgefärbte
+     * Ebene für das Sprite des Zwischenbosses.
+     */
+    private int beginElite(Canvas canvas, EntitySnap e, float x, float y, long now) {
+        float cx = x + FIELDSIZE / 2f;
+        float bottom = y + FIELDSIZE;
+        int color = traitColor(e.elite);
+        float pulse = (float) Math.sin(now / 180.0);
+        fxPaint.setStyle(Paint.Style.FILL);
+        fxPaint.setColor((color & 0x00FFFFFF) | 0x38000000);
+        canvas.drawCircle(cx, y + FIELDSIZE * 0.4f, FIELDSIZE * 0.82f + 2f * pulse, fxPaint);
+        fxPaint.setStyle(Paint.Style.STROKE);
+        fxPaint.setStrokeWidth(2f);
+        fxPaint.setColor((color & 0x00FFFFFF) | 0xC0000000);
+        canvas.drawCircle(cx, y + FIELDSIZE * 0.4f, FIELDSIZE * 0.82f + 2f * pulse, fxPaint);
+        fxPaint.setStyle(Paint.Style.FILL);
+        Paint tint = elitePaints[e.elite];
+        if (tint == null) {
+            tint = new Paint();
+            float keep = 0.45f;
+            ColorMatrix m = new ColorMatrix(new float[]{
+                    keep + 0.55f * Color.red(color) / 255f, 0, 0, 0, 0,
+                    0, keep + 0.55f * Color.green(color) / 255f, 0, 0, 0,
+                    0, 0, keep + 0.55f * Color.blue(color) / 255f, 0, 0,
+                    0, 0, 0, 1, 0});
+            tint.setColorFilter(new ColorMatrixColorFilter(m));
+            elitePaints[e.elite] = tint;
+        }
+        spriteDst.set(x - FIELDSIZE, y - FIELDSIZE * 1.5f,
+                x + FIELDSIZE * 2f, y + FIELDSIZE * 1.5f);
+        int count = canvas.saveLayer(spriteDst, tint);
+        canvas.scale(1.5f, 1.5f, cx, bottom);
+        return count;
+    }
+
+    private void drawEliteLabel(Canvas canvas, EntitySnap e, float x, float y) {
+        float cx = x + FIELDSIZE / 2f;
+        float top = y - FIELDSIZE * 0.62f;
+        float half = FIELDSIZE * 0.6f;
+        fxPaint.setStyle(Paint.Style.FILL);
+        fxPaint.setColor(0xC0000000);
+        canvas.drawRect(cx - half, top, cx + half, top + 5f, fxPaint);
+        fxPaint.setColor(0xFFE03838);
+        canvas.drawRect(cx - half + 1f, top + 1f,
+                cx - half + 1f + (2f * half - 2f) * e.hpFraction, top + 4f, fxPaint);
+        fxPaint.setTextAlign(Paint.Align.CENTER);
+        fxPaint.setTextSize(FIELDSIZE * 0.3f);
+        fxPaint.setFakeBoldText(true);
+        fxPaint.setColor(0xFF000000);
+        canvas.drawText(e.name, cx + 1f, top - 2f, fxPaint);
+        fxPaint.setColor(traitColor(e.elite));
+        canvas.drawText(e.name, cx, top - 3f, fxPaint);
+        fxPaint.setFakeBoldText(false);
+        fxPaint.setTextAlign(Paint.Align.LEFT);
+    }
+
+    /** Lebensleiste mit Namen unten in der Mitte, solange der Bosskampf läuft. */
+    private void drawBossBar(Canvas canvas, int w, int h) {
+        List<EntitySnap> snaps = entitySnaps;
+        for (int i = 0; i < snaps.size(); i++) {
+            EntitySnap e = snaps.get(i);
+            if (!"Boss".equals(e.type) || !e.awake) {
+                continue;
+            }
+            float dp = density;
+            float half = Math.min(180f * dp, w * 0.22f);
+            float bottom = h - 14f * dp;
+            float top = bottom - 12f * dp;
+            fxPaint.setStyle(Paint.Style.FILL);
+            fxPaint.setColor(0xD0000000);
+            canvas.drawRect(w / 2f - half - 2f * dp, top - 2f * dp,
+                    w / 2f + half + 2f * dp, bottom + 2f * dp, fxPaint);
+            fxPaint.setColor(e.enraged ? 0xFFFF7A20 : 0xFFC82828);
+            canvas.drawRect(w / 2f - half, top,
+                    w / 2f - half + 2f * half * e.hpFraction, bottom, fxPaint);
+            fxPaint.setTextAlign(Paint.Align.CENTER);
+            fxPaint.setTextSize(15f * dp);
+            fxPaint.setFakeBoldText(true);
+            fxPaint.setColor(0xFF000000);
+            canvas.drawText(e.name, w / 2f + dp, top - 5f * dp, fxPaint);
+            fxPaint.setColor(0xFFFFE0B0);
+            canvas.drawText(e.name, w / 2f, top - 6f * dp, fxPaint);
+            fxPaint.setFakeBoldText(false);
+            fxPaint.setTextAlign(Paint.Align.LEFT);
         }
     }
 
@@ -4929,6 +5117,12 @@ public final class GameView extends View implements Observer {
         float dirX;
         float dirY;
         int variant;
+        /** Ordnungszahl der Zwischenboss-Eigenschaft, -1 = gewöhnlich. */
+        int elite = -1;
+        boolean awake;
+        boolean enraged;
+        String name;
+        float hpFraction;
     }
 
     private static final class EffectSnap {

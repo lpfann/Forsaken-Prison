@@ -45,15 +45,7 @@ private MainModel main;
             LinkedList loot = new LinkedList();
             //Maximale Anzahl von Items in einer Kiste
             int randmax = UtilFunctions.randomizer(1, 100);
-            if (randmax <80) {
-                maxitems=1;
-           } else if (randmax >=80 && randmax < 98) {
-                maxitems=2;
-
-           } else if (randmax >=98 && randmax <=100) {
-                maxitems=3;
-
-           }
+            maxitems = randmax <= 90 ? 1 : 2;
 
             //Würfeln vom seltensten bis zum häufigsten Item bis maximale Anzahl erreicht ist
            while (loot.size() < maxitems) {

@@ -18,7 +18,8 @@ final class DungeonMapView extends View {
 
     enum Legend {
         HERO("Du"), FRONTIER_EDGE("Unerkundet"), DOOR_CLOSED("Tür"), DOOR_OPENED("Offene Tür"),
-        STAIRS("Treppe"), KEY("Schlüssel"), CHEST("Truhe"), MERCHANT("Händler");
+        STAIRS("Treppe"), KEY("Schlüssel"), CHEST("Truhe"), MERCHANT("Händler"),
+        BOSS_ROOM("Bossraum"), BOSS("Boss"), MINI_BOSS("Zwischenboss");
 
         final String label;
 
@@ -119,6 +120,15 @@ final class DungeonMapView extends View {
                 case MERCHANT:
                     symbol = Legend.MERCHANT;
                     break;
+                case BOSS_ROOM:
+                    symbol = Legend.BOSS_ROOM;
+                    break;
+                case BOSS:
+                    symbol = Legend.BOSS;
+                    break;
+                case MINI_BOSS:
+                    symbol = Legend.MINI_BOSS;
+                    break;
                 default:
                     symbol = Legend.CHEST;
                     break;
@@ -185,6 +195,24 @@ final class DungeonMapView extends View {
                 c.drawCircle(cx, cy, s * 0.4f, p);
                 p.setColor(0xFF17131A);
                 c.drawCircle(cx, cy, s * 0.14f, p);
+                break;
+            case BOSS_ROOM:
+                p.setColor(0xFFC82838);
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(Math.max(2f, s * 0.16f));
+                c.drawRect(l + s * 0.08f, t + s * 0.08f, l + s * 0.92f, t + s * 0.92f, p);
+                p.setStyle(Paint.Style.FILL);
+                c.drawCircle(cx, cy, s * 0.14f, p);
+                break;
+            case BOSS:
+            case MINI_BOSS:
+                // Raute: rot für den Boss, violett für den Zwischenboss.
+                p.setColor(symbol == Legend.BOSS ? 0xFFFF3040 : 0xFFC060FF);
+                float r = s * (symbol == Legend.BOSS ? 0.55f : 0.42f);
+                c.save();
+                c.rotate(45f, cx, cy);
+                c.drawRect(cx - r * 0.7f, cy - r * 0.7f, cx + r * 0.7f, cy + r * 0.7f, p);
+                c.restore();
                 break;
             default:
                 break;

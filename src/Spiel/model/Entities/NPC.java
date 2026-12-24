@@ -22,6 +22,8 @@ import java.util.Random;
 public abstract class NPC implements Movable, Serializable {
 
    private static final long serialVersionUID = -8841593066230710934L;
+   private static final int HEART_PERCENT = 12;
+   private static final int COIN_PERCENT = 14;
 
    private int x;
    private int y;
@@ -544,7 +546,7 @@ public abstract class NPC implements Movable, Serializable {
          }
       }
 
-      if (Spiel.model.UtilFunctions.distance(a, d) > 3) {
+      if (Spiel.model.UtilFunctions.distance(a, d) > reach()) {
          System.out.println("Ausser Reichweite");
       } else {
          if (d.getHp() < 1) {
@@ -674,13 +676,10 @@ public abstract class NPC implements Movable, Serializable {
     *
     */
    private void death() {
-      //Droppen eines Herzens
-      if (UtilFunctions.gambler(30)) {
-         main.getTempEntities().add(new Heart(x / FIELDSIZE, y / FIELDSIZE, main));
-      } else if(UtilFunctions.gambler(40) ) {
-
-         main.getTempEntities().add(new Coin(x / FIELDSIZE, y / FIELDSIZE, main));
+      if (removethis) {
+         return;
       }
+      dropLoot();
       //markieren
       this.removethis = true;
       //Sound
@@ -692,6 +691,20 @@ public abstract class NPC implements Movable, Serializable {
       }
 
 
+   }
+
+   /** Höchste Entfernung in Kacheln, aus der ein Angriff noch trifft. */
+   double reach() {
+      return 3;
+   }
+
+   /** Beute beim Tod: seltene Herzen und Münzen. */
+   protected void dropLoot() {
+      if (UtilFunctions.gambler(HEART_PERCENT)) {
+         main.getTempEntities().add(new Heart(x / FIELDSIZE, y / FIELDSIZE, main));
+      } else if (UtilFunctions.gambler(COIN_PERCENT)) {
+         main.getTempEntities().add(new Coin(x / FIELDSIZE, y / FIELDSIZE, main));
+      }
    }
 
    /**
