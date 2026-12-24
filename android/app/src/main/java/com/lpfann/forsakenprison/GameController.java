@@ -148,8 +148,7 @@ public final class GameController {
                     }
                     logicStartNs = System.nanoTime();
                     m.computeDelta();
-                    m.doSpiellogik();
-                    m.moveNPCs();
+                    m.runTick();
                     logicEndNs = System.nanoTime();
                     frameNanos = LoopTiming.frameNanos(targetFps);
                 }

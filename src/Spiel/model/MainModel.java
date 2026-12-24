@@ -227,18 +227,24 @@ public class MainModel implements Subject, Serializable, Cloneable {
          * Ausführung der Spiellogik für alle Objekte und Funktionen. Bei jedem Durchlauf eines Threads
          */
    public void doSpiellogik() {
+      doSpiellogik(true);
+   }
+
+   private void doSpiellogik(boolean publish) {
       if (!gameover) {
          LinkedList<NPC> toberemoved = new LinkedList<>(); //Liste der Objekte die gelöscht werden
-         for (NPC e : entities) { //Durchlauf aller Objekte und ausführung der Spiellogik
+         LinkedList<NPC> pendingEntities = new LinkedList<>(entities);
+         drainTempEntities(pendingEntities);
+         while (!pendingEntities.isEmpty()) {
+            NPC e = pendingEntities.removeFirst();
             e.doLogic(delta);
             //Markieren zum Löschen
             if (e.isRemovethis()) {
                toberemoved.add(e);
             }
+            //Neue Objekte (insbesondere Pfeile) noch in diesem Tick verarbeiten.
+            drainTempEntities(pendingEntities);
          }
-
-         entities.addAll(tempEntities);
-         tempEntities.clear();
 
          for (Effect e : effects) {
             e.doLogic(delta);
@@ -275,21 +281,49 @@ public class MainModel implements Subject, Serializable, Cloneable {
             }
          }
          entities.addAll(spawnedCorpses);
-         //Fog-of-War bei Kachelwechsel oder gesetztem Repaint-Flag neu berechnen
-         if (player != null) {
-            int px = player.getX() / FIELDSIZE;
-            int py = player.getY() / FIELDSIZE;
-            if (!fogPositionKnown || px != lastFogPlayerX || py != lastFogPlayerY
-                    || fogofwarrepaint) {
-               updateFogofWar();
-            }
-         }
-
-         //Benachrichtigen aller Observer
-         if (!observer.isEmpty()) {
-            notifyAllObservers();
+         if (publish) {
+            updateFogForCurrentPlayerPosition();
+            publishWorld();
          }
       }
+   }
+
+   /** Führt einen vollständigen Simulationstick aus und publiziert ihn erst
+    * nach Logik, neu gespannten Entities und Bewegung als konsistenten Stand. */
+   public void runTick() {
+      if (gameover) {
+         return;
+      }
+      doSpiellogik(false);
+      moveNPCs();
+      updateFogForCurrentPlayerPosition();
+      publishWorld();
+   }
+
+   private void updateFogForCurrentPlayerPosition() {
+      if (player != null) {
+         int px = player.getX() / FIELDSIZE;
+         int py = player.getY() / FIELDSIZE;
+         if (!fogPositionKnown || px != lastFogPlayerX || py != lastFogPlayerY
+                 || fogofwarrepaint) {
+            updateFogofWar();
+         }
+      }
+   }
+
+   private void publishWorld() {
+      if (!observer.isEmpty()) {
+         notifyAllObservers();
+      }
+   }
+
+   private void drainTempEntities(LinkedList<NPC> pendingEntities) {
+      if (tempEntities.isEmpty()) {
+         return;
+      }
+      entities.addAll(tempEntities);
+      pendingEntities.addAll(tempEntities);
+      tempEntities.clear();
    }
 
         /**
