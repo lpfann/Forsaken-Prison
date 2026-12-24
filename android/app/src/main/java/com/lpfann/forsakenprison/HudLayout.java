@@ -36,6 +36,9 @@ public final class HudLayout {
     public final float barWidth;
     public final float barHeight;
 
+    public final float manaTop;
+    public final float manaHeight;
+
     public final float badgeLeft;
     public final float badgeSize;
     public final float xpLeft;
@@ -73,10 +76,12 @@ public final class HudLayout {
         this.barTop = this.heartTop + heartSize + rowGap;
         this.barWidth = Math.max(0f, width - padding * 2f);
         this.barHeight = barHeight;
+        this.manaTop = this.barTop + barHeight + rowGap * 0.6f;
+        this.manaHeight = barHeight;
         this.xpHeight = barHeight * 2f;
         this.badgeSize = this.xpHeight;
         this.badgeLeft = left + padding;
-        this.xpTop = this.barTop + barHeight + rowGap;
+        this.xpTop = this.manaTop + this.manaHeight + rowGap;
         this.xpLeft = this.badgeLeft + this.badgeSize + heroGap;
         this.xpWidth = Math.max(0f, left + width - padding - this.xpLeft);
         this.secondaryTop = this.xpTop + this.xpHeight + rowGap;

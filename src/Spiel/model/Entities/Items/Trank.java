@@ -35,13 +35,13 @@ public abstract class Trank extends Item {
       public  void usepotion(Player p) {
           switch (getSize()) {
               case KLEIN:
-                  potionAuswirkung(p,20);
+                  potionAuswirkung(p, p.potionStrength(20));
                    break;
               case MITTEL:
-                  potionAuswirkung(p,50);
+                  potionAuswirkung(p, p.potionStrength(50));
                    break;
               case GROß:
-                  potionAuswirkung(p,100);
+                  potionAuswirkung(p, p.potionStrength(100));
                    break;
 
           }

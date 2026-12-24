@@ -10,7 +10,8 @@ import java.util.Map;
 public final class TouchControlsState {
 
     public enum Action {
-        ATTACK, ACTION, POTION, SHOOT, SLASH, MENU, INVENTORY, MAP
+        ATTACK, ACTION, POTION, SHOOT, SLASH, MENU, INVENTORY, MAP,
+        DODGE, SKILL1, SKILL2, SKILL3, SKILLS
     }
 
     public interface Listener {
@@ -39,6 +40,13 @@ public final class TouchControlsState {
     private float menuLeft, menuTop, menuRight, menuBottom;
     private float inventoryLeft, inventoryTop, inventoryRight, inventoryBottom;
     private float mapLeft, mapTop, mapRight, mapBottom;
+
+    private float dodgeCx, dodgeCy, extraRadius;
+    private final float[] skillCx = new float[3];
+    private float skillCy;
+    private float skillsLeft, skillsRight;
+    /** Fertigkeitsknöpfe erscheinen erst, wenn die Fertigkeit gelernt ist. */
+    private final boolean[] skillShown = new boolean[3];
 
     private int dpadPointerId = -1;
     private int direction = DIR_NONE;
@@ -99,7 +107,34 @@ public final class TouchControlsState {
         mapLeft = mapRight - menuW;
         mapTop = menuTop;
         mapBottom = menuBottom;
+        skillsRight = mapLeft - 8f * dp;
+        skillsLeft = skillsRight - menuW;
+
+        extraRadius = smallR;
+        dodgeCx = slashCx;
+        dodgeCy = shootCy;
+        skillCx[0] = slashCx;
+        skillCx[1] = potionCx;
+        skillCx[2] = attackCx;
+        skillCy = actionCy - 2f * smallR - 8f * dp;
     }
+
+    public void setSkillShown(int index, boolean shown) {
+        skillShown[index] = shown;
+    }
+
+    public boolean isShown(Action action) {
+        int skill = action.ordinal() - Action.SKILL1.ordinal();
+        return skill < 0 || skill >= 3 || skillShown[skill];
+    }
+
+    public float getDodgeCx() { return dodgeCx; }
+    public float getDodgeCy() { return dodgeCy; }
+    public float getExtraRadius() { return extraRadius; }
+    public float getSkillCx(int index) { return skillCx[index]; }
+    public float getSkillCy() { return skillCy; }
+    public float getSkillsLeft() { return skillsLeft; }
+    public float getSkillsRight() { return skillsRight; }
 
     public float getDpadCx() { return dpadCx; }
     public float getDpadCy() { return dpadCy; }
@@ -134,7 +169,7 @@ public final class TouchControlsState {
     public float getMapBottom() { return mapBottom; }
 
     /** Linke Kante der oberen rechten Buttongruppe (Karte + Inventar + Menü). */
-    public float getTopRightLeft() { return mapLeft; }
+    public float getTopRightLeft() { return skillsLeft; }
 
     public int getDirection() {
         return direction;
@@ -255,6 +290,17 @@ public final class TouchControlsState {
         }
         if (x >= menuLeft && x <= menuRight && y >= menuTop && y <= menuBottom) {
             return Action.MENU;
+        }
+        if (x >= skillsLeft && x <= skillsRight && y >= menuTop && y <= menuBottom) {
+            return Action.SKILLS;
+        }
+        if (inCircle(x, y, dodgeCx, dodgeCy, extraRadius)) {
+            return Action.DODGE;
+        }
+        for (int i = 0; i < 3; i++) {
+            if (skillShown[i] && inCircle(x, y, skillCx[i], skillCy, extraRadius)) {
+                return Action.values()[Action.SKILL1.ordinal() + i];
+            }
         }
         if (inCircle(x, y, attackCx, attackCy, attackRadius)) {
             return Action.ATTACK;

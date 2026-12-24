@@ -49,6 +49,18 @@ public abstract class NPC implements Movable, Serializable {
    private boolean attacking = false;
    private int attackanim = 0;
 
+   /** Bewegt von Kachel zu Kachel in gerader Linie und führt die Karte nach. */
+   void glide(int fromX, int fromY, int toX, int toY) {
+      main.map[fromY][fromX] = ' ';
+      main.map[toY][toX] = icon;
+      x = fromX * FIELDSIZE;
+      y = fromY * FIELDSIZE;
+      targetx = toX * FIELDSIZE;
+      targety = toY * FIELDSIZE;
+      movex = targetx - x;
+      movey = targety - y;
+   }
+
    /**
     * Konstrukor für abstrake Klasse NPC, wird von den Subklassen aufgerufen
     *

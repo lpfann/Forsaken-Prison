@@ -41,6 +41,16 @@ final class ButtonAccessibility extends AccessibilityNodeProvider {
                 return "Inventar";
             case MAP:
                 return "Karte";
+            case DODGE:
+                return "Ausweichrolle";
+            case SKILL1:
+                return "Wirbelschlag";
+            case SKILL2:
+                return "Pfeilhagel";
+            case SKILL3:
+                return "Heilige Barriere";
+            case SKILLS:
+                return "Fertigkeiten";
             default:
                 return "Menü";
         }
@@ -73,7 +83,7 @@ final class ButtonAccessibility extends AccessibilityNodeProvider {
         view.getLocationOnScreen(origin);
         bounds.offset(origin[0], origin[1]);
         node.setBoundsInScreen(bounds);
-        node.setVisibleToUser(view.isShown());
+        node.setVisibleToUser(view.isShown() && touch.isShown(action));
         node.setEnabled(true);
         node.setClickable(true);
         node.addAction(AccessibilityNodeInfo.ACTION_CLICK);
@@ -138,6 +148,17 @@ final class ButtonAccessibility extends AccessibilityNodeProvider {
             case MAP:
                 return new Rect((int) touch.getMapLeft(), (int) touch.getMapTop(),
                         (int) touch.getMapRight(), (int) touch.getMapBottom());
+            case DODGE:
+                return circle(touch.getDodgeCx(), touch.getDodgeCy(), touch.getExtraRadius());
+            case SKILL1:
+            case SKILL2:
+            case SKILL3:
+                return circle(touch.getSkillCx(action.ordinal()
+                                - TouchControlsState.Action.SKILL1.ordinal()),
+                        touch.getSkillCy(), touch.getExtraRadius());
+            case SKILLS:
+                return new Rect((int) touch.getSkillsLeft(), (int) touch.getMenuTop(),
+                        (int) touch.getSkillsRight(), (int) touch.getMenuBottom());
             default:
                 return new Rect((int) touch.getMenuLeft(), (int) touch.getMenuTop(),
                         (int) touch.getMenuRight(), (int) touch.getMenuBottom());

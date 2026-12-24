@@ -6,11 +6,13 @@ package Spiel.model.Entities;
 
 import Spiel.View.Observer;
 import Spiel.model.Entities.monsterpack.EvilMonk;
+import Spiel.model.Entities.monsterpack.Knight;
 import Spiel.model.Entities.monsterpack.Ork;
 import Spiel.model.Entities.monsterpack.Skelett;
 import Spiel.model.Entities.monsterpack.Troll;
 import Spiel.model.MainModel;
 import Spiel.model.PathFinder;
+import Spiel.model.RGB;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
@@ -81,16 +83,30 @@ public abstract class Monster extends NPC implements Attackble {
       int px = (pl.getMovex() != 0 ? pl.getTargetx() : pl.getX()) / size;
       int py = (pl.getMovey() != 0 ? pl.getTargety() : pl.getY()) / size;
 
+      b.staggerImmune = Math.max(0, b.staggerImmune - ms);
+      b.turnLock = Math.max(0, b.turnLock - ms);
+      if (b.stagger > 0) {
+         b.stagger -= ms;
+         setWalking(false);
+         return;
+      }
+      if (b.charging) {
+         setWalking(false);
+         if (getMovex() == 0 && getMovey() == 0) {
+            b.charging = false;
+            b.dashMillis = 0;
+            if (Math.abs(px - x) + Math.abs(py - y) == 1) {
+               strikeHero(pl, 1.5);
+            }
+         }
+         return;
+      }
       if (b.windup > 0) {
          setWalking(false);
          b.windup -= ms;
          if (b.windup <= 0) {
             b.windup = 0;
-            b.swing = MonsterBrain.SWING_MS;
-            b.cooldown = b.between(800, 1100);
-            if (px == b.strikeX && py == b.strikeY) {
-               attack(pl);
-            }
+            release(b, pl, x, y, px, py);
          }
          return;
       }
@@ -121,16 +137,44 @@ public abstract class Monster extends NPC implements Attackble {
          return;
       }
 
-      if (Math.abs(dx) + Math.abs(dy) == 1) {
+      int dist = Math.abs(dx) + Math.abs(dy);
+      if (this instanceof Troll) {
+         if (Math.max(Math.abs(dx), Math.abs(dy)) <= 1) {
+            setWalking(false);
+            face(dx, dy);
+            if (b.cooldown <= 0) {
+               windUp(b, MonsterBrain.SLAM, 900, x, y);
+            }
+            return;
+         }
+      } else if (dist == 1) {
+         if (this instanceof Skelett && b.cooldown > 0 && retreat(x, y, px, py)) {
+            return;
+         }
          setWalking(false);
-         face(dx, dy);
+         turn(dx, dy);
          b.claimX = x;
          b.claimY = y;
          if (b.cooldown <= 0) {
-            b.windup = MonsterBrain.WINDUP_MS;
-            b.strikeX = px;
-            b.strikeY = py;
+            windUp(b, MonsterBrain.MELEE, MonsterBrain.WINDUP_MS, px, py);
          }
+         return;
+      }
+      if (this instanceof Skelett && dist < 3 && retreat(x, y, px, py)) {
+         return;
+      }
+      if (this instanceof Ork && b.cooldown <= 0 && (dx == 0 || dy == 0)
+              && dist >= 3 && dist <= 5 && clearLane(x, y, px, py)) {
+         setWalking(false);
+         face(dx, dy);
+         windUp(b, MonsterBrain.CHARGE, 650, px, py);
+         return;
+      }
+      if (this instanceof EvilMonk && b.cooldown <= 0 && dist >= 2 && dist <= 6
+              && PathFinder.hasSightLine(getMain().map, x, y, px, py)) {
+         setWalking(false);
+         face(dx, dy);
+         windUp(b, MonsterBrain.CAST, 900, px, py);
          return;
       }
       if (tryRangedAttack(pl, x, y, px, py)) {
@@ -138,6 +182,201 @@ public abstract class Monster extends NPC implements Attackble {
          return;
       }
       chase(b, x, y, px, py);
+   }
+
+   private void windUp(MonsterBrain b, int kind, double millis, int tx, int ty) {
+      b.kind = kind;
+      b.windup = millis;
+      b.windupTotal = millis;
+      b.strikeX = tx;
+      b.strikeY = ty;
+   }
+
+   /** Ende des Ausholens: der angekündigte Angriff findet statt. */
+   private void release(MonsterBrain b, Player pl, int x, int y, int px, int py) {
+      b.swing = MonsterBrain.SWING_MS;
+      b.cooldown = b.between(800, 1100);
+      if (b.kind == MonsterBrain.MELEE) {
+         if (px == b.strikeX && py == b.strikeY) {
+            attack(pl);
+         }
+      } else if (b.kind == MonsterBrain.SHOT) {
+         b.cooldown = b.between(1500, 1800);
+         b.swing = 400;
+         getMain().getTempEntities().add(
+                 new Arrow(x, y, b.strikeX, b.strikeY, getDmg(), getLevel(), getMain()));
+      } else if (b.kind == MonsterBrain.CHARGE) {
+         b.cooldown = b.between(2200, 2800);
+         int sx = Integer.signum(b.strikeX - x);
+         int sy = Integer.signum(b.strikeY - y);
+         int n = 0;
+         while (n < 5 && canEnterTile(x + sx * (n + 1), y + sy * (n + 1))) {
+            n++;
+         }
+         b.charging = true;
+         b.dashMillis = 70;
+         if (n > 0) {
+            glide(x, y, x + sx * n, y + sy * n);
+         }
+      } else {
+         b.cooldown = b.between(1800, 2400);
+         for (int[] tile : area(b, x, y)) {
+            getMain().effects.add(new Effect(tile[0], tile[1], getMain(), "*",
+                    b.kind == MonsterBrain.SLAM ? RGB.YELLOW : RGB.CYAN, 300));
+            if (tile[0] == px && tile[1] == py) {
+               strikeHero(pl, 1.5);
+            }
+         }
+      }
+   }
+
+   private void strikeHero(Player pl, double factor) {
+      int base = getDmg();
+      setDmg((int) Math.round(base * factor));
+      attack(pl);
+      setDmg(base);
+   }
+
+   /** Vom Angriff bedrohte Kacheln, {@code x/y} = eigene Kachel. */
+   private List<int[]> area(MonsterBrain b, int x, int y) {
+      List<int[]> tiles = new ArrayList<>();
+      if (b.kind == MonsterBrain.SLAM) {
+         for (int oy = -1; oy <= 1; oy++) {
+            for (int ox = -1; ox <= 1; ox++) {
+               if (ox != 0 || oy != 0) {
+                  addTile(tiles, x + ox, y + oy);
+               }
+            }
+         }
+      } else if (b.kind == MonsterBrain.CAST) {
+         addTile(tiles, b.strikeX, b.strikeY);
+         for (int[] side : SIDES) {
+            addTile(tiles, b.strikeX + side[0], b.strikeY + side[1]);
+         }
+      } else if (b.kind == MonsterBrain.CHARGE) {
+         int sx = Integer.signum(b.strikeX - x);
+         int sy = Integer.signum(b.strikeY - y);
+         int n = 1;
+         while (n <= 5 && addTile(tiles, x + sx * n, y + sy * n)) {
+            n++;
+         }
+      } else {
+         addTile(tiles, b.strikeX, b.strikeY);
+      }
+      return tiles;
+   }
+
+   private boolean addTile(List<int[]> tiles, int x, int y) {
+      if (!inMap(x, y) || getMain().map[y][x] == '*' || getMain().map[y][x] == 'D') {
+         return false;
+      }
+      tiles.add(new int[]{x, y});
+      return true;
+   }
+
+   /** Angekündigte Gefahrenkacheln {x, y}; leer, wenn nicht ausgeholt wird. */
+   public List<int[]> getTelegraphTiles() {
+      MonsterBrain b = brain;
+      if (b == null || b.windup <= 0) {
+         return new ArrayList<>();
+      }
+      return area(b, getX() / getFIELDSIZE(), getY() / getFIELDSIZE());
+   }
+
+   private boolean clearLane(int x, int y, int px, int py) {
+      int sx = Integer.signum(px - x);
+      int sy = Integer.signum(py - y);
+      for (int tx = x + sx, ty = y + sy; tx != px || ty != py; tx += sx, ty += sy) {
+         if (!canEnterTile(tx, ty)) {
+            return false;
+         }
+      }
+      return true;
+   }
+
+   /** Ein Schritt vom Helden weg; {@code false}, wenn in die Enge getrieben. */
+   private boolean retreat(int x, int y, int px, int py) {
+      int now = Math.abs(px - x) + Math.abs(py - y);
+      for (int[] side : SIDES) {
+         int tx = x + side[0];
+         int ty = y + side[1];
+         if (Math.abs(px - tx) + Math.abs(py - ty) > now && canEnterTile(tx, ty)) {
+            face(side[0], side[1]);
+            setWalking(true);
+            return true;
+         }
+      }
+      return false;
+   }
+
+   /** Ritter drehen sich träge: so lässt sich ihr Schild umgehen. */
+   private void turn(int dx, int dy) {
+      if (!(this instanceof Knight)) {
+         face(dx, dy);
+         return;
+      }
+      MonsterBrain b = brain();
+      if (b.turnLock > 0) {
+         return;
+      }
+      MainModel.Richtung before = getOrientierung();
+      face(dx, dy);
+      if (getOrientierung() != before) {
+         b.turnLock = 900;
+      }
+   }
+
+   /** Schild des Ritters: Treffer von vorn ({@code dx/dy} zum Angreifer). */
+   boolean blocks(int dx, int dy) {
+      if (!(this instanceof Knight) || brain().stagger > 0) {
+         return false;
+      }
+      switch (getOrientierung()) {
+         case LEFT:
+            return dx < 0 && -dx >= Math.abs(dy);
+         case RIGHT:
+            return dx > 0 && dx >= Math.abs(dy);
+         case UP:
+            return dy < 0 && -dy >= Math.abs(dx);
+         default:
+            return dy > 0 && dy >= Math.abs(dx);
+      }
+   }
+
+   /**
+    * Rückstoß und kurzes Taumeln, unterbricht das Ausholen. Ritter und Trolle
+    * sind zu schwer und wanken nur bei kritischen Treffern.
+    */
+   void stagger(int dx, int dy, boolean crit, int millis) {
+      MonsterBrain b = brain();
+      boolean heavy = this instanceof Knight || this instanceof Troll;
+      if (!crit && (heavy || b.staggerImmune > 0)) {
+         return;
+      }
+      b.stagger = millis;
+      b.staggerImmune = millis + 900;
+      b.windup = 0;
+      b.swing = 0;
+      b.charging = false;
+      b.cooldown = Math.max(b.cooldown, 300);
+      int size = getFIELDSIZE();
+      int x = getX() / size;
+      int y = getY() / size;
+      if (!heavy && getMovex() == 0 && getMovey() == 0 && canEnterTile(x + dx, y + dy)) {
+         b.dashMillis = 90;
+         glide(x, y, x + dx, y + dy);
+      }
+   }
+
+   public boolean isStaggered() {
+      MonsterBrain b = brain;
+      return b != null && b.stagger > 0;
+   }
+
+   /** Wer angegriffen wird, bemerkt den Angreifer. */
+   void notice(Player pl) {
+      brain().seenX = pl.getX() / getFIELDSIZE();
+      brain().seenY = pl.getY() / getFIELDSIZE();
    }
 
    /** Fernkämpfer schießen hier; {@code true} = stehen bleiben. */
@@ -150,13 +389,8 @@ public abstract class Monster extends NPC implements Attackble {
       if (b.cooldown > 0) {
          return;
       }
-      int sx = getX() / getFIELDSIZE();
-      int sy = getY() / getFIELDSIZE();
-      face(px - sx, py - sy);
-      b.cooldown = b.between(1500, 1800);
-      b.swing = 400;
-      getMain().getTempEntities().add(
-              new Arrow(sx, sy, px, py, getDmg(), getLevel(), getMain()));
+      face(px - getX() / getFIELDSIZE(), py - getY() / getFIELDSIZE());
+      windUp(b, MonsterBrain.SHOT, 450, px, py);
    }
 
    private void chase(MonsterBrain b, int x, int y, int px, int py) {
@@ -267,9 +501,13 @@ public abstract class Monster extends NPC implements Attackble {
       }
       if (getMovex() == 0 && getMovey() == 0) {
          b.stepPixels = 0;
+         if (!b.charging) {
+            b.dashMillis = 0;
+         }
          return;
       }
-      b.stepPixels += size * (getMain().getDelta() / 1e6) / stepMillis();
+      b.stepPixels += size * (getMain().getDelta() / 1e6)
+              / (b.dashMillis > 0 ? b.dashMillis : stepMillis());
       int pixels = (int) (b.stepPixels + 1e-6);
       b.stepPixels -= pixels;
       if (getMovex() != 0) {
@@ -297,7 +535,7 @@ public abstract class Monster extends NPC implements Attackble {
       if (b == null || b.windup <= 0) {
          return 0f;
       }
-      return (float) Math.max(0.01, 1 - b.windup / MonsterBrain.WINDUP_MS);
+      return (float) Math.max(0.01, 1 - b.windup / b.windupTotal);
    }
 
    /** Macht Reaktionszeit und Angriffstakt reproduzierbar (Tests). */

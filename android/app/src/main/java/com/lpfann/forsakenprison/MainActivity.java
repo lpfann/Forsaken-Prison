@@ -59,6 +59,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.TimeZone;
 
+import Spiel.model.Skill;
 import Spiel.model.Entities.Items.Armor.Armor;
 import Spiel.model.Entities.Items.Armor.Armor.Armortype;
 import Spiel.model.Entities.Items.Bogen;
@@ -228,6 +229,9 @@ public class MainActivity extends Activity implements GameView.Listener {
     private View shopOverlay;
     /** Nicht {@code null}, solange die Karte offen ist. */
     private View mapOverlay;
+    /** Der Fertigkeitsbaum belegt {@link #mapOverlay} und teilt dessen Ablauf. */
+    private boolean skillTreeOpen;
+    private boolean skillTreeFromPause;
     private boolean gameOverVisible = false;
     private boolean pausedByLifecycle = false;
     private boolean explicitExit = false;
@@ -802,6 +806,17 @@ public class MainActivity extends Activity implements GameView.Listener {
             @Override
             public void onClick(View v) {
                 showCredits();
+            }
+        });
+
+        LinearLayout skillRow = addGridRow(col);
+        Button skills = addGridButton(skillRow, "Fertigkeiten");
+        skills.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                hidePauseAndResume();
+                skillTreeFromPause = true;
+                showSkillTree();
             }
         });
 
@@ -1949,6 +1964,7 @@ public class MainActivity extends Activity implements GameView.Listener {
         }
         root.removeView(mapOverlay);
         mapOverlay = null;
+        skillTreeOpen = false;
         applyGameState();
         if (screen == Screen.GAME) {
             updateCrashState();
@@ -1956,10 +1972,133 @@ public class MainActivity extends Activity implements GameView.Listener {
     }
 
     private void closeMapAndResume() {
+        boolean backToPause = skillTreeOpen && skillTreeFromPause;
+        skillTreeFromPause = false;
         removeMapOverlay();
         gameView.setWaypointGuideVisible(true);
         controller.resumeGame();
         gameView.requestFocus();
+        if (backToPause) {
+            showPause();
+        }
+    }
+
+    // ------------------------------------------------------------ skill tree
+
+    private void showSkillTree() {
+        if (mapOverlay != null || shopOverlay != null || inventoryOpen || pauseOpen
+                || gameOverVisible || screen != Screen.GAME) {
+            return;
+        }
+        controller.pauseGame();
+        gameView.cancelTouches();
+        gameView.clearArrow();
+        gameView.setWaypointGuideVisible(false);
+        clearKeyboardDirection();
+        skillTreeOpen = true;
+        mapOverlay = buildSkillTree();
+        root.addView(mapOverlay, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        applyGameState();
+        updateCrashState();
+    }
+
+    private View buildSkillTree() {
+        final Player player = controller.getPlayer();
+        FrameLayout overlay = new FrameLayout(this);
+        overlay.setBackgroundColor(COLOR_BG);
+        overlay.setClickable(true);
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(dp(12), dp(8), dp(12), dp(8));
+
+        LinearLayout header = new LinearLayout(this);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.addView(createText("Fertigkeiten  ·  Punkte: " + player.getSkillPoints(), 22f,
+                UiStyle.GOLD, true, true),
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        Button close = addButton(header, "Schließen", 130, 44, 0);
+        close.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                closeMapAndResume();
+            }
+        });
+        col.addView(header);
+
+        LinearLayout branches = new LinearLayout(this);
+        for (Skill.Branch branch : Skill.Branch.values()) {
+            LinearLayout column = new LinearLayout(this);
+            column.setOrientation(LinearLayout.VERTICAL);
+            column.setPadding(dp(4), 0, dp(4), 0);
+            TextView title = createText(branch.title, 18f, UiStyle.TEXT, true, true);
+            title.setGravity(Gravity.CENTER);
+            column.addView(title);
+            for (final Skill skill : Skill.values()) {
+                if (skill.branch != branch) {
+                    continue;
+                }
+                column.addView(buildSkillNode(player, skill), new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT));
+            }
+            branches.addView(column, new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        }
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(branches);
+        col.addView(scroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        overlay.addView(col, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        return overlay;
+    }
+
+    private View buildSkillNode(Player player, final Skill skill) {
+        boolean learned = player.hasSkill(skill);
+        boolean available = player.canLearn(skill);
+        StringBuilder text = new StringBuilder(learned ? "✓ " : "").append(skill.title);
+        if (skill.isActive()) {
+            text.append(" (aktiv, ").append(player.getManaCost(skill)).append(" MP, ")
+                    .append(skill.cooldownMs / 1000).append(" s)");
+        }
+        text.append('\n').append(skill.description);
+        Skill before = skill.prerequisite();
+        if (!learned && player.getLvl() < skill.heroLevel) {
+            text.append("\nAb Stufe ").append(skill.heroLevel);
+        } else if (!learned && before != null && !player.hasSkill(before)) {
+            text.append("\nBenötigt: ").append(before.title);
+        }
+        Button node = createButton(text.toString());
+        node.setAllCaps(false);
+        node.setTextSize(12f);
+        node.setMinHeight(dp(56));
+        node.setMinimumHeight(dp(56));
+        node.setTextColor(learned ? UiStyle.GOLD
+                : available ? UiStyle.TEXT : UiStyle.TEXT_DISABLED);
+        node.setEnabled(available);
+        node.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (controller.learn(skill)) {
+                    removeMapOverlay();
+                    skillTreeOpen = true;
+                    mapOverlay = buildSkillTree();
+                    root.addView(mapOverlay, new FrameLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT));
+                    applyGameState();
+                    updateCrashState();
+                }
+            }
+        });
+        return node;
+    }
+
+    @Override
+    public void onSkillsRequested() {
+        skillTreeFromPause = false;
+        showSkillTree();
     }
 
     private View buildMapOverlay(MapSnapshot snapshot) {
@@ -2228,6 +2367,8 @@ public class MainActivity extends Activity implements GameView.Listener {
             state = "Story";
         } else if (gameOverVisible) {
             state = "Spiel (Game Over)";
+        } else if (skillTreeOpen) {
+            state = "Spiel (Fertigkeiten)";
         } else if (mapOverlay != null) {
             state = "Spiel (Karte)";
         } else if (inventoryOpen) {
@@ -3016,7 +3157,8 @@ public class MainActivity extends Activity implements GameView.Listener {
             }
             if (mapOverlay != null) {
                 if (action == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0
-                        && (keyCode == KeyEvent.KEYCODE_M || keyCode == KeyEvent.KEYCODE_ESCAPE
+                        && (keyCode == (skillTreeOpen ? KeyEvent.KEYCODE_K : KeyEvent.KEYCODE_M)
+                        || keyCode == KeyEvent.KEYCODE_ESCAPE
                         || keyCode == KeyEvent.KEYCODE_BACK)) {
                     closeMapAndResume();
                 }
@@ -3087,6 +3229,22 @@ public class MainActivity extends Activity implements GameView.Listener {
                         return true;
                     case KeyEvent.KEYCODE_R:
                         controller.usePotion();
+                        return true;
+                    case KeyEvent.KEYCODE_SHIFT_LEFT:
+                    case KeyEvent.KEYCODE_SHIFT_RIGHT:
+                        controller.dodge();
+                        return true;
+                    case KeyEvent.KEYCODE_1:
+                        controller.useSkill(Skill.WIRBELSCHLAG);
+                        return true;
+                    case KeyEvent.KEYCODE_2:
+                        controller.useSkill(Skill.PFEILHAGEL);
+                        return true;
+                    case KeyEvent.KEYCODE_3:
+                        controller.useSkill(Skill.BARRIERE);
+                        return true;
+                    case KeyEvent.KEYCODE_K:
+                        onSkillsRequested();
                         return true;
                     case KeyEvent.KEYCODE_F5:
                         quickSave();
@@ -3183,7 +3341,8 @@ public class MainActivity extends Activity implements GameView.Listener {
         outState.putBoolean(STATE_RESUME_ACTIVE, resumableGame);
         // Ein offener Laden kehrt als Pause zurück.
         outState.putInt(STATE_RESUME_STATE, SessionResumePolicy.backgroundState(
-                pauseOpen || shopOverlay != null, inventoryOpen, mapOverlay != null));
+                pauseOpen || shopOverlay != null || skillTreeOpen, inventoryOpen,
+                    mapOverlay != null && !skillTreeOpen));
         outState.putBoolean(STATE_STORY_VISIBLE, screen == Screen.STORY);
         outState.putBoolean(STATE_HAS_STARTED_GAME, hasStartedGame);
         super.onSaveInstanceState(outState);
@@ -3212,7 +3371,8 @@ public class MainActivity extends Activity implements GameView.Listener {
         if (!explicitExit && controller != null && BackgroundSavePolicy.shouldSaveOnPause(
                 screen == Screen.GAME, gameOverVisible, controller.isGameOver())) {
             int resumeState = SessionResumePolicy.backgroundState(
-                    pauseOpen || shopOverlay != null, inventoryOpen, mapOverlay != null);
+                    pauseOpen || shopOverlay != null || skillTreeOpen, inventoryOpen,
+                    mapOverlay != null && !skillTreeOpen);
             if (controller.saveForBackground()) {
                 // commit(), nicht apply(): Marker und Spielstand liegen vor super.onPause fest.
                 markResumableSession(resumeState);

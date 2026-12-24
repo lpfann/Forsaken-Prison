@@ -51,6 +51,60 @@ final class ButtonIcons {
             case MAP:
                 foldedMap(canvas);
                 break;
+            case DODGE:
+                line.setStrokeWidth(2.4f);
+                canvas.drawArc(-7f, -7f, 7f, 7f, 40f, 280f, false, line);
+                canvas.drawLine(5.5f, -4.5f, 9f, -6f, line);
+                canvas.drawLine(5.5f, -4.5f, 3f, -8f, line);
+                fill.setColor(UiStyle.GOLD);
+                canvas.drawCircle(0f, 0f, 2.5f, fill);
+                break;
+            case SKILL1:
+                line.setStrokeWidth(2.6f);
+                for (int i = 0; i < 3; i++) {
+                    canvas.drawArc(-8f, -8f, 8f, 8f, i * 120f, 80f, false, line);
+                }
+                fill.setColor(UiStyle.GOLD);
+                canvas.drawCircle(0f, 0f, 3f, fill);
+                break;
+            case SKILL2:
+                for (int i = -1; i <= 1; i++) {
+                    float ax = i * 5.5f;
+                    float ay = i == 0 ? 2f : -1f;
+                    canvas.drawLine(ax, ay - 9f, ax, ay + 5f, line);
+                    canvas.drawLine(ax, ay + 6f, ax - 2.5f, ay + 2f, line);
+                    canvas.drawLine(ax, ay + 6f, ax + 2.5f, ay + 2f, line);
+                }
+                break;
+            case SKILL3:
+                path.rewind();
+                path.moveTo(0f, -9f);
+                path.lineTo(8f, -6f);
+                path.quadTo(7f, 5f, 0f, 9f);
+                path.quadTo(-7f, 5f, -8f, -6f);
+                path.close();
+                canvas.drawPath(path, line);
+                fill.setColor(UiStyle.GOLD);
+                canvas.drawRect(-1.2f, -5f, 1.2f, 5f, fill);
+                canvas.drawRect(-4f, -2.5f, 4f, -0.2f, fill);
+                break;
+            case SKILLS:
+                path.rewind();
+                for (int i = 0; i < 10; i++) {
+                    double angle = Math.PI * (i / 5.0 - 0.5);
+                    float radius = (i & 1) == 0 ? 9.5f : 4f;
+                    float px = (float) Math.cos(angle) * radius;
+                    float py = (float) Math.sin(angle) * radius;
+                    if (i == 0) {
+                        path.moveTo(px, py);
+                    } else {
+                        path.lineTo(px, py);
+                    }
+                }
+                path.close();
+                fill.setColor(UiStyle.GOLD);
+                canvas.drawPath(path, fill);
+                break;
             case MENU:
                 line.setStrokeWidth(2.4f);
                 canvas.drawLine(-7f, -5f, 7f, -5f, line);

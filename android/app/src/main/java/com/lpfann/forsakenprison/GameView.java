@@ -61,6 +61,7 @@ import Spiel.model.Entities.Chest;
 import Spiel.model.Entities.Corpse;
 import Spiel.model.Entities.Door;
 import Spiel.model.Entities.Effect;
+import Spiel.model.Skill;
 import Spiel.model.Entities.Merchant;
 import Spiel.model.Room;
 import Spiel.model.Entities.NPC;
@@ -82,6 +83,8 @@ public final class GameView extends View implements Observer {
         void onInventoryRequested();
 
         void onMapRequested();
+
+        void onSkillsRequested();
 
         void onShopRequested(Merchant merchant);
     }
@@ -166,6 +169,9 @@ public final class GameView extends View implements Observer {
     private static final int ANIM_LEVEL_UP = 4;
     private static final int ANIM_SLASH = 5;
     private static final int MAX_ANIM_EVENTS = 48;
+
+    private static final Skill[] ACTIVE_SKILLS = {
+            Skill.WIRBELSCHLAG, Skill.PFEILHAGEL, Skill.BARRIERE};
 
     private final GameController controller;
     private final AssetManager assets;
@@ -641,6 +647,22 @@ public final class GameView extends View implements Observer {
             case INVENTORY:
                 if (listener != null) {
                     listener.onInventoryRequested();
+                }
+                break;
+            case DODGE:
+                performHaptic();
+                controller.dodge();
+                break;
+            case SKILL1:
+            case SKILL2:
+            case SKILL3:
+                performHaptic();
+                controller.useSkill(ACTIVE_SKILLS[action.ordinal()
+                        - TouchControlsState.Action.SKILL1.ordinal()]);
+                break;
+            case SKILLS:
+                if (listener != null) {
+                    listener.onSkillsRequested();
                 }
                 break;
             case MAP:
@@ -1343,7 +1365,10 @@ public final class GameView extends View implements Observer {
                 s.hit = e.isHit();
                 s.counter = e.getCounter();
                 if (e instanceof Spiel.model.Entities.Monster) {
-                    s.windup = ((Spiel.model.Entities.Monster) e).getWindupProgress();
+                    Spiel.model.Entities.Monster m = (Spiel.model.Entities.Monster) e;
+                    s.windup = m.getWindupProgress();
+                    s.tiles = m.getTelegraphTiles();
+                    s.staggered = m.isStaggered();
                 }
                 boolean hasFlag = false;
                 if (e instanceof Merchant) {
@@ -1436,6 +1461,20 @@ public final class GameView extends View implements Observer {
         ps.dmg = p.getDmg();
         ps.defence = p.getDefence();
         ps.coins = p.getCoins();
+        ps.mana = p.getMana();
+        ps.maxMana = p.getMaxMana();
+        ps.manaPotions = p.getManapotions();
+        ps.skillPoints = p.getSkillPoints();
+        ps.barrier = p.isBarrierActive();
+        ps.dodgeSeconds = (float) p.getDodgeCooldownLeft() / 1000f;
+        ps.dodgeCooldown = ps.dodgeSeconds * 1000f / p.getDodgeCooldown();
+        for (int i = 0; i < ACTIVE_SKILLS.length; i++) {
+            Skill skill = ACTIVE_SKILLS[i];
+            ps.skillLearned[i] = p.hasSkill(skill);
+            ps.skillAffordable[i] = p.getMana() >= p.getManaCost(skill);
+            ps.skillSeconds[i] = (float) p.getCooldownLeft(skill) / 1000f;
+            ps.skillCooldown[i] = ps.skillSeconds[i] * 1000f / skill.cooldownMs;
+        }
         ps.keyFound = mm.getDungeon().getStairs() != null
                 && !mm.getDungeon().getStairs().isLocked();
         ps.orient = p.getOrientierung();
@@ -1692,7 +1731,7 @@ public final class GameView extends View implements Observer {
         }
         drawHud(canvas, w, h, ps, nowMillis);
         drawMessageLog(canvas, w, h);
-        drawControls(canvas);
+        drawControls(canvas, ps);
         // Ueber HUD und Steuerung; das optionale Debug-Panel bleibt darueber lesbar.
         drawWaypointGuide(canvas, w, h, guidePlayerX, guidePlayerY, nowMillis);
         if (debug) {
@@ -3374,6 +3413,24 @@ public final class GameView extends View implements Observer {
             Bitmap bmp = corpseBitmaps != null ? frame1D(corpseBitmaps, e.variant) : null;
             drawFrame(canvas, bmp, e.x - viewportx, e.y - viewporty);
         }
+        // Angekündigte Angriffsflächen liegen auf dem Boden.
+        for (EntitySnap e : snaps) {
+            if (e.tiles == null || e.tiles.isEmpty() || !isEntityShown(fogRef, e)) {
+                continue;
+            }
+            for (int[] tile : e.tiles) {
+                float tx = tile[0] * FIELDSIZE - viewportx;
+                float ty = tile[1] * FIELDSIZE - viewporty;
+                fxPaint.setStyle(Paint.Style.FILL);
+                fxPaint.setColor(Color.argb(40 + Math.round(90 * e.windup), 255, 48, 32));
+                canvas.drawRect(tx + 1, ty + 1, tx + FIELDSIZE - 1, ty + FIELDSIZE - 1, fxPaint);
+                fxPaint.setStyle(Paint.Style.STROKE);
+                fxPaint.setStrokeWidth(1.5f);
+                fxPaint.setColor(0xCCFF5040);
+                canvas.drawRect(tx + 2, ty + 2, tx + FIELDSIZE - 2, ty + FIELDSIZE - 2, fxPaint);
+                fxPaint.setStyle(Paint.Style.FILL);
+            }
+        }
         // Erster Durchgang: alle Kontaktschatten liegen unter allen Sprites.
         for (EntitySnap e : snaps) {
             if (!isEntityShown(fogRef, e)) {
@@ -3473,6 +3530,23 @@ public final class GameView extends View implements Observer {
                 fxPaint.setColor(0xE6FF3020);
                 canvas.drawCircle(dx + FIELDSIZE / 2f, dy + FIELDSIZE / 2f,
                         FIELDSIZE * (0.2f + 0.4f * e.windup), fxPaint);
+                fxPaint.setStyle(Paint.Style.FILL);
+            }
+            if (e.staggered) {
+                fxPaint.setStyle(Paint.Style.FILL);
+                fxPaint.setColor(0xFFFFE070);
+                for (int i = 0; i < 3; i++) {
+                    double a = now / 120.0 + i * 2.1;
+                    canvas.drawCircle(dx + FIELDSIZE / 2f + (float) Math.cos(a) * 10f,
+                            dy + 4f + (float) Math.sin(a) * 3f, 2.5f, fxPaint);
+                }
+            }
+            if ("Player".equals(e.type) && armorSnap != null && armorSnap.barrier) {
+                fxPaint.setStyle(Paint.Style.STROKE);
+                fxPaint.setStrokeWidth(3f);
+                fxPaint.setColor(0xD060D8FF);
+                canvas.drawCircle(dx + FIELDSIZE / 2f, dy + FIELDSIZE / 2f,
+                        FIELDSIZE * 0.68f + (float) Math.sin(now / 130.0) * 2f, fxPaint);
                 fxPaint.setStyle(Paint.Style.FILL);
             }
             if (e.hit) {
@@ -4040,12 +4114,19 @@ public final class GameView extends View implements Observer {
             }
             float x = e.x - viewportx + FIELDSIZE / 2f;
             float y = e.y - viewporty;
+            boolean crit = e.content.length() > 1 && e.content.endsWith("!")
+                    && Character.isDigit(e.content.charAt(0));
+            float textSize = textPaint.getTextSize();
+            if (crit) {
+                textPaint.setTextSize(textSize * 1.7f);
+            }
             textPaint.setStyle(Paint.Style.STROKE);
             textPaint.setColor(0xD0000000);
             canvas.drawText(e.content, x, y, textPaint);
             textPaint.setStyle(Paint.Style.FILL);
-            textPaint.setColor(Color.rgb(e.r, e.g, e.b));
+            textPaint.setColor(crit ? 0xFFFF9A1F : Color.rgb(e.r, e.g, e.b));
             canvas.drawText(e.content, x, y, textPaint);
+            textPaint.setTextSize(textSize);
         }
         canvas.restore();
     }
@@ -4352,8 +4433,34 @@ public final class GameView extends View implements Observer {
         canvas.drawText(hudSb, 0, hudSb.length(), L.hpTextLeft, baseline, hudTextPaint);
 
         drawHealthBar(canvas, L, frac, lowHp, pulse, dp);
+        drawManaBar(canvas, L, ps, dp);
         drawXpBar(canvas, w, h, L, ps, now, dp);
         drawSecondaryStats(canvas, L, ps, dp);
+    }
+
+    private void drawManaBar(Canvas canvas, HudLayout L, PlayerSnap ps, float dp) {
+        float radius = L.manaHeight / 2f;
+        float frac = ps.maxMana > 0
+                ? Math.max(0f, Math.min(1f, ps.mana / (float) ps.maxMana)) : 0f;
+        controlFillPaint.setStyle(Paint.Style.FILL);
+        controlFillPaint.setColor(0xFF161430);
+        tempRect.set(L.barLeft, L.manaTop, L.barRight(), L.manaTop + L.manaHeight);
+        canvas.drawRoundRect(tempRect, radius, radius, controlFillPaint);
+        if (frac > 0f) {
+            controlFillPaint.setColor(0xFF5B5BE0);
+            tempRect.right = L.barLeft + L.barWidth * frac;
+            canvas.drawRoundRect(tempRect, radius, radius, controlFillPaint);
+        }
+        hudSb.setLength(0);
+        hudSb.append("MP ").append(ps.mana).append(" / ").append(ps.maxMana);
+        if (ps.manaPotions > 0) {
+            hudSb.append("  · Manatränke ").append(ps.manaPotions);
+        }
+        hudTextPaint.setTextSize(L.manaHeight * 0.9f);
+        hudTextPaint.setColor(Color.WHITE);
+        Paint.FontMetrics fm = hudTextPaint.getFontMetrics();
+        canvas.drawText(hudSb, 0, hudSb.length(), L.barLeft + 4f * dp,
+                L.manaTop + L.manaHeight / 2f - (fm.ascent + fm.descent) / 2f, hudTextPaint);
     }
 
     /** Levelabzeichen, animierter XP-Balken und Blitz beim Stufenaufstieg. */
@@ -4619,7 +4726,10 @@ public final class GameView extends View implements Observer {
         logTextPaint.setAlpha(255);
     }
 
-    private void drawControls(Canvas canvas) {
+    private void drawControls(Canvas canvas, PlayerSnap ps) {
+        if (ps != null) {
+            drawSkillControls(canvas, ps);
+        }
         drawDpad(canvas);
         drawRoundButton(canvas, touch.getAttackCx(), touch.getAttackCy(), touch.getAttackRadius(),
                 TouchControlsState.Action.ATTACK);
@@ -4638,6 +4748,64 @@ public final class GameView extends View implements Observer {
                 TouchControlsState.Action.INVENTORY);
         drawTopRightButton(canvas, touch.getMenuLeft(), touch.getMenuTop(),
                 touch.getMenuRight(), touch.getMenuBottom(), TouchControlsState.Action.MENU);
+    }
+
+    private void drawSkillControls(Canvas canvas, PlayerSnap ps) {
+        float r = touch.getExtraRadius();
+        drawRoundButton(canvas, touch.getDodgeCx(), touch.getDodgeCy(), r,
+                TouchControlsState.Action.DODGE);
+        drawCooldown(canvas, touch.getDodgeCx(), touch.getDodgeCy(), r,
+                ps.dodgeCooldown, ps.dodgeSeconds);
+        for (int i = 0; i < ACTIVE_SKILLS.length; i++) {
+            touch.setSkillShown(i, ps.skillLearned[i]);
+            if (!ps.skillLearned[i]) {
+                continue;
+            }
+            float cx = touch.getSkillCx(i);
+            float cy = touch.getSkillCy();
+            drawRoundButton(canvas, cx, cy, r, TouchControlsState.Action.values()[
+                    TouchControlsState.Action.SKILL1.ordinal() + i]);
+            if (!ps.skillAffordable[i]) {
+                controlFillPaint.setColor(0x99202070);
+                canvas.drawCircle(cx, cy, r, controlFillPaint);
+            }
+            drawCooldown(canvas, cx, cy, r, ps.skillCooldown[i], ps.skillSeconds[i]);
+        }
+        drawTopRightButton(canvas, touch.getSkillsLeft(), touch.getMenuTop(),
+                touch.getSkillsRight(), touch.getMenuBottom(), TouchControlsState.Action.SKILLS);
+        if (ps.skillPoints > 0) {
+            // Nur Hinweis, kein Dialog: unterbricht keinen Kampf.
+            float x = touch.getSkillsRight() - 2f * density;
+            float y = touch.getMenuTop() + 4f * density;
+            controlFillPaint.setColor(0xFFD03028);
+            canvas.drawCircle(x, y, 9f * density, controlFillPaint);
+            hudTextPaint.setTextSize(12f * density);
+            hudTextPaint.setColor(Color.WHITE);
+            String count = String.valueOf(ps.skillPoints);
+            canvas.drawText(count, x - hudTextPaint.measureText(count) / 2f,
+                    y + 4f * density, hudTextPaint);
+            String hint = "Fertigkeitspunkt verfügbar";
+            hudTextPaint.setColor(UiStyle.GOLD);
+            canvas.drawText(hint, touch.getMenuRight() - hudTextPaint.measureText(hint),
+                    touch.getMenuBottom() + 16f * density, hudTextPaint);
+            hudTextPaint.setColor(Color.WHITE);
+        }
+    }
+
+    private void drawCooldown(Canvas canvas, float cx, float cy, float r,
+                              float fraction, float seconds) {
+        if (fraction <= 0f) {
+            return;
+        }
+        controlFillPaint.setStyle(Paint.Style.FILL);
+        controlFillPaint.setColor(0xB0000000);
+        tempRect.set(cx - r, cy - r, cx + r, cy + r);
+        canvas.drawArc(tempRect, -90f, 360f * Math.min(1f, fraction), true, controlFillPaint);
+        String text = String.valueOf((int) Math.ceil(seconds));
+        hudTextPaint.setTextSize(r * 0.8f);
+        hudTextPaint.setColor(Color.WHITE);
+        canvas.drawText(text, cx - hudTextPaint.measureText(text) / 2f, cy + r * 0.28f,
+                hudTextPaint);
     }
 
     private void drawDpad(Canvas canvas) {
@@ -4755,6 +4923,8 @@ public final class GameView extends View implements Observer {
         boolean hit;
         int counter;
         float windup;
+        List<int[]> tiles;
+        boolean staggered;
         boolean flag;
         float dirX;
         float dirY;
@@ -4783,6 +4953,17 @@ public final class GameView extends View implements Observer {
         int defence;
         int coins;
         boolean keyFound;
+        int mana;
+        int maxMana;
+        int manaPotions;
+        int skillPoints;
+        boolean barrier;
+        float dodgeCooldown;
+        float dodgeSeconds;
+        final boolean[] skillLearned = new boolean[3];
+        final boolean[] skillAffordable = new boolean[3];
+        final float[] skillCooldown = new float[3];
+        final float[] skillSeconds = new float[3];
         MainModel.Richtung orient;
         int armorTier;
         boolean armorBody;

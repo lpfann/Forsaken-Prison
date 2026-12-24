@@ -6,6 +6,7 @@ package Spiel.model.Entities;
 
 import Spiel.View.Observer;
 import Spiel.model.Entities.Items.Heiltrank;
+import Spiel.model.Entities.Items.Manatrank;
 import Spiel.model.Entities.Items.Item;
 import Spiel.model.Entities.Items.Trank;
 import Spiel.model.MainModel;
@@ -120,6 +121,8 @@ private MainModel main;
                                                  p.setBigpotions(p.getBigpotions()+1);
                                                  break;
                                  }
+                            } else if (item instanceof Manatrank) {
+                               p.setManapotions(p.getManapotions() + 1);
                             } else {
                                p.getInventar().add(item);
 

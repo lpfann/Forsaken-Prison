@@ -7,6 +7,7 @@ import Spiel.model.Entities.Items.Armor.Helmet;
 import Spiel.model.Entities.Items.Armor.Shield;
 import Spiel.model.Entities.Items.Armor.Shoes;
 import Spiel.model.Entities.Items.Heiltrank;
+import Spiel.model.Entities.Items.Manatrank;
 import Spiel.model.Entities.Items.Item;
 import Spiel.model.Entities.Items.Kriegsbogen;
 import Spiel.model.Entities.Items.Kurzbogen;
@@ -94,6 +95,7 @@ public class Merchant extends NPC {
       Collections.shuffle(slots, random);
       add(pick(level, random, slots.get(0)));
       add(pick(level, random, slots.get(1)));
+      add(new Manatrank(Trank.Size.MITTEL));
    }
 
    /**
@@ -153,6 +155,8 @@ public class Merchant extends NPC {
          } else {
             player.setBigpotions(player.getBigpotions() + 1);
          }
+      } else if (item instanceof Manatrank) {
+         player.setManapotions(player.getManapotions() + 1);
       } else {
          item.setPlayer(player);
          player.getInventar().add(item);

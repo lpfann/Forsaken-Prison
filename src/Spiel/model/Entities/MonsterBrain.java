@@ -11,6 +11,16 @@ final class MonsterBrain {
    static final double WINDUP_MS = 400;
    static final double SWING_MS = 200;
 
+   static final int MELEE = 0, SHOT = 1, CHARGE = 2, SLAM = 3, CAST = 4;
+
+   /** Art des laufenden Ausholens und seine Gesamtdauer. */
+   int kind;
+   double windupTotal = WINDUP_MS;
+   double stagger, staggerImmune, turnLock;
+   /** Rutschen (Rückstoß/Sturmangriff): Millisekunden je Kachel, 0 = normal. */
+   int dashMillis;
+   boolean charging;
+
    private Random random;
    /** Restzeit bis zum nächsten Angriff. */
    double cooldown;

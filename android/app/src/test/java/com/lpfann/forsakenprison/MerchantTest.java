@@ -115,7 +115,7 @@ public class MerchantTest {
 
     private static int possessions(Player p) {
         return p.getInventar().size() + p.getSmallpotions() + p.getMediumpotions()
-                + p.getBigpotions();
+                + p.getBigpotions() + p.getManapotions();
     }
 
     @Test

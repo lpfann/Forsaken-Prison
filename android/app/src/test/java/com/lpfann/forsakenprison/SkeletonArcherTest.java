@@ -91,6 +91,7 @@ public class SkeletonArcherTest {
         model.getEntities().add(model.getPlayer());
 
         skeleton.doLogic(1_900_000_000L);
+        skeleton.doLogic(500_000_000L);
 
         assertTrue(skeleton.isAttacking());
         assertEquals(1, model.getTempEntities().size());
@@ -105,6 +106,7 @@ public class SkeletonArcherTest {
         model.getEntities().add(model.getPlayer());
 
         skeleton.doLogic(1_900_000_000L);
+        skeleton.doLogic(500_000_000L);
 
         assertTrue(skeleton.isAttacking());
         assertEquals(1, model.getTempEntities().size());
@@ -115,6 +117,7 @@ public class SkeletonArcherTest {
                 1, model.getTempEntities().size());
 
         skeleton.doLogic(1_800_000_000L);
+        skeleton.doLogic(500_000_000L);
         assertEquals(2, model.getTempEntities().size());
     }
 

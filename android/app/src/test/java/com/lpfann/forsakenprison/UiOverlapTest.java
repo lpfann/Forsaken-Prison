@@ -25,6 +25,11 @@ public class UiOverlapTest {
                         c.getInventoryBottom()},
                 {c.getMenuLeft(), c.getMenuTop(), c.getMenuRight(), c.getMenuBottom()},
                 {c.getMapLeft(), c.getMapTop(), c.getMapRight(), c.getMapBottom()},
+                {c.getSkillsLeft(), c.getMenuTop(), c.getSkillsRight(), c.getMenuBottom()},
+                circle(c.getDodgeCx(), c.getDodgeCy(), c.getExtraRadius()),
+                circle(c.getSkillCx(0), c.getSkillCy(), c.getExtraRadius()),
+                circle(c.getSkillCx(1), c.getSkillCy(), c.getExtraRadius()),
+                circle(c.getSkillCx(2), c.getSkillCy(), c.getExtraRadius()),
         };
         for (int i = 0; i < boxes.length; i++) {
             float[] a = boxes[i];
@@ -38,7 +43,8 @@ public class UiOverlapTest {
         }
         assertTrue(hud.badgeLeft + hud.badgeSize <= hud.xpLeft);
         assertTrue(hud.xpLeft + hud.xpWidth <= hud.right() - hud.padding + 0.01f);
-        assertTrue(hud.xpTop >= hud.barBottom());
+        assertTrue(hud.manaTop >= hud.barBottom());
+        assertTrue(hud.xpTop >= hud.manaTop + hud.manaHeight);
         assertTrue(hud.xpTop + hud.xpHeight <= hud.secondaryTop);
     }
 

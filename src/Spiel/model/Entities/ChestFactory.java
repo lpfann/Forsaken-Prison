@@ -11,6 +11,7 @@ import Spiel.model.Entities.Items.Armor.Helmet;
 import Spiel.model.Entities.Items.Armor.Shield;
 import Spiel.model.Entities.Items.Armor.Shoes;
 import Spiel.model.Entities.Items.Heiltrank;
+import Spiel.model.Entities.Items.Manatrank;
 import Spiel.model.Entities.Items.Kriegsbogen;
 import Spiel.model.Entities.Items.Kurzbogen;
 import Spiel.model.Entities.Items.Langbogen;
@@ -45,6 +46,7 @@ public class ChestFactory {
             items.add(new Heiltrank(Trank.Size.GROß,null));
             items.add(new Heiltrank(Trank.Size.MITTEL,null));
             items.add(new Heiltrank(Trank.Size.KLEIN,null));
+            items.add(new Manatrank(Trank.Size.MITTEL));
             items.add(new Schwert.Dolch());
             items.add(new Schwert.Kurzschwert());
             items.add(new Schwert.Flammenschwert());

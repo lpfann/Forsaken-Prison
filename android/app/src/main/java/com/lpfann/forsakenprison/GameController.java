@@ -12,6 +12,7 @@ import java.util.ArrayList;
 
 import Spiel.View.Observer;
 import Spiel.model.MainModel;
+import Spiel.model.Skill;
 import Spiel.model.Entities.Merchant;
 import Spiel.model.Entities.Player;
 
@@ -275,6 +276,25 @@ public final class GameController {
         if (p != null) {
             p.shootBow();
         }
+    }
+
+    public synchronized void dodge() {
+        Player p = model.getPlayer();
+        if (p != null && !model.isGameover()) {
+            p.dodge();
+        }
+    }
+
+    public synchronized void useSkill(Skill skill) {
+        Player p = model.getPlayer();
+        if (p != null && !model.isGameover()) {
+            p.useSkill(skill);
+        }
+    }
+
+    public synchronized boolean learn(Skill skill) {
+        Player p = model.getPlayer();
+        return p != null && p.learn(skill);
     }
 
     public synchronized Player getPlayer() {
