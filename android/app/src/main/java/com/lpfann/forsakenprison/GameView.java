@@ -4251,16 +4251,16 @@ public final class GameView extends View implements Observer {
                 // Einschlag (Schockwelle, Explosion, Ketten) als Funkenstern statt Textzeichen.
                 float cy = y + FIELDSIZE / 2f;
                 textPaint.setStyle(Paint.Style.STROKE);
-                textPaint.setColor(Color.rgb(e.r, e.g, e.b));
-                for (int i = 0; i < 8; i++) {
-                    double angle = i * Math.PI / 4;
-                    float outer = FIELDSIZE * (i % 2 == 0 ? 0.45f : 0.32f);
+                textPaint.setStrokeWidth(2f);
+                textPaint.setColor((Color.rgb(e.r, e.g, e.b) & 0x00FFFFFF) | 0x99000000);
+                for (int i = 0; i < 4; i++) {
+                    double angle = Math.PI / 4 + i * Math.PI / 2;
                     float ux = (float) Math.cos(angle);
                     float uy = (float) Math.sin(angle);
                     canvas.drawLine(x + ux * FIELDSIZE * 0.12f, cy + uy * FIELDSIZE * 0.12f,
-                            x + ux * outer, cy + uy * outer, textPaint);
+                            x + ux * FIELDSIZE * 0.26f, cy + uy * FIELDSIZE * 0.26f, textPaint);
                 }
-                canvas.drawCircle(x, cy, FIELDSIZE * 0.1f, textPaint);
+                textPaint.setStrokeWidth(4f);
                 continue;
             }
             boolean crit = e.content.length() > 1 && e.content.endsWith("!")
