@@ -17,6 +17,7 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.Insets;
+import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.StateListDrawable;
@@ -31,7 +32,9 @@ import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.Window;
 import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.FrameLayout;
@@ -69,25 +72,25 @@ public class MainActivity extends Activity implements GameView.Listener {
 
     private enum Screen { MENU, STORY, GAME }
 
-    private static final int COLOR_BG = 0xFF272727;
-    private static final int COLOR_ACCENT = 0xFFB75916;
-    private static final int COLOR_WHITE = 0xFFFFFFFF;
-    private static final int COLOR_PANEL = 0xFF2A2A2A;
-    private static final int COLOR_TEXT = 0xFFEEEEEE;
+    private static final int COLOR_BG = UiStyle.SCREEN_BG;
+    private static final int COLOR_ACCENT = UiStyle.ACCENT;
+    private static final int COLOR_WHITE = UiStyle.TEXT;
+    private static final int COLOR_PANEL = UiStyle.PANEL;
+    private static final int COLOR_TEXT = UiStyle.TEXT;
     private static final int COLOR_DIVIDER = 0x33FFFFFF;
     private static final int COLOR_DIVIDER_SOFT = 0x1FFFFFFF;
 
-    private static final int COLOR_INV_GOLD = 0xFFB78A4A;
-    private static final int COLOR_INV_GOLD_BRIGHT = 0xFFE7C27A;
-    private static final int COLOR_INV_GOLD_DIM = 0xFF8C6B3E;
-    private static final int COLOR_INV_CREAM = 0xFFF5E6CE;
-    private static final int COLOR_INV_MUTED = 0xFFB7A58E;
-    private static final int COLOR_INV_PANEL_TOP = 0xFF2B2118;
-    private static final int COLOR_INV_PANEL_BOTTOM = 0xFF120E0B;
-    private static final int COLOR_INV_CARD = 0xFF2A2118;
-    private static final int COLOR_INV_CARD_ALT = 0xFF32271C;
-    private static final int COLOR_INV_CARD_EMPTY = 0xFF1C1510;
-    private static final int COLOR_INV_STATS = 0xFF1D1712;
+    private static final int COLOR_INV_GOLD = UiStyle.BORDER;
+    private static final int COLOR_INV_GOLD_BRIGHT = UiStyle.GOLD;
+    private static final int COLOR_INV_GOLD_DIM = UiStyle.BORDER_DIM;
+    private static final int COLOR_INV_CREAM = UiStyle.TEXT;
+    private static final int COLOR_INV_MUTED = UiStyle.TEXT_MUTED;
+    private static final int COLOR_INV_PANEL_TOP = UiStyle.SURFACE;
+    private static final int COLOR_INV_PANEL_BOTTOM = UiStyle.SCREEN_BG;
+    private static final int COLOR_INV_CARD = UiStyle.SURFACE;
+    private static final int COLOR_INV_CARD_ALT = 0xFF342C3A;
+    private static final int COLOR_INV_CARD_EMPTY = UiStyle.SURFACE_DISABLED;
+    private static final int COLOR_INV_STATS = UiStyle.SURFACE_DISABLED;
 
     private static final String PREFS_NAME = "forsaken_prefs";
     private static final String PREF_LIGHTING = "lighting_enabled";
@@ -110,9 +113,9 @@ public class MainActivity extends Activity implements GameView.Listener {
                     + "Trank - Heiltrank benutzen\n"
                     + "Menü - Pausenmenü\n"
                     + "Inventar - Ausrüstung und Items verwalten\n"
-                    + "Licht - Beleuchtung an/aus\n"
-                    + "Pausenmenü - Shader (GPU-Welt: HWUI RenderNode + GLES3 lighting/Post, API 29+) und Pixelgrid ein-/ausschalten\n"
-                    + "Pausenmenü - Render-Debug: Gerät, Display, Spielmodus, Renderpfad, Ziel-FPS, ADPF und Live-Timings (FPS/ms) als Overlay\n"
+                    + "Einstellungen (Haupt- und Pausenmenü) - Licht an/aus\n"
+                    + "Einstellungen - Shader (GPU-Welt: HWUI RenderNode + GLES3 lighting/Post, API 29+) und Pixelgrid ein-/ausschalten\n"
+                    + "Einstellungen - Render-Debug: Gerät, Display, Spielmodus, Renderpfad, Ziel-FPS, ADPF und Live-Timings (FPS/ms) als Overlay\n"
                     + "Spielmodus (Android 12+): Performance = Display-Maximum (bis 120 Hz), Akku = 60 Hz, Standard/Benutzerdefiniert = Display-Maximum; Game Mode, Game State und ADPF-Hinweise werden automatisch gesetzt\n"
                     + "Absturzberichte: Abstürze werden lokal gespeichert (max. 10, keine automatische Übertragung); im Hauptmenü unter „Absturzberichte“ ansehen, teilen oder kopieren. Ein neuer Bericht erscheint beim nächsten Start automatisch\n"
                     + "Feger - Fähigkeit: breiter Frontalschlag, trifft bis zu 3 Gegner vor dir\n"
@@ -174,10 +177,12 @@ public class MainActivity extends Activity implements GameView.Listener {
     private boolean inventoryIconsLoaded = false;
     private Button menuLoadButton;
     private Button pauseLoadButton;
-    private Button pauseLightButton;
-    private Button pauseShaderButton;
-    private Button pausePixelGridButton;
-    private Button pauseRenderDebugButton;
+    private View settingsOverlay;
+    private Button settingsLightButton;
+    private Button settingsShaderButton;
+    private Button settingsPixelGridButton;
+    private Button settingsRenderDebugButton;
+    private final Rect safeInsets = new Rect();
     private TextView gameOverScore;
     private boolean lightingEnabled = true;
     private boolean shaderEnabled = true;
@@ -348,7 +353,15 @@ public class MainActivity extends Activity implements GameView.Listener {
                         b = Math.max(b, m.bottom);
                     }
                 }
-                v.setPadding(l, t, r, b);
+                // Kein Root-Padding: die Welt liegt randlos unter Cutout und Leisten.
+                // Nur HUD/Steuerung und die Menue-Ebenen ruecken ein.
+                safeInsets.set(l, t, r, b);
+                if (gameView != null) {
+                    gameView.setSafeInsets(l, t, r, b);
+                }
+                for (int i = 0; i < root.getChildCount(); i++) {
+                    applySafePadding(root.getChildAt(i));
+                }
                 DisplayMetrics dm = getResources().getDisplayMetrics();
                 int cw = v.getWidth() > 0 ? v.getWidth() - l - r : dm.widthPixels - l - r;
                 int ch = v.getHeight() > 0 ? v.getHeight() - t - b : dm.heightPixels - t - b;
@@ -356,6 +369,23 @@ public class MainActivity extends Activity implements GameView.Listener {
                 return insets;
             }
         });
+        root.setOnHierarchyChangeListener(new ViewGroup.OnHierarchyChangeListener() {
+            @Override
+            public void onChildViewAdded(View parent, View child) {
+                applySafePadding(child);
+            }
+
+            @Override
+            public void onChildViewRemoved(View parent, View child) {
+            }
+        });
+    }
+
+    private void applySafePadding(View child) {
+        if (child != gameContainer) {
+            child.setPadding(safeInsets.left, safeInsets.top, safeInsets.right,
+                    safeInsets.bottom);
+        }
     }
 
     // ------------------------------------------------------------- UI helpers
@@ -366,19 +396,19 @@ public class MainActivity extends Activity implements GameView.Listener {
 
     private StateListDrawable makeButtonBackground() {
         GradientDrawable disabled = new GradientDrawable();
-        disabled.setColor(0xFF333333);
-        disabled.setStroke(dp(1), 0xFF666666);
-        disabled.setCornerRadius(dp(6));
+        disabled.setColor(UiStyle.SURFACE_DISABLED);
+        disabled.setStroke(dp(1), UiStyle.BORDER_DIM);
+        disabled.setCornerRadius(dp(UiStyle.RADIUS_DP));
 
         GradientDrawable pressed = new GradientDrawable();
-        pressed.setColor(COLOR_ACCENT);
-        pressed.setStroke(dp(2), COLOR_WHITE);
-        pressed.setCornerRadius(dp(6));
+        pressed.setColor(UiStyle.ACCENT);
+        pressed.setStroke(dp(2), UiStyle.TEXT);
+        pressed.setCornerRadius(dp(UiStyle.RADIUS_DP));
 
         GradientDrawable normal = new GradientDrawable();
-        normal.setColor(0xFF2F2F2F);
-        normal.setStroke(dp(1), COLOR_WHITE);
-        normal.setCornerRadius(dp(6));
+        normal.setColor(UiStyle.SURFACE);
+        normal.setStroke(dp(UiStyle.STROKE_DP), UiStyle.BORDER);
+        normal.setCornerRadius(dp(UiStyle.RADIUS_DP));
 
         StateListDrawable states = new StateListDrawable();
         states.addState(new int[]{-android.R.attr.state_enabled}, disabled);
@@ -396,7 +426,7 @@ public class MainActivity extends Activity implements GameView.Listener {
                         new int[]{-android.R.attr.state_enabled},
                         new int[]{}
                 },
-                new int[]{0xFF777777, COLOR_WHITE}));
+                new int[]{UiStyle.TEXT_DISABLED, UiStyle.TEXT}));
         b.setTextSize(18f);
         b.setTypeface(Typeface.create(Typeface.SERIF, Typeface.BOLD));
         b.setBackground(makeButtonBackground());
@@ -480,7 +510,7 @@ public class MainActivity extends Activity implements GameView.Listener {
             col.addView(iv, lp);
         }
 
-        Button newGame = addButton(col, "Neues Spiel", 280, 44, 2);
+        Button newGame = addButton(col, "Neues Spiel", 280, 44, 1);
         newGame.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -488,7 +518,7 @@ public class MainActivity extends Activity implements GameView.Listener {
             }
         });
 
-        menuLoadButton = addButton(col, "Laden", 280, 44, 2);
+        menuLoadButton = addButton(col, "Laden", 280, 44, 1);
         menuLoadButton.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -496,7 +526,15 @@ public class MainActivity extends Activity implements GameView.Listener {
             }
         });
 
-        Button help = addButton(col, "Hilfe", 280, 44, 2);
+        Button settings = addButton(col, "Einstellungen", 280, 44, 1);
+        settings.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showSettings();
+            }
+        });
+
+        Button help = addButton(col, "Hilfe", 280, 44, 1);
         help.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -504,7 +542,7 @@ public class MainActivity extends Activity implements GameView.Listener {
             }
         });
 
-        Button credits = addButton(col, "Credits", 280, 44, 2);
+        Button credits = addButton(col, "Credits", 280, 44, 1);
         credits.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -512,7 +550,7 @@ public class MainActivity extends Activity implements GameView.Listener {
             }
         });
 
-        Button crashReports = addButton(col, "Absturzberichte", 280, 44, 2);
+        Button crashReports = addButton(col, "Absturzberichte", 280, 44, 1);
         crashReports.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -520,7 +558,7 @@ public class MainActivity extends Activity implements GameView.Listener {
             }
         });
 
-        Button exit = addButton(col, "Beenden", 280, 44, 2);
+        Button exit = addButton(col, "Beenden", 280, 44, 1);
         exit.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -735,15 +773,22 @@ public class MainActivity extends Activity implements GameView.Listener {
                 loadFromPause();
             }
         });
-        Button help = addGridButton(row2, "Hilfe");
+        Button settings = addGridButton(row2, "Einstellungen");
+        settings.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showSettings();
+            }
+        });
+
+        LinearLayout row3 = addGridRow(col);
+        Button help = addGridButton(row3, "Hilfe");
         help.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 showHelp();
             }
         });
-
-        LinearLayout row3 = addGridRow(col);
         Button credits = addGridButton(row3, "Credits");
         credits.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -751,20 +796,13 @@ public class MainActivity extends Activity implements GameView.Listener {
                 showCredits();
             }
         });
-        Button mainMenu = addGridButton(row3, "Zum Hauptmenü");
+
+        LinearLayout row4 = addGridRow(col);
+        Button mainMenu = addGridButton(row4, "Zum Hauptmenü");
         mainMenu.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 goToMainMenuFromPause();
-            }
-        });
-
-        LinearLayout row4 = addGridRow(col);
-        pauseLightButton = addGridButton(row4, lightingLabel());
-        pauseLightButton.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                toggleLighting();
             }
         });
         Button exit = addGridButton(row4, "Beenden");
@@ -775,37 +813,93 @@ public class MainActivity extends Activity implements GameView.Listener {
             }
         });
 
-        LinearLayout row5 = addGridRow(col);
-        pauseShaderButton = addGridButton(row5, shaderLabel());
-        pauseShaderButton.setEnabled(shaderSupported);
-        pauseShaderButton.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                toggleShader();
-            }
-        });
-        pausePixelGridButton = addGridButton(row5, pixelGridLabel());
-        pausePixelGridButton.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                togglePixelGrid();
-            }
-        });
-
-        LinearLayout row6 = addGridRow(col);
-        pauseRenderDebugButton = addGridButton(row6, renderDebugLabel());
-        pauseRenderDebugButton.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                toggleRenderDebug();
-            }
-        });
-
         scroll.addView(col, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         overlay.addView(scroll, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         return overlay;
+    }
+
+    /** Alle UI-Einstellungen; erreichbar aus Haupt- und Pausenmenue. */
+    private View buildSettingsOverlay() {
+        ScrollView scroll = new ScrollView(this);
+        scroll.setBackgroundColor(COLOR_BG);
+        scroll.setFillViewport(true);
+        scroll.setClickable(true);
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setGravity(Gravity.CENTER);
+        col.setPadding(dp(12), dp(8), dp(12), dp(8));
+
+        TextView title = createText("Einstellungen", 24f, UiStyle.GOLD, true, true);
+        title.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        titleLp.setMargins(0, 0, 0, dp(8));
+        col.addView(title, titleLp);
+
+        settingsLightButton = addButton(col, lightingLabel(), 320, 46, 3);
+        settingsLightButton.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                toggleLighting();
+            }
+        });
+        settingsShaderButton = addButton(col, shaderLabel(), 320, 46, 3);
+        settingsShaderButton.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                toggleShader();
+                updateSettingsLabels();
+            }
+        });
+        settingsPixelGridButton = addButton(col, pixelGridLabel(), 320, 46, 3);
+        settingsPixelGridButton.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                togglePixelGrid();
+                updateSettingsLabels();
+            }
+        });
+        settingsRenderDebugButton = addButton(col, renderDebugLabel(), 320, 46, 3);
+        settingsRenderDebugButton.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                toggleRenderDebug();
+            }
+        });
+        Button back = addButton(col, "Zurück", 320, 46, 10);
+        back.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                closeSettings();
+            }
+        });
+
+        scroll.addView(col, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        return scroll;
+    }
+
+    private void showSettings() {
+        if (settingsOverlay != null) {
+            return;
+        }
+        settingsOverlay = buildSettingsOverlay();
+        updateSettingsLabels();
+        root.addView(settingsOverlay, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    private void closeSettings() {
+        if (settingsOverlay != null) {
+            root.removeView(settingsOverlay);
+            settingsOverlay = null;
+            settingsLightButton = null;
+            settingsShaderButton = null;
+            settingsPixelGridButton = null;
+            settingsRenderDebugButton = null;
+        }
     }
 
     private LinearLayout addGridRow(LinearLayout parent) {
@@ -922,7 +1016,7 @@ public class MainActivity extends Activity implements GameView.Listener {
         if (helpOverlay != null) {
             return;
         }
-        View v = buildTextOverlay(HELP_TEXT, COLOR_ACCENT, 15);
+        View v = buildTextOverlay(HELP_TEXT, COLOR_BG, 15);
         Button close = findCloseButton(v);
         close.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -1221,38 +1315,8 @@ public class MainActivity extends Activity implements GameView.Listener {
         }
     }
 
-    private StateListDrawable makeInventoryButtonBackground() {
-        GradientDrawable disabled = new GradientDrawable();
-        disabled.setColor(0xFF241D16);
-        disabled.setStroke(dp(1), 0xFF5A4A33);
-        disabled.setCornerRadius(dp(8));
-
-        GradientDrawable pressed = new GradientDrawable();
-        pressed.setColor(0xFF7A5627);
-        pressed.setStroke(dp(2), 0xFFFFE2A8);
-        pressed.setCornerRadius(dp(8));
-
-        GradientDrawable normal = new GradientDrawable();
-        normal.setColor(0xFF3A2A1B);
-        normal.setStroke(dp(1), COLOR_INV_GOLD);
-        normal.setCornerRadius(dp(8));
-
-        StateListDrawable states = new StateListDrawable();
-        states.addState(new int[]{-android.R.attr.state_enabled}, disabled);
-        states.addState(new int[]{android.R.attr.state_pressed}, pressed);
-        states.addState(new int[]{}, normal);
-        return states;
-    }
-
     private Button createInventoryButton(String text) {
         Button b = createButton(text);
-        b.setTextColor(new ColorStateList(
-                new int[][]{
-                        new int[]{-android.R.attr.state_enabled},
-                        new int[]{}
-                },
-                new int[]{0xFF777777, COLOR_INV_CREAM}));
-        b.setBackground(makeInventoryButtonBackground());
         b.setPadding(dp(4), 0, dp(4), 0);
         b.setGravity(Gravity.CENTER);
         return b;
@@ -1409,8 +1473,8 @@ public class MainActivity extends Activity implements GameView.Listener {
         if (inventoryPanel == null) {
             return;
         }
-        int contentW = root.getWidth() - root.getPaddingLeft() - root.getPaddingRight();
-        int contentH = root.getHeight() - root.getPaddingTop() - root.getPaddingBottom();
+        int contentW = root.getWidth() - safeInsets.left - safeInsets.right;
+        int contentH = root.getHeight() - safeInsets.top - safeInsets.bottom;
         if (contentW <= 0 || contentH <= 0) {
             DisplayMetrics dm = getResources().getDisplayMetrics();
             contentW = dm.widthPixels;
@@ -1427,8 +1491,8 @@ public class MainActivity extends Activity implements GameView.Listener {
     }
 
     private InventoryLayout computeInventoryLayout() {
-        int contentW = root.getWidth() - root.getPaddingLeft() - root.getPaddingRight();
-        int contentH = root.getHeight() - root.getPaddingTop() - root.getPaddingBottom();
+        int contentW = root.getWidth() - safeInsets.left - safeInsets.right;
+        int contentH = root.getHeight() - safeInsets.top - safeInsets.bottom;
         if (contentW <= 0 || contentH <= 0) {
             DisplayMetrics dm = getResources().getDisplayMetrics();
             contentW = dm.widthPixels;
@@ -1556,7 +1620,7 @@ public class MainActivity extends Activity implements GameView.Listener {
             View placeholder = new View(this);
             GradientDrawable pbg = new GradientDrawable();
             pbg.setShape(GradientDrawable.OVAL);
-            pbg.setColor(0xFF241C14);
+            pbg.setColor(UiStyle.SURFACE_DISABLED);
             pbg.setStroke(dp(1), 0x887A5A33);
             placeholder.setBackground(pbg);
             top.addView(placeholder, new LinearLayout.LayoutParams(
@@ -2009,8 +2073,8 @@ public class MainActivity extends Activity implements GameView.Listener {
         if (gameView != null) {
             gameView.setLightingEnabled(lightingEnabled);
         }
-        if (pauseLightButton != null) {
-            pauseLightButton.setText(lightingLabel());
+        if (settingsLightButton != null) {
+            settingsLightButton.setText(lightingLabel());
         }
     }
 
@@ -2027,7 +2091,7 @@ public class MainActivity extends Activity implements GameView.Listener {
         shaderFailureReason = reason == null ? "" : reason;
         CrashReporter.breadcrumb("GL-Fehler: " + shaderFailureReason);
         applyShaderMode();
-        updatePauseToggleLabels();
+        updateSettingsLabels();
         if (gameView != null) {
             gameView.invalidate();
         }
@@ -2051,19 +2115,19 @@ public class MainActivity extends Activity implements GameView.Listener {
         return pixelGridEnabled ? "Pixelgrid: An" : "Pixelgrid: Aus";
     }
 
-    private void updatePauseToggleLabels() {
-        if (pauseLightButton != null) {
-            pauseLightButton.setText(lightingLabel());
+    private void updateSettingsLabels() {
+        if (settingsLightButton != null) {
+            settingsLightButton.setText(lightingLabel());
         }
-        if (pauseShaderButton != null) {
-            pauseShaderButton.setText(shaderLabel());
-            pauseShaderButton.setEnabled(shaderSupported);
+        if (settingsShaderButton != null) {
+            settingsShaderButton.setText(shaderLabel());
+            settingsShaderButton.setEnabled(shaderSupported);
         }
-        if (pausePixelGridButton != null) {
-            pausePixelGridButton.setText(pixelGridLabel());
+        if (settingsPixelGridButton != null) {
+            settingsPixelGridButton.setText(pixelGridLabel());
         }
-        if (pauseRenderDebugButton != null) {
-            pauseRenderDebugButton.setText(renderDebugLabel());
+        if (settingsRenderDebugButton != null) {
+            settingsRenderDebugButton.setText(renderDebugLabel());
         }
     }
 
@@ -2080,8 +2144,8 @@ public class MainActivity extends Activity implements GameView.Listener {
             gameView.setRenderDebugEnabled(renderDebugEnabled);
             gameView.invalidate();
         }
-        if (pauseRenderDebugButton != null) {
-            pauseRenderDebugButton.setText(renderDebugLabel());
+        if (settingsRenderDebugButton != null) {
+            settingsRenderDebugButton.setText(renderDebugLabel());
         }
     }
 
@@ -2365,7 +2429,7 @@ public class MainActivity extends Activity implements GameView.Listener {
             }
         }
         applyRenderDebugInfo();
-        updatePauseToggleLabels();
+        updateSettingsLabels();
     }
 
     private void toggleShader() {
@@ -2426,6 +2490,7 @@ public class MainActivity extends Activity implements GameView.Listener {
     }
 
     private void removePauseOverlay() {
+        closeSettings();
         if (pauseOverlay != null && pauseOverlay.getParent() != null) {
             root.removeView(pauseOverlay);
         }
@@ -2668,11 +2733,6 @@ public class MainActivity extends Activity implements GameView.Listener {
         }
     }
 
-    @Override
-    public void onLightingToggleRequested() {
-        toggleLighting();
-    }
-
     // ---------------------------------------------------------------- input
 
     @Override
@@ -2685,6 +2745,15 @@ public class MainActivity extends Activity implements GameView.Listener {
                     toggleLighting();
                 }
                 return true;
+            }
+            if (settingsOverlay != null) {
+                if (keyCode == KeyEvent.KEYCODE_ESCAPE) {
+                    if (action == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+                        closeSettings();
+                    }
+                    return true;
+                }
+                return super.dispatchKeyEvent(event);
             }
             if (inventoryOpen) {
                 if (action == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0
@@ -2935,6 +3004,10 @@ public class MainActivity extends Activity implements GameView.Listener {
 
     @Override
     public void onBackPressed() {
+        if (settingsOverlay != null) {
+            closeSettings();
+            return;
+        }
         if (inventoryOpen) {
             closeInventoryAndResume();
             return;
@@ -2968,8 +3041,30 @@ public class MainActivity extends Activity implements GameView.Listener {
         exitApp();
     }
 
+    /** Randlos auch unter dem Kamera-Cutout; Systemleisten ausgeblendet. */
+    @SuppressWarnings("deprecation")
     private void hideSystemUi() {
-        View decor = getWindow().getDecorView();
+        Window window = getWindow();
+        if (Build.VERSION.SDK_INT >= 28) {
+            WindowManager.LayoutParams lp = window.getAttributes();
+            int mode = Build.VERSION.SDK_INT >= 30
+                    ? WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                    : WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            if (lp.layoutInDisplayCutoutMode != mode) {
+                lp.layoutInDisplayCutoutMode = mode;
+                window.setAttributes(lp);
+            }
+        }
+        View decor = window.getDecorView();
+        if (Build.VERSION.SDK_INT >= 30) {
+            window.setDecorFitsSystemWindows(false);
+            WindowInsetsController insetsController = decor.getWindowInsetsController();
+            if (insetsController != null) {
+                insetsController.setSystemBarsBehavior(
+                        WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                insetsController.hide(WindowInsets.Type.systemBars());
+            }
+        }
         decor.setSystemUiVisibility(
                 View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
                         | View.SYSTEM_UI_FLAG_FULLSCREEN

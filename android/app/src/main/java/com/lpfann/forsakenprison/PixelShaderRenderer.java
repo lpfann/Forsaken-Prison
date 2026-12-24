@@ -25,15 +25,14 @@ import javax.microedition.khronos.opengles.GL10;
  * zwei external-OES SurfaceTextures -> Basis-Blitt in die Low-Res-Szene ->
  * GPU-Beleuchtung (Lightmap-FBO mit DST_OUT-Cutouts, premultipliziertes
  * Composite, additive Masken/Glows) -> Overlay-Blitt premultipliziert über
- * die beleuchtete Szene -> Bright-Pass (halbe Auflösung) -> separabler
- * 5-Tap-Gauß-Blur (2 Iterationen) -> Composite in Szenenauflösung ->
+ * die beleuchtete Szene -> Composite in Szenenauflösung ->
  * Default-Framebuffer mit Nearest-Upscale, optionalem Post-FX (Farb-Grade,
- * Bloom, Vignette, Filmkorn, Niedrig-HP-Rand) und Pixelgrid. Kein
+ * Vignette, Filmkorn, Niedrig-HP-Rand) und Pixelgrid. Kein
  * Software-Welt-Bitmap-Upload mehr; Masken werden einmalig als Texturen
  * gecacht (LRU, Bitmap-Identität).
  *
  * <p>Bei ausgeschalteter Beleuchtung (postFx=false) werden weder GPU-Licht
- * noch Grade/Bloom/Vignette/Korn/Niedrig-HP angewandt; nur Basis+Overlay,
+ * noch Grade/Vignette/Korn/Niedrig-HP angewandt; nur Basis+Overlay,
  * Nearest-Upscale und optional das Pixelgrid.
  */
 public final class PixelShaderRenderer implements GLSurfaceView.Renderer {
@@ -44,10 +43,6 @@ public final class PixelShaderRenderer implements GLSurfaceView.Renderer {
 
     private static final String TAG = "ForsakenPrison";
 
-    static final float BLOOM_THRESHOLD = 0.55f;
-    static final float BLOOM_KNEE = 0.90f;
-    static final float BLOOM_STRENGTH = 0.40f;
-    static final int BLUR_ITERATIONS = 2;
     static final int MAX_BITMAP_TEXTURES = 96;
 
     private static final float[] QUAD = {
@@ -68,60 +63,22 @@ public final class PixelShaderRenderer implements GLSurfaceView.Renderer {
                     + "    gl_Position = vec4(aPos, 0.0, 1.0);\n"
                     + "}\n";
 
-    private static final String BRIGHT_FRAG_SRC =
-            "#version 300 es\n"
-                    + "precision mediump float;\n"
-                    + "uniform sampler2D uScene;\n"
-                    + "uniform float uThreshold;\n"
-                    + "uniform float uKnee;\n"
-                    + "in highp vec2 vUv;\n"
-                    + "out vec4 fragColor;\n"
-                    + "void main() {\n"
-                    + "    vec3 c = texture(uScene, vUv).rgb;\n"
-                    + "    float l = dot(c, vec3(0.2126, 0.7152, 0.0722));\n"
-                    + "    float k = smoothstep(uThreshold, uKnee, l);\n"
-                    + "    fragColor = vec4(c * k, 1.0);\n"
-                    + "}\n";
-
-    // Blur liest FBO-Texturen: FBO-Zeile 0 liegt unten, daher v spiegeln,
-    // damit die Quelle top-origin bleibt.
-    private static final String BLUR_FRAG_SRC =
-            "#version 300 es\n"
-                    + "precision mediump float;\n"
-                    + "uniform sampler2D uTex;\n"
-                    + "uniform highp vec2 uDir;\n"
-                    + "in highp vec2 vUv;\n"
-                    + "out vec4 fragColor;\n"
-                    + "void main() {\n"
-                    + "    highp vec2 uv = vec2(vUv.x, 1.0 - vUv.y);\n"
-                    + "    vec4 c = texture(uTex, uv) * 0.227027;\n"
-                    + "    c += (texture(uTex, uv + uDir * 1.3846154)\n"
-                    + "        + texture(uTex, uv - uDir * 1.3846154)) * 0.3162162;\n"
-                    + "    c += (texture(uTex, uv + uDir * 3.2307692)\n"
-                    + "        + texture(uTex, uv - uDir * 3.2307692)) * 0.0702703;\n"
-                    + "    fragColor = c;\n"
-                    + "}\n";
-
     // Composite läuft auf Szene-/Low-Res-Auflösung (nicht Vollbild): Grade,
-    // Bloom, Vignette und Niedrig-HP-Rand. Pixelgrid/Korn kommen im Upscale.
+    // Vignette und Niedrig-HP-Rand. Pixelgrid/Korn kommen im Upscale.
     private static final String COMPOSITE_FRAG_SRC =
             "#version 300 es\n"
                     + "precision mediump float;\n"
                     + "uniform sampler2D uScene;\n"
-                    + "uniform sampler2D uBloom;\n"
                     + "uniform vec2 uSceneSize;\n"
                     + "uniform float uLowHp;\n"
-                    + "uniform float uBloomStrength;\n"
                     + "in highp vec2 vUv;\n"
                     + "out vec4 fragColor;\n"
                     + "void main() {\n"
                     + "    highp vec2 uv = vUv;\n"
                     + "    vec3 col = texture(uScene, uv).rgb;\n"
-                    + "    vec3 bloom = texture(uBloom, vec2(uv.x, 1.0 - uv.y)).rgb;\n"
                     + "    col = (col - 0.5) * 1.04 + 0.5;\n"
                     + "    float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));\n"
                     + "    col = mix(vec3(luma), col, 1.06);\n"
-                    + "    col += bloom * uBloomStrength * vec3(1.0, 0.94, 0.86);\n"
                     + "    col = clamp(col, 0.0, 1.0);\n"
                     + "    float aspect = uSceneSize.x / max(1.0, uSceneSize.y);\n"
                     + "    vec2 q = uv - 0.5;\n"
@@ -274,8 +231,6 @@ public final class PixelShaderRenderer implements GLSurfaceView.Renderer {
 
     private int sceneW = -1;
     private int sceneH = -1;
-    private int bloomW = 1;
-    private int bloomH = 1;
 
     private int quadVao;
     private int quadVbo;
@@ -288,10 +243,6 @@ public final class PixelShaderRenderer implements GLSurfaceView.Renderer {
     private int lightmapFbo;
     private int lightmapW = -1;
     private int lightmapH = -1;
-    private int bloomTexA;
-    private int bloomTexB;
-    private int bloomFboA;
-    private int bloomFboB;
     private int postTex;
     private int postFbo;
 
@@ -313,21 +264,12 @@ public final class PixelShaderRenderer implements GLSurfaceView.Renderer {
     private int lightmapProg;
     private int uLightmapTex;
 
-    private int brightProg;
-    private int blurProg;
     private int compositeProg;
     private int upscaleProg;
 
-    private int uBrightScene;
-    private int uBrightThreshold;
-    private int uBrightKnee;
-    private int uBlurTex;
-    private int uBlurDir;
     private int uCompScene;
-    private int uCompBloom;
     private int uCompSceneSize;
     private int uCompLowHp;
-    private int uCompBloomStrength;
     private int uUpTex;
     private int uUpSceneSize;
     private int uUpResolution;
@@ -470,14 +412,8 @@ public final class PixelShaderRenderer implements GLSurfaceView.Renderer {
         uSpriteAlpha = -1;
         lightmapProg = 0;
         uLightmapTex = -1;
-        bloomTexA = 0;
-        bloomTexB = 0;
-        bloomFboA = 0;
-        bloomFboB = 0;
         postTex = 0;
         postFbo = 0;
-        brightProg = 0;
-        blurProg = 0;
         compositeProg = 0;
         upscaleProg = 0;
         quadVao = 0;
@@ -510,8 +446,6 @@ public final class PixelShaderRenderer implements GLSurfaceView.Renderer {
             GLES30.glDeleteShader(spriteVs);
             return false;
         }
-        brightProg = linkProgram(vs, BRIGHT_FRAG_SRC, "bright");
-        blurProg = linkProgram(vs, BLUR_FRAG_SRC, "blur");
         compositeProg = linkProgram(vs, COMPOSITE_FRAG_SRC, "composite");
         upscaleProg = linkProgram(vs, UPSCALE_FRAG_SRC, "upscale");
         spriteProg = linkProgram(spriteVs, SPRITE_FRAG_SRC, "sprite");
@@ -519,8 +453,8 @@ public final class PixelShaderRenderer implements GLSurfaceView.Renderer {
                 "lightmap-composite");
         GLES30.glDeleteShader(vs);
         GLES30.glDeleteShader(spriteVs);
-        if (brightProg == 0 || blurProg == 0 || compositeProg == 0
-                || upscaleProg == 0 || spriteProg == 0 || lightmapProg == 0) {
+        if (compositeProg == 0
+                ||upscaleProg == 0 || spriteProg == 0 || lightmapProg == 0) {
             fail("shader program link failed");
             return false;
         }
@@ -571,41 +505,12 @@ public final class PixelShaderRenderer implements GLSurfaceView.Renderer {
             GLES30.glUniform1i(uLightmapTex, 0);
         }
 
-        uBrightScene = GLES30.glGetUniformLocation(brightProg, "uScene");
-        uBrightThreshold = GLES30.glGetUniformLocation(brightProg, "uThreshold");
-        uBrightKnee = GLES30.glGetUniformLocation(brightProg, "uKnee");
-        GLES30.glUseProgram(brightProg);
-        if (uBrightScene >= 0) {
-            GLES30.glUniform1i(uBrightScene, 0);
-        }
-        if (uBrightThreshold >= 0) {
-            GLES30.glUniform1f(uBrightThreshold, BLOOM_THRESHOLD);
-        }
-        if (uBrightKnee >= 0) {
-            GLES30.glUniform1f(uBrightKnee, BLOOM_KNEE);
-        }
-
-        uBlurTex = GLES30.glGetUniformLocation(blurProg, "uTex");
-        uBlurDir = GLES30.glGetUniformLocation(blurProg, "uDir");
-        GLES30.glUseProgram(blurProg);
-        if (uBlurTex >= 0) {
-            GLES30.glUniform1i(uBlurTex, 0);
-        }
-
         uCompScene = GLES30.glGetUniformLocation(compositeProg, "uScene");
-        uCompBloom = GLES30.glGetUniformLocation(compositeProg, "uBloom");
         uCompSceneSize = GLES30.glGetUniformLocation(compositeProg, "uSceneSize");
         uCompLowHp = GLES30.glGetUniformLocation(compositeProg, "uLowHp");
-        uCompBloomStrength = GLES30.glGetUniformLocation(compositeProg, "uBloomStrength");
         GLES30.glUseProgram(compositeProg);
         if (uCompScene >= 0) {
             GLES30.glUniform1i(uCompScene, 0);
-        }
-        if (uCompBloom >= 0) {
-            GLES30.glUniform1i(uCompBloom, 1);
-        }
-        if (uCompBloomStrength >= 0) {
-            GLES30.glUniform1f(uCompBloomStrength, BLOOM_STRENGTH);
         }
 
         uUpTex = GLES30.glGetUniformLocation(upscaleProg, "uTex");
@@ -820,11 +725,6 @@ public final class PixelShaderRenderer implements GLSurfaceView.Renderer {
             if (newFrame) {
                 if (lastPostFx) {
                     long postStartNs = debug ? System.nanoTime() : 0L;
-                    renderBloom();
-                    if (failed) {
-                        clearBlack();
-                        return;
-                    }
                     renderPost();
                     if (failed) {
                         clearBlack();
@@ -1049,14 +949,6 @@ public final class PixelShaderRenderer implements GLSurfaceView.Renderer {
             lightmapProg = 0;
         }
         uLightmapTex = -1;
-        if (brightProg != 0) {
-            GLES30.glDeleteProgram(brightProg);
-            brightProg = 0;
-        }
-        if (blurProg != 0) {
-            GLES30.glDeleteProgram(blurProg);
-            blurProg = 0;
-        }
         if (compositeProg != 0) {
             GLES30.glDeleteProgram(compositeProg);
             compositeProg = 0;
@@ -1093,8 +985,6 @@ public final class PixelShaderRenderer implements GLSurfaceView.Renderer {
         deleteSceneResources();
         sceneW = w;
         sceneH = h;
-        bloomW = ShaderPipelineMath.halfRes(w);
-        bloomH = ShaderPipelineMath.halfRes(h);
         haveFrame = false;
 
         sceneTex = createTexture(w, h, true);
@@ -1110,33 +1000,9 @@ public final class PixelShaderRenderer implements GLSurfaceView.Renderer {
             fail("scene FBO incomplete");
             return;
         }
-        bloomTexA = createTexture(bloomW, bloomH, false);
-        bloomTexB = createTexture(bloomW, bloomH, false);
         postTex = createTexture(w, h, true);
 
         int[] fbo = new int[1];
-        GLES30.glGenFramebuffers(1, fbo, 0);
-        bloomFboA = fbo[0];
-        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, bloomFboA);
-        GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0,
-                GLES30.GL_TEXTURE_2D, bloomTexA, 0);
-        if (GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER)
-                != GLES30.GL_FRAMEBUFFER_COMPLETE) {
-            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0);
-            fail("bloom FBO A incomplete");
-            return;
-        }
-        GLES30.glGenFramebuffers(1, fbo, 0);
-        bloomFboB = fbo[0];
-        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, bloomFboB);
-        GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0,
-                GLES30.GL_TEXTURE_2D, bloomTexB, 0);
-        if (GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER)
-                != GLES30.GL_FRAMEBUFFER_COMPLETE) {
-            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0);
-            fail("bloom FBO B incomplete");
-            return;
-        }
         GLES30.glGenFramebuffers(1, fbo, 0);
         postFbo = fbo[0];
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, postFbo);
@@ -1160,25 +1026,9 @@ public final class PixelShaderRenderer implements GLSurfaceView.Renderer {
             GLES30.glDeleteFramebuffers(1, new int[]{sceneFbo}, 0);
             sceneFbo = 0;
         }
-        if (bloomTexA != 0) {
-            GLES30.glDeleteTextures(1, new int[]{bloomTexA}, 0);
-            bloomTexA = 0;
-        }
-        if (bloomTexB != 0) {
-            GLES30.glDeleteTextures(1, new int[]{bloomTexB}, 0);
-            bloomTexB = 0;
-        }
         if (postTex != 0) {
             GLES30.glDeleteTextures(1, new int[]{postTex}, 0);
             postTex = 0;
-        }
-        if (bloomFboA != 0) {
-            GLES30.glDeleteFramebuffers(1, new int[]{bloomFboA}, 0);
-            bloomFboA = 0;
-        }
-        if (bloomFboB != 0) {
-            GLES30.glDeleteFramebuffers(1, new int[]{bloomFboB}, 0);
-            bloomFboB = 0;
         }
         if (postFbo != 0) {
             GLES30.glDeleteFramebuffers(1, new int[]{postFbo}, 0);
@@ -1459,51 +1309,8 @@ public final class PixelShaderRenderer implements GLSurfaceView.Renderer {
         }
     }
 
-    private void renderBloom() {
-        if (failed || sceneTex == 0 || bloomFboA == 0 || bloomFboB == 0) {
-            return;
-        }
-        GLES30.glDisable(GLES30.GL_BLEND);
-        GLES30.glDisable(GLES30.GL_DEPTH_TEST);
-        GLES30.glDisable(GLES30.GL_CULL_FACE);
-        GLES30.glDisable(GLES30.GL_SCISSOR_TEST);
-        GLES30.glColorMask(true, true, true, true);
-
-        // 1) Bright-Pass: Szene -> bloomA (halbe Auflösung)
-        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, bloomFboA);
-        GLES30.glViewport(0, 0, bloomW, bloomH);
-        GLES30.glUseProgram(brightProg);
-        GLES30.glActiveTexture(GLES30.GL_TEXTURE0);
-        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, sceneTex);
-        drawQuad();
-
-        // 2) Separabler Gauß-Blur, 2 Iterationen
-        GLES30.glUseProgram(blurProg);
-        for (int i = 0; i < BLUR_ITERATIONS; i++) {
-            // horizontal: bloomA -> bloomB
-            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, bloomFboB);
-            GLES30.glViewport(0, 0, bloomW, bloomH);
-            GLES30.glActiveTexture(GLES30.GL_TEXTURE0);
-            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, bloomTexA);
-            if (uBlurDir >= 0) {
-                GLES30.glUniform2f(uBlurDir, 1f / bloomW, 0f);
-            }
-            drawQuad();
-            // vertikal: bloomB -> bloomA
-            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, bloomFboA);
-            GLES30.glViewport(0, 0, bloomW, bloomH);
-            GLES30.glActiveTexture(GLES30.GL_TEXTURE0);
-            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, bloomTexB);
-            if (uBlurDir >= 0) {
-                GLES30.glUniform2f(uBlurDir, 0f, 1f / bloomH);
-            }
-            drawQuad();
-        }
-        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0);
-    }
-
     private void renderPost() {
-        if (failed || compositeProg == 0 || sceneTex == 0 || bloomTexA == 0
+        if (failed || compositeProg == 0 || sceneTex == 0
                 || postFbo == 0 || postTex == 0) {
             return;
         }
@@ -1518,8 +1325,6 @@ public final class PixelShaderRenderer implements GLSurfaceView.Renderer {
         GLES30.glUseProgram(compositeProg);
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0);
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, sceneTex);
-        GLES30.glActiveTexture(GLES30.GL_TEXTURE1);
-        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, bloomTexA);
         if (uCompSceneSize >= 0) {
             GLES30.glUniform2f(uCompSceneSize, sceneW, sceneH);
         }
@@ -1527,9 +1332,6 @@ public final class PixelShaderRenderer implements GLSurfaceView.Renderer {
             GLES30.glUniform1f(uCompLowHp, lastLowHp);
         }
         drawQuad();
-        GLES30.glActiveTexture(GLES30.GL_TEXTURE1);
-        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0);
-        GLES30.glActiveTexture(GLES30.GL_TEXTURE0);
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0);
     }
 

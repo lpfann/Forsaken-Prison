@@ -2,7 +2,7 @@ package com.lpfann.forsakenprison;
 
 /**
  * Reine Java-Helfer für die optionale GPU-Pixel-Pipeline: Größe des
- * Low-Res-Weltpuffers, Bloom-Halbauflösung und Niedrig-HP-Intensität.
+ * Low-Res-Weltpuffers und Niedrig-HP-Intensität.
  * Android-frei und unit-testbar.
  */
 public final class ShaderPipelineMath {
@@ -31,11 +31,6 @@ public final class ShaderPipelineMath {
             return 1;
         }
         return (int) Math.ceil(worldH);
-    }
-
-    /** Halb-Auflösung für den Bloom-Pass (mindestens 1 Pixel). */
-    public static int halfRes(int size) {
-        return Math.max(1, size / 2);
     }
 
     /**

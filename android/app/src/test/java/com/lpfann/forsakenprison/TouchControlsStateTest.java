@@ -163,7 +163,7 @@ public class TouchControlsStateTest {
 
     @Test
     public void inventoryButtonSitsLeftOfMenuWithoutOverlap() {
-        assertEquals(state.getLightLeft(), state.getTopRightLeft(), 0.001f);
+        assertEquals(state.getInventoryLeft(), state.getTopRightLeft(), 0.001f);
         assertEquals(state.getMenuLeft() - 8f * 2f, state.getInventoryRight(), 0.001f);
         assertTrue(state.getInventoryLeft() < state.getInventoryRight());
         assertTrue(state.getInventoryRight() < state.getMenuLeft());
@@ -185,30 +185,6 @@ public class TouchControlsStateTest {
     }
 
     @Test
-    public void lightButtonSitsLeftOfInventoryWithGapAndToggles() {
-        assertEquals(state.getInventoryLeft() - 8f * 2f, state.getLightRight(), 0.001f);
-        assertEquals(state.getLightRight() - state.getLightLeft(),
-                state.getInventoryRight() - state.getInventoryLeft(), 0.001f);
-        assertTrue(state.getLightLeft() < state.getLightRight());
-        assertTrue(state.getLightRight() < state.getInventoryLeft());
-        assertEquals(state.getMenuTop(), state.getLightTop(), 0.001f);
-        assertEquals(state.getMenuBottom(), state.getLightBottom(), 0.001f);
-
-        float cx = (state.getLightLeft() + state.getLightRight()) / 2f;
-        float cy = (state.getLightTop() + state.getLightBottom()) / 2f;
-        assertEquals(TouchControlsState.Action.LIGHT, state.hitTestButton(cx, cy));
-        assertNull(state.hitTestButton((state.getLightRight() + state.getInventoryLeft()) / 2f, cy));
-
-        state.onPointerDown(21, cx, cy);
-        assertEquals(1, downActions.size());
-        assertEquals(TouchControlsState.Action.LIGHT, downActions.get(0));
-        assertTrue(state.isButtonPressed(TouchControlsState.Action.LIGHT));
-        state.onPointerUp(21, cx, cy);
-        assertFalse(state.isButtonPressed(TouchControlsState.Action.LIGHT));
-        assertEquals(TouchControlsState.Action.LIGHT, upActions.get(0));
-    }
-
-    @Test
     public void topRightGroupFitsWithoutOverlapAcrossDeviceViewports() {
         // {Breite, Höhe, Dichte, safeLeft, safeTop, safeRight, safeBottom}
         float[][] viewports = {
@@ -222,28 +198,23 @@ public class TouchControlsStateTest {
             float dp = vp[2];
             float w = vp[0];
             float h = vp[1];
-            assertTrue("Licht links außerhalb", s.getLightLeft() > 0f);
+            assertTrue("Gruppe links außerhalb", s.getInventoryLeft() > 0f);
             assertTrue("Gruppe rechts außerhalb", s.getMenuRight() <= w - vp[5] + 0.01f);
-            assertEquals(s.getLightTop(), s.getMenuTop(), 0.01f);
-            assertEquals(s.getLightBottom(), s.getMenuBottom(), 0.01f);
-            assertEquals(8f * dp, s.getInventoryLeft() - s.getLightRight(), 0.01f);
+            assertEquals(s.getInventoryTop(), s.getMenuTop(), 0.01f);
+            assertEquals(s.getInventoryBottom(), s.getMenuBottom(), 0.01f);
             assertEquals(8f * dp, s.getMenuLeft() - s.getInventoryRight(), 0.01f);
-            float wLight = s.getLightRight() - s.getLightLeft();
             float wInv = s.getInventoryRight() - s.getInventoryLeft();
             float wMenu = s.getMenuRight() - s.getMenuLeft();
-            assertTrue(wLight > 40f * dp);
-            assertEquals(wLight, wInv, 0.01f);
+            assertTrue(wInv > 40f * dp);
             assertEquals(wInv, wMenu, 0.01f);
             // Gruppen-Hitmittelpunkte dürfen sich nicht überlappen
-            float cy = (s.getLightTop() + s.getLightBottom()) / 2f;
-            assertEquals(TouchControlsState.Action.LIGHT,
-                    s.hitTestButton((s.getLightLeft() + s.getLightRight()) / 2f, cy));
+            float cy = (s.getMenuTop() + s.getMenuBottom()) / 2f;
             assertEquals(TouchControlsState.Action.INVENTORY,
                     s.hitTestButton((s.getInventoryLeft() + s.getInventoryRight()) / 2f, cy));
             assertEquals(TouchControlsState.Action.MENU,
                     s.hitTestButton((s.getMenuLeft() + s.getMenuRight()) / 2f, cy));
             // Oben rechts weit oberhalb des D-Pads
-            assertTrue(s.getLightBottom() < s.getDpadCy() - s.getDpadRadius());
+            assertTrue(s.getMenuBottom() < s.getDpadCy() - s.getDpadRadius());
             // HUD-/Log-Breite bleibt nutzbar (linker Rand + Mindestbreite)
             assertTrue(s.getTopRightLeft() >= 200f * dp);
             assertTrue(s.getMenuLeft() >= 2f * dp);

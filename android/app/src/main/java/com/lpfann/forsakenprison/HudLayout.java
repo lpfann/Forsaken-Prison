@@ -2,7 +2,8 @@ package com.lpfann.forsakenprison;
 
 /**
  * Reine Java-Helfer für das HUD-Layout (linke obere Ecke): großes Herz +
- * HP-Zeile + Gesundheitsbalken, darunter eine kompakte Sekundärzeile.
+ * HP-Zeile + Gesundheitsbalken, Levelabzeichen mit XP-Balken, darunter eine
+ * kompakte Sekundärzeile.
  * Alle Maße in Pixeln; die Skalierung erfolgt über {@code density}.
  */
 public final class HudLayout {
@@ -29,6 +30,13 @@ public final class HudLayout {
     public final float barTop;
     public final float barWidth;
     public final float barHeight;
+
+    public final float badgeLeft;
+    public final float badgeSize;
+    public final float xpLeft;
+    public final float xpTop;
+    public final float xpWidth;
+    public final float xpHeight;
 
     public final float secondaryTop;
     public final float secondaryHeight;
@@ -57,7 +65,13 @@ public final class HudLayout {
         this.barTop = this.heartTop + heartSize + rowGap;
         this.barWidth = Math.max(0f, width - padding * 2f);
         this.barHeight = barHeight;
-        this.secondaryTop = this.barTop + barHeight + rowGap;
+        this.xpHeight = barHeight * 2f;
+        this.badgeSize = this.xpHeight;
+        this.badgeLeft = left + padding;
+        this.xpTop = this.barTop + barHeight + rowGap;
+        this.xpLeft = this.badgeLeft + this.badgeSize + heroGap;
+        this.xpWidth = Math.max(0f, left + width - padding - this.xpLeft);
+        this.secondaryTop = this.xpTop + this.xpHeight + rowGap;
         this.secondaryHeight = secondaryHeight;
         this.secondaryCenterY = this.secondaryTop + secondaryHeight / 2f;
         this.secondaryTextSize = secondaryTextSize;

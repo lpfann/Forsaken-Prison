@@ -320,6 +320,11 @@ public final class Player extends NPC implements Attackble {
       this.mana = mana;
    }
 
+   /** XP-Schwelle, die Stufe {@code level} beendet; -1 ausserhalb der Tabelle. */
+   public int getLevelThreshold(int level) {
+      return level >= 1 && level <= levelups.length ? levelups[level - 1] : -1;
+   }
+
    /**
     *
     * @return
