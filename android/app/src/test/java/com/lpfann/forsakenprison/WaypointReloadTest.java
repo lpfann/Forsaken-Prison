@@ -33,6 +33,12 @@ public class WaypointReloadTest {
         WaypointTracker.save(sidecar, guide, model);
         MainModel loaded = (MainModel) AtomicSaveFile.readObject(save);
         ModelLifecycle.prepareForDisplay(loaded);
+        // Der Schlüssel kann zufällig in Sichtweite liegen; er gilt hier als unentdeckt.
+        for (NPC e : loaded.getEntities()) {
+            if (e instanceof Key) {
+                loaded.getUnseenFogofwar()[e.getY() / 40][e.getX() / 40] = true;
+            }
+        }
         WaypointGuide restored = new WaypointGuide();
         WaypointTracker.restore(sidecar, restored, loaded);
         WaypointTracker.update(restored, loaded, 0L);

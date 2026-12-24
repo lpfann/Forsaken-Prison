@@ -93,8 +93,8 @@ final class DungeonLayout {
    final List<Area> areas = new ArrayList<>();
    /** Die Bosshalle, {@code null} auf gewöhnlichen Ebenen. */
    Area bossArea;
-   private static final int HALL_WIDTH = 17;
-   private static final int HALL_HEIGHT = 12;
+   static final int HALL_WIDTH = 17;
+   static final int HALL_HEIGHT = 12;
    private final boolean[][] corridor;
    private final int width;
    private final int height;
@@ -105,7 +105,7 @@ final class DungeonLayout {
    private int cellBlocks;
    private boolean hallBuilt;
 
-   DungeonLayout(int width, int height, int level, Random random) {
+   DungeonLayout(int width, int height, int level, Biome biome, Random random) {
       this.width = width;
       this.height = height;
       this.random = random;
@@ -116,7 +116,12 @@ final class DungeonLayout {
       for (char[] row : map) {
          java.util.Arrays.fill(row, WAND);
       }
-      if (level > 0 && level % 5 == 0) {
+      boolean boss = level > 0 && level % 5 == 0;
+      if (biome != Biome.KERKER) {
+         BiomeLayout.build(this, biome, boss, random);
+         return;
+      }
+      if (boss) {
          bossFloor();
       } else {
          region(1, 1, width - 2, height - 2, 0);

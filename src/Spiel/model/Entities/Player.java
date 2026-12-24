@@ -1,5 +1,7 @@
 package Spiel.model.Entities;
 
+import Spiel.model.DungeonGenerator;
+import Spiel.model.Terrain;
 import Spiel.View.Observer;
 import Spiel.model.Entities.Items.*;
 import Spiel.model.Entities.Items.Armor.Armor;
@@ -97,6 +99,7 @@ public final class Player extends NPC implements Attackble {
       recentDamage = Math.max(0,
               recentDamage - damageLimit() * Math.max(0L, delta) / 1e9);
       tickTimers(Math.max(0L, delta) / 1e6);
+      tickTerrain(Math.max(0L, delta) / 1e6);
 
       if (up || down || left || right) {
          setWalking(true);
@@ -125,6 +128,99 @@ public final class Player extends NPC implements Attackble {
       }
 
       setRoom(findRoomLocation());
+   }
+
+   private transient double snare;
+   private transient double burnWait;
+   private transient int rootTile;
+   private transient long spikeHit;
+   private transient Object hazardLevel;
+
+   @Override
+   double paceFactor() {
+      return targetTerrain() == Terrain.WATER ? 1.7 : 1;
+   }
+
+   @Override
+   public void move() {
+      int dx = Integer.signum(getMovex());
+      int dy = Integer.signum(getMovey());
+      boolean stepping = dx != 0 || dy != 0;
+      if (!stepping && snare > 0) {
+         return;
+      }
+      super.move();
+      // Auf Eis geht es in derselben Richtung weiter.
+      if (stepping && getMovex() == 0 && getMovey() == 0) {
+         int x = getX() / getFIELDSIZE();
+         int y = getY() / getFIELDSIZE();
+         if (getMain().terrainAt(x, y) == Terrain.ICE && canEnterTile(x + dx, y + dy)) {
+            glide(x, y, x + dx, y + dy);
+         }
+      }
+   }
+
+   /** Wirkung der Gefahr unter den Füßen. */
+   private void tickTerrain(double ms) {
+      DungeonGenerator dungeon = getMain().getDungeon();
+      if (dungeon == null || getHp() <= 0) {
+         return;
+      }
+      if (hazardLevel != dungeon) {
+         hazardLevel = dungeon;
+         snare = 0;
+         burnWait = 0;
+         rootTile = -1;
+         spikeHit = -1;
+      }
+      dungeon.tickHazards(ms);
+      snare = Math.max(0, snare - ms);
+      burnWait = Math.max(0, burnWait - ms);
+      int size = getFIELDSIZE();
+      int x = (getX() + size / 2) / size;
+      int y = (getY() + size / 2) / size;
+      char terrain = getMain().terrainAt(x, y);
+      int tile = y * 1000 + x;
+      if (terrain != Terrain.ROOT) {
+         rootTile = -1;
+      }
+      if (terrain == Terrain.LAVA && burnWait <= 0) {
+         burnWait = 600;
+         hazardDamage(6);
+      } else if (terrain == Terrain.RUNE && burnWait <= 0 && mana > 0) {
+         burnWait = 600;
+         mana = Math.max(0, mana - 6);
+         warn(x, y, "-MANA", RGB.CYAN);
+         getMain().notifyObserver(Observer.transEnum.playerstats);
+      } else if (terrain == Terrain.ROOT && tile != rootTile
+              && getMovex() == 0 && getMovey() == 0) {
+         rootTile = tile;
+         snare = 800;
+         warn(x, y, "Gefesselt!", RGB.YELLOW);
+      } else if (terrain == Terrain.SPIKE
+              && Terrain.spikes(dungeon.getHazardClock()) == Terrain.Spikes.UP) {
+         long cycle = (long) (dungeon.getHazardClock()
+                 / (Terrain.SPIKE_IDLE + Terrain.SPIKE_WARN + Terrain.SPIKE_UP));
+         if (cycle != spikeHit) {
+            spikeHit = cycle;
+            hazardDamage(10);
+         }
+      }
+   }
+
+   /** Schaden in Prozent der Lebenspunkte; Rüstung hilft nicht, Rollen schon. */
+   private void hazardDamage(int percent) {
+      int damage = limitDamage(Math.max(2, maxhp * percent / 100));
+      if (damage > 0) {
+         warn(getX() / getFIELDSIZE(), getY() / getFIELDSIZE(), Integer.toString(damage), RGB.RED);
+         setHit(true);
+         setHp(getHp() - damage);
+         getMain().notifyObserver(Observer.transEnum.playerstats);
+      }
+   }
+
+   private void warn(int x, int y, String text, RGB colour) {
+      getMain().effects.add(new Effect(x, y, getMain(), text, colour, 600));
    }
 
    /**

@@ -4,6 +4,7 @@
  */
 package Spiel.model.Entities;
 
+import Spiel.model.Terrain;
 import Spiel.View.Observer;
 import Spiel.model.Entities.Items.Item;
 import Spiel.model.Entities.monsterpack.EvilMonk;
@@ -501,6 +502,12 @@ public abstract class Monster extends NPC implements Attackble {
       windUp(b, MonsterBrain.SHOT, 450, px, py);
    }
 
+   @Override
+   protected boolean canEnterTile(int tileX, int tileY) {
+      return !Terrain.avoidedByMonsters(getMain().terrainAt(tileX, tileY))
+              && super.canEnterTile(tileX, tileY);
+   }
+
    void chase(MonsterBrain b, int x, int y, int px, int py) {
       char[][] map = getMain().map;
       boolean[][] occupied = new boolean[map.length][map[0].length];
@@ -520,6 +527,14 @@ public abstract class Monster extends NPC implements Attackble {
             MonsterBrain other = ((Monster) e).brain;
             if (other != null && other.claimX >= 0) {
                penalty[other.claimY][other.claimX] = 6;
+            }
+         }
+      }
+
+      for (int ty = 0; ty < map.length; ty++) {
+         for (int tx = 0; tx < map[ty].length; tx++) {
+            if (Terrain.avoidedByMonsters(getMain().terrainAt(tx, ty))) {
+               blocked[ty][tx] = true;
             }
          }
       }
@@ -620,7 +635,8 @@ public abstract class Monster extends NPC implements Attackble {
          return;
       }
       b.stepPixels += size * (getMain().getDelta() / 1e6)
-              / (b.dashMillis > 0 ? b.dashMillis : stepMillis());
+              / (b.dashMillis > 0 ? b.dashMillis
+                      : stepMillis() * (targetTerrain() == Terrain.WATER ? 1.6 : 1));
       int pixels = (int) (b.stepPixels + 1e-6);
       b.stepPixels -= pixels;
       if (getMovex() != 0) {

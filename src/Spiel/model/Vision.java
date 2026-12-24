@@ -108,6 +108,12 @@ public final class Vision {
     * {@code out} muss dieselbe Zeilen-/Spaltengeometrie wie die Karte haben.
     */
    public static void computeFog(char[][] map, int originX, int originY, boolean[][] out) {
+      computeFog(map, originX, originY, out, RADIUS);
+   }
+
+   /** Wie oben mit eigener Sichtweite in Kacheln. */
+   public static void computeFog(char[][] map, int originX, int originY, boolean[][] out,
+                                 int radius) {
       if (out == null) {
          return;
       }
@@ -119,7 +125,6 @@ public final class Vision {
       if (map == null || !inBounds(map, originX, originY)) {
          return;
       }
-      int radius = RADIUS;
       int radiusSq = radius * radius;
       int minY = Math.max(0, originY - radius);
       int maxY = Math.min(map.length - 1, originY + radius);
@@ -143,7 +148,7 @@ public final class Vision {
             }
          }
       }
-      revealWallFaces(map, originX, originY, out);
+      revealWallFaces(map, originX, originY, out, radius);
    }
 
    /**
@@ -156,17 +161,17 @@ public final class Vision {
     * Diagonal zählt nur an echten Raumecken (beide Seitenkacheln blockieren).
     */
    private static void revealWallFaces(char[][] map, int originX, int originY,
-                                       boolean[][] out) {
-      int radiusSq = RADIUS * RADIUS;
-      int maxY = Math.min(Math.min(map.length, out.length) - 1, originY + RADIUS);
-      for (int y = Math.max(0, originY - RADIUS); y <= maxY; y++) {
+                                       boolean[][] out, int radius) {
+      int radiusSq = radius * radius;
+      int maxY = Math.min(Math.min(map.length, out.length) - 1, originY + radius);
+      for (int y = Math.max(0, originY - radius); y <= maxY; y++) {
          if (map[y] == null || out[y] == null) {
             continue;
          }
          int dy = y - originY;
          int sy = Integer.signum(-dy);
-         int maxX = Math.min(Math.min(map[y].length, out[y].length) - 1, originX + RADIUS);
-         for (int x = Math.max(0, originX - RADIUS); x <= maxX; x++) {
+         int maxX = Math.min(Math.min(map[y].length, out[y].length) - 1, originX + radius);
+         for (int x = Math.max(0, originX - radius); x <= maxX; x++) {
             int dx = x - originX;
             if (!out[y][x] || !blocksSight(map[y][x]) || dx * dx + dy * dy > radiusSq) {
                continue;

@@ -32,11 +32,13 @@ import static org.junit.Assert.assertTrue;
 public class LevelGenerationTest {
 
     private static final int SEEDS = 500;
+    private static final int N = MainModel.LEVEL_SIZE;
 
     /** Baut ein Level wie {@code MainModel.changeLevel}, aber mit festem Seed. */
     private static DungeonGenerator build(MainModel model, long seed, int level) {
         model.setCurrentDungeonLevel(level);
-        DungeonGenerator dungeon = new DungeonGenerator(40, 40, model, new Random(seed));
+        DungeonGenerator dungeon = new DungeonGenerator(N, N, model, new Random(seed),
+                Spiel.model.Biome.KERKER);
         model.map = dungeon.getMap();
         model.getEntities().clear();
         dungeon.addEntities();
@@ -60,12 +62,12 @@ public class LevelGenerationTest {
 
     private static void check(MainModel model, DungeonGenerator dungeon, String id) {
         char[][] map = model.map;
-        for (int i = 0; i < 40; i++) {
-            assertTrue(id, map[0][i] == '*' && map[39][i] == '*' && map[i][0] == '*' && map[i][39] == '*');
+        for (int i = 0; i < N; i++) {
+            assertTrue(id, map[0][i] == '*' && map[N - 1][i] == '*' && map[i][0] == '*' && map[i][N - 1] == '*');
         }
         int doors = 0;
-        for (int y = 1; y < 39; y++) {
-            for (int x = 1; x < 39; x++) {
+        for (int y = 1; y < N - 1; y++) {
+            for (int x = 1; x < N - 1; x++) {
                 if (map[y][x] != 'D') {
                     continue;
                 }
@@ -88,7 +90,7 @@ public class LevelGenerationTest {
             assertEquals(id, 'D', map[ty(door)][tx(door)]);
         }
 
-        boolean[][] blocked = new boolean[40][40];
+        boolean[][] blocked = new boolean[N][N];
         int stairs = 0;
         int keys = 0;
         for (NPC e : model.getEntities()) {
@@ -122,8 +124,8 @@ public class LevelGenerationTest {
         int px = tx(model.getPlayer());
         int py = ty(model.getPlayer());
         int[][] dist = LevelMetrics.distances(map, px, py, blocked);
-        for (int y = 0; y < 40; y++) {
-            for (int x = 0; x < 40; x++) {
+        for (int y = 0; y < N; y++) {
+            for (int x = 0; x < N; x++) {
                 if (map[y][x] != '*' && !blocked[y][x]) {
                     assertTrue(id + " abgeschnitten " + x + "," + y, dist[y][x] >= 0);
                 } else if (blocked[y][x]) {
@@ -154,7 +156,7 @@ public class LevelGenerationTest {
                 check(model, dungeon, id);
 
                 char[][] map = model.map;
-                boolean[][] inRoom = new boolean[40][40];
+                boolean[][] inRoom = new boolean[N][N];
                 int floor = 0;
                 for (Object o : dungeon.getRooms()) {
                     for (int[] t : LevelMetrics.interior(map, (Room) o)) {
@@ -162,8 +164,8 @@ public class LevelGenerationTest {
                     }
                 }
                 int corridor = 0;
-                for (int y = 0; y < 40; y++) {
-                    for (int x = 0; x < 40; x++) {
+                for (int y = 0; y < N; y++) {
+                    for (int x = 0; x < N; x++) {
                         if (map[y][x] != '*' && map[y][x] != 'D') {
                             floor++;
                             if (!inRoom[y][x]) {
@@ -175,7 +177,7 @@ public class LevelGenerationTest {
                 if (corridor >= 40) {
                     withCorridors++;
                 }
-                assertTrue(id + " zu wenig Boden: " + floor, floor > 750);
+                assertTrue(id + " zu wenig Boden: " + floor, floor > 560);
                 assertTrue(id + " Räume", dungeon.getRooms().size() >= 8);
 
                 int[][] fromStart = LevelMetrics.distances(map, tx(model.getPlayer()), ty(model.getPlayer()), null);
@@ -220,8 +222,8 @@ public class LevelGenerationTest {
             for (int i = 0; i < 20; i++) {
                 DungeonGenerator dungeon = build(model, start + i, 1 + i % 10);
                 shapes.addAll(dungeon.getRoomShapes());
-                for (int y = 1; y < 39; y++) {
-                    for (int x = 1; x < 39; x++) {
+                for (int y = 1; y < N - 1; y++) {
+                    for (int x = 1; x < N - 1; x++) {
                         if (DungeonDecor.isPillar(model.map, x, y)) {
                             pillarTiles++;
                         }
@@ -356,6 +358,7 @@ public class LevelGenerationTest {
         assertFalse(loaded.getDungeon().getRooms().isEmpty());
         assertTrue(loaded.getDungeon().getRoomShapes().isEmpty());
 
+        assertEquals("alte Ebene behält ihre Größe", 40, loaded.map.length);
         loaded.setObserver(new ArrayList<Spiel.View.Observer>());
         for (int i = 0; i < 50; i++) {
             loaded.setLast(System.nanoTime() - 16_000_000L);
@@ -372,6 +375,7 @@ public class LevelGenerationTest {
 
         loaded.changeLevel();
         assertEquals(3, loaded.getCurrentDungeonLevel());
+        assertEquals("neue Ebene ist kleiner", N, loaded.map.length);
         check(loaded, loaded.getDungeon(), "nach altem Spielstand");
         loaded.runTick();
     }

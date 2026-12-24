@@ -3,6 +3,7 @@ package Spiel.View;
 import Spiel.View.Observer.transEnum;
 import Spiel.model.Entities.*;
 import Spiel.model.MainModel;
+import Spiel.model.Terrain;
 import Spiel.model.MainModel.Richtung;
 import java.awt.*;
 import java.awt.image.BufferedImage;
@@ -40,6 +41,7 @@ public class Fieldpainter extends JPanel implements Observer {
    private static BufferedImage coinimage;
    //Offscreenimage für den Dungeon
    private static Image dungeonoffscreenImage;
+   private MainModel model;
 
    //Image für den FogofWar ausschnitt wo der Spieler schon war
    private static BufferedImage transpImg;
@@ -126,6 +128,7 @@ public class Fieldpainter extends JPanel implements Observer {
     */
    @Override
    public void update(transEnum enu, MainModel mm) {
+      model = mm;
       if (enu == transEnum.entities) {
          entities = mm.getEntities();
          entcopy = (LinkedList<NPC>) entities.clone();
@@ -242,6 +245,25 @@ public class Fieldpainter extends JPanel implements Observer {
 
 
    }
+   private static Color hazardColor(char terrain) {
+      switch (terrain) {
+         case Terrain.WATER:
+            return new Color(30, 90, 140, 170);
+         case Terrain.LAVA:
+            return new Color(230, 80, 10, 200);
+         case Terrain.ICE:
+            return new Color(150, 210, 250, 130);
+         case Terrain.SPIKE:
+            return new Color(160, 160, 170, 150);
+         case Terrain.ROOT:
+            return new Color(80, 110, 30, 150);
+         case Terrain.RUNE:
+            return new Color(190, 90, 255, 120);
+         default:
+            return null;
+      }
+   }
+
 /**
  *
  * Zeichnen des Dungeons. Nur wenn dungeonrepaint=true ist, wird komplett neugezeichnet, ansonsten ein offscreenimage
@@ -263,6 +285,12 @@ public class Fieldpainter extends JPanel implements Observer {
                } else {
                   offscreenGraph.drawImage(groundimage, x * FIELDSIZE,
                           y * FIELDSIZE, FIELDSIZE, FIELDSIZE, this);
+               }
+               // Bodengefahren sichtbar machen.
+               Color hazard = model == null ? null : hazardColor(model.terrainAt(x, y));
+               if (hazard != null) {
+                  offscreenGraph.setColor(hazard);
+                  offscreenGraph.fillRect(x * FIELDSIZE, y * FIELDSIZE, FIELDSIZE, FIELDSIZE);
                }
             }
          }

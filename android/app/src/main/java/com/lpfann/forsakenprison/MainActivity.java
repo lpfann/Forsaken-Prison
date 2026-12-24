@@ -1093,7 +1093,8 @@ public class MainActivity extends Activity implements GameView.Listener {
         devButton(row, "+1 Ebene", true, devFloorStep(1));
         devButton(row, "+10 Ebenen", true, devFloorStep(10));
         row = addGridRow(col);
-        devButton(row, "Zu Ebene " + devFloor, true, new Runnable() {
+        devButton(row, "Zu Ebene " + devFloor + " · "
+                + Spiel.model.Biome.forFloor(devFloor).getTitle(), true, new Runnable() {
             @Override
             public void run() {
                 final int floor = devFloor;

@@ -53,6 +53,10 @@ public class DungeonGenerator implements Serializable {
    private Key key;
    private int width;
    private int height;
+   /** Neu; alte Spielstände bekommen {@code null} (Kerker ohne Gefahren). */
+   private Biome biome;
+   private char[][] terrain;
+   private transient double hazardClock;
    private transient Random random;
    private transient Room bossRoom;
    private transient List<String> roomShapes;
@@ -77,6 +81,12 @@ public class DungeonGenerator implements Serializable {
     * @param random Zufallsquelle
     */
    public DungeonGenerator(int w, int h, MainModel main, Random random) {
+      this(w, h, main, random, Biome.forFloor(main.getCurrentDungeonLevel()));
+   }
+
+   /** Wie oben, aber mit vorgegebenem Gebiet. */
+   public DungeonGenerator(int w, int h, MainModel main, Random random, Biome biome) {
+      this.biome = biome;
       this.main = main;
       this.width=w;
       this.height=h;
@@ -110,6 +120,91 @@ public class DungeonGenerator implements Serializable {
       makeMiniBoss(monsters);
       entitiesinLevel.addAll(monsters);
       entitiesinLevel.addAll(chests);
+      placeHazards(blocked);
+   }
+
+   /**
+    * Gefahren in Flecken über die Räume streuen. Jede Kachel muss den Ring-Test
+    * bestehen, so bleibt jeder Weg auch ohne Betreten einer Gefahr offen.
+    * Objekte, Figuren, ihre Nachbarn und der Startplatz bleiben frei.
+    */
+   private void placeHazards(boolean[][] objects) {
+      terrain = new char[height][width];
+      for (char[] row : terrain) {
+         Arrays.fill(row, Terrain.NONE);
+      }
+      // Die erste Ebene bleibt zum Eingewöhnen ohne Gefahren.
+      if (biome.getHazard() == Terrain.NONE || main.getCurrentDungeonLevel() == 1) {
+         return;
+      }
+      boolean[][] taken = new boolean[height][];
+      for (int y = 0; y < height; y++) {
+         taken[y] = objects[y].clone();
+      }
+      boolean[][] used = new boolean[height][width];
+      for (Object o : entitiesinLevel) {
+         Spiel.model.Entities.NPC e = (Spiel.model.Entities.NPC) o;
+         used[e.getY() / e.getFIELDSIZE()][e.getX() / e.getFIELDSIZE()] = true;
+      }
+      List<int[]> seeds = new ArrayList<>();
+      for (Room room : dungeonTree) {
+         if (room != bossRoom) {
+            seeds.addAll(safeTiles(room, taken));
+         }
+      }
+      Collections.shuffle(seeds, random);
+      int wanted = (int) Math.round(seeds.size() * biome.getCoverage());
+      int patch = biome.getHazard() == Terrain.SPIKE || biome.getHazard() == Terrain.RUNE ? 3 : 12;
+      int placed = 0;
+      for (int i = 0; i < seeds.size() && placed < wanted; i++) {
+         int x = seeds.get(i)[0];
+         int y = seeds.get(i)[1];
+         int size = 1 + random.nextInt(patch);
+         for (int step = size * 3; step > 0 && size > 0 && placed < wanted; step--) {
+            if (hazardFits(x, y, taken, used, objects)) {
+               terrain[y][x] = biome.getHazard();
+               taken[y][x] = true;
+               placed++;
+               size--;
+            }
+            int[] d = {random.nextBoolean() ? 1 : -1, random.nextBoolean() ? 1 : 0};
+            int nx = x + (d[1] == 1 ? d[0] : 0);
+            int ny = y + (d[1] == 0 ? d[0] : 0);
+            if (nx > 0 && ny > 0 && nx < width - 1 && ny < height - 1) {
+               x = nx;
+               y = ny;
+            }
+         }
+      }
+   }
+
+   private boolean hazardFits(int x, int y, boolean[][] taken, boolean[][] used,
+                              boolean[][] objects) {
+      return map[y][x] == ' ' && !taken[y][x] && !used[y][x] && !nextToDoor(x, y)
+              && !nextToObject(x, y, objects) && !isPassage(x, y)
+              && !isPassage(x - 1, y) && !isPassage(x + 1, y)
+              && !isPassage(x, y - 1) && !isPassage(x, y + 1)
+              && (startx <= 0 || Math.max(Math.abs(x - startx), Math.abs(y - starty)) > 3)
+              && keepsConnected(x, y, taken);
+   }
+
+   /** @return Gebiet der Ebene */
+   public Biome getBiome() {
+      return biome == null ? Biome.KERKER : biome;
+   }
+
+   /** @return Gefahr auf der Kachel, {@link Terrain#NONE} ohne */
+   public char terrainAt(int x, int y) {
+      return terrain == null || y < 0 || y >= terrain.length || x < 0 || x >= terrain[y].length
+              ? Terrain.NONE : terrain[y][x];
+   }
+
+   public void tickHazards(double millis) {
+      hazardClock += millis;
+   }
+
+   public double getHazardClock() {
+      return hazardClock;
    }
 
    /** Boss in die Hallenmitte, seine Truhe an den entferntesten Platz. */
@@ -482,7 +577,8 @@ public class DungeonGenerator implements Serializable {
     * Grundriss erzeugen und daraus Räume und Türen anlegen
     */
    private void generate() {
-      DungeonLayout layout = new DungeonLayout(width, height, main.getCurrentDungeonLevel(), random);
+      DungeonLayout layout = new DungeonLayout(width, height,
+              main.getCurrentDungeonLevel(), biome, random);
       map = layout.map;
       level = Room.leaf(0, 0, width - 1, height - 1, this);
       for (DungeonLayout.Area a : layout.areas) {

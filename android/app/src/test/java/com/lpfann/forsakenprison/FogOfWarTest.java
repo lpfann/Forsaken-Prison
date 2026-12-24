@@ -30,6 +30,7 @@ public class FogOfWarTest {
         model.getEntities().clear();
         model.getEffects().clear();
         model.getTempEntities().clear();
+        model.map = new char[40][40];
         for (int y = 0; y < model.map.length; y++) {
             for (int x = 0; x < model.map[y].length; x++) {
                 model.map[y][x] = fill;

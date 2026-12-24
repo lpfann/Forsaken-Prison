@@ -30,8 +30,10 @@ public class MainModel implements Subject, Serializable, Cloneable {
 
     private static final long serialVersionUID = 5390610026263711710L;
 
-    int breite = 40;
-    int hoehe = 40;
+    /** Kantenlänge neuer Ebenen; geladene Ebenen behalten ihre Größe. */
+    public static final int LEVEL_SIZE = 35;
+    int breite = LEVEL_SIZE;
+    int hoehe = LEVEL_SIZE;
     long delta = 0;
     long last = 0;
     long fps = 0;
@@ -150,6 +152,9 @@ public class MainModel implements Subject, Serializable, Cloneable {
 
  public void changeLevel(){
            currentDungeonLevel++;
+           // Alte Spielstände bringen noch die alte Größe mit.
+           breite = LEVEL_SIZE;
+           hoehe = LEVEL_SIZE;
            dungeon = new DungeonGenerator(breite, hoehe, this);
            map = dungeon.getMap();
            entities.clear();
@@ -199,6 +204,15 @@ public class MainModel implements Subject, Serializable, Cloneable {
                 }
                 return false;
         }
+
+	public Biome getBiome() {
+		return dungeon == null ? Biome.KERKER : dungeon.getBiome();
+	}
+
+	/** Bodengefahr auf der Kachel, siehe {@link Terrain}. */
+	public char terrainAt(int x, int y) {
+		return dungeon == null ? Terrain.NONE : dungeon.terrainAt(x, y);
+	}
 
         /** Kennung des Laufs; 0 bei Spielständen ohne Kennung. */
         public long getRunId() {
@@ -271,7 +285,7 @@ public class MainModel implements Subject, Serializable, Cloneable {
         }
         int px = player.getX() / FIELDSIZE;
         int py = player.getY() / FIELDSIZE;
-        Vision.computeFog(map, px, py, scratch);
+        Vision.computeFog(map, px, py, scratch, getBiome().sightRadius());
 
         boolean currentSameShape = currentFogofwar != null && currentFogofwar.length == height;
         if (currentSameShape) {

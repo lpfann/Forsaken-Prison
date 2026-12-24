@@ -71,6 +71,16 @@ public abstract class NPC implements Movable, Serializable {
     * @param icon Char Icon zur Identifizierung auf Map
     * @param main MainModel wird übergeben
     */
+   /** Vielfaches der Schrittdauer (Wasser bremst). */
+   double paceFactor() {
+      return 1;
+   }
+
+   /** Gefahr auf der Zielkachel des laufenden Schritts. */
+   char targetTerrain() {
+      return main.terrainAt(targetx / FIELDSIZE, targety / FIELDSIZE);
+   }
+
    public NPC(int x, int y, char icon, MainModel main) {
       this.FIELDSIZE = main.getFIELDSIZE();
       this.x = x * FIELDSIZE;
@@ -118,14 +128,14 @@ public abstract class NPC implements Movable, Serializable {
 
       if (movex != 0) {
          if (movex > 0) {
-            this.x = (int) (Math.ceil(this.x + (movex * main.getDelta() / walkspeed)));
+            this.x = (int) (Math.ceil(this.x + (movex * main.getDelta() / (walkspeed * paceFactor()))));
             if (x >= targetx) {
                this.x = targetx;
                movex = 0;
             }
          }
          if (movex < 0) {
-            this.x = (int) (Math.floor(this.x + (movex * main.getDelta() / walkspeed)));
+            this.x = (int) (Math.floor(this.x + (movex * main.getDelta() / (walkspeed * paceFactor()))));
             if (x <= targetx) {
                this.x = targetx;
                movex = 0;
@@ -141,14 +151,14 @@ public abstract class NPC implements Movable, Serializable {
 
       if (movey != 0) {
          if (movey > 0) {
-            this.y = (int) (Math.ceil(this.y + (movey * main.getDelta() / walkspeed)));
+            this.y = (int) (Math.ceil(this.y + (movey * main.getDelta() / (walkspeed * paceFactor()))));
             if (y >= targety) {
                this.y = targety;
                movey = 0;
             }
          }
          if (movey < 0) {
-            this.y = (int) (Math.floor(this.y + (movey * main.getDelta() / walkspeed)));
+            this.y = (int) (Math.floor(this.y + (movey * main.getDelta() / (walkspeed * paceFactor()))));
             if (y <= targety) {
                this.y = targety;
                movey = 0;

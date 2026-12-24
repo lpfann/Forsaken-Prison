@@ -52,6 +52,8 @@ import java.util.Random;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
+import Spiel.model.Biome;
+import Spiel.model.Terrain;
 import Spiel.View.Observer;
 import Spiel.model.MainModel;
 import Spiel.model.RGB;
@@ -103,8 +105,6 @@ public final class GameView extends View implements Observer {
     private static final int LIGHTMAP_H = ViewportMath.LIGHTMAP_HEIGHT;
     // Dunkler Dungeon-Void statt UI-Grau an Kartenrändern.
     private static final int VOID_COLOR = 0xFF06080E;
-    // Tiefes, kühles Ambient statt flachem Blauschleier (Alpha ~65%).
-    private static final int DARK_OVERLAY_COLOR = 0xA6070A14;
     private static final int LIGHT_MASK_SIZE = 192;
     private static final int MAX_TORCH_MASKS = 32;
     private static final int MAX_PLAYER_MASKS = 64;
@@ -367,6 +367,18 @@ public final class GameView extends View implements Observer {
     /** Raumthemen des aktuellen Levels; wird nur beim Levelwechsel ersetzt. */
     private volatile RoomThemes.Theme[][] roomThemes;
     private volatile int themeLevel = 1;
+    private volatile Biome biome = Biome.KERKER;
+    /** Gefahren der Ebene (Kopie) und Stachelplätze als {x, y}. */
+    private volatile char[][] terrainSnap = new char[0][];
+    private volatile List<int[]> spikeTiles = Collections.emptyList();
+    private volatile double hazardClock;
+    private volatile long bannerStart = -1;
+    private volatile String bannerTitle = "";
+    private volatile String bannerHint = "";
+    private static final long BANNER_MS = 3200L;
+    private Bitmap spikeWarnTile;
+    private Bitmap spikeUpTile;
+    private final Paint bannerPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private Object themeToken;
     private int cachedDungeonGeneration = -1;
     private int cachedFogGeneration = -1;
@@ -1313,12 +1325,32 @@ public final class GameView extends View implements Observer {
         synchronized (snapshotLock) {
             themeLevel = mm.getCurrentDungeonLevel();
             roomThemes = RoomThemes.assign(rects, themeLevel, mm.map[0].length, mm.map.length);
+            biome = mm.getBiome();
+            char[][] terrain = new char[mm.map.length][mm.map[0].length];
+            List<int[]> spikes = new ArrayList<>();
+            for (int y = 0; y < terrain.length; y++) {
+                for (int x = 0; x < terrain[y].length; x++) {
+                    terrain[y][x] = mm.terrainAt(x, y);
+                    if (terrain[y][x] == Terrain.SPIKE) {
+                        spikes.add(new int[]{x, y});
+                    }
+                }
+            }
+            terrainSnap = terrain;
+            spikeTiles = spikes;
+            bannerTitle = biome.getTitle();
+            bannerHint = "Ebene " + themeLevel
+                    + (themeLevel > 1 ? "  ·  " + biome.getHint() : "");
+            bannerStart = SystemClock.uptimeMillis();
             dungeonGeneration++;
         }
     }
 
     private void snapshotEntities(MainModel mm) {
         snapshotThemes(mm);
+        if (mm.getDungeon() != null) {
+            hazardClock = mm.getDungeon().getHazardClock();
+        }
         List<NPC> entities = mm.getEntities();
         Merchant tradeable = mm.getPlayer() != null ? mm.getPlayer().merchantToTrade() : null;
         List<EntitySnap> snaps = new ArrayList<>(entities.size());
@@ -1744,6 +1776,7 @@ public final class GameView extends View implements Observer {
         drawHud(canvas, w, h, ps, nowMillis);
         drawBossBar(canvas, w, h);
         drawMessageLog(canvas, w, h);
+        drawBiomeBanner(canvas, w, h, nowMillis);
         drawControls(canvas, ps);
         // Ueber HUD und Steuerung; das optionale Debug-Panel bleibt darueber lesbar.
         drawWaypointGuide(canvas, w, h, guidePlayerX, guidePlayerY, nowMillis);
@@ -1784,6 +1817,7 @@ public final class GameView extends View implements Observer {
         if (dungeonBitmap != null) {
             canvas.drawBitmap(dungeonBitmap, -viewportx, -viewporty, spritePaint);
         }
+        drawSpikes(canvas, fogRef);
         if (lightingEnabled) {
             if (gpuLighting) {
                 ensureGlowBitmaps();
@@ -2048,7 +2082,7 @@ public final class GameView extends View implements Observer {
             return;
         }
         if (!shaderFrame.getLightingState().publish(lightingEnabled,
-                DARK_OVERLAY_COLOR, lmW, LIGHTMAP_H, lowW, lowH, lightingBuffer)) {
+                BiomeArt.ambient(biome), lmW, LIGHTMAP_H, lowW, lowH, lightingBuffer)) {
             shaderFrame.cancelFrame();
             return;
         }
@@ -2123,6 +2157,14 @@ public final class GameView extends View implements Observer {
             }
             Canvas c = new Canvas(dungeonBitmap);
             torchTiles = LightingLayout.torchTiles(mapRef);
+            if (biome == Biome.HOEHLEN) {
+                // Finsternis: nur jede dritte Fackel brennt.
+                List<int[]> sparse = new ArrayList<>();
+                for (int i = 0; i < torchTiles.size(); i += 3) {
+                    sparse.add(torchTiles.get(i));
+                }
+                torchTiles = sparse;
+            }
             paintDungeon(c, mapRef, mw, mh);
             cachedMapW = mw;
             cachedMapH = mh;
@@ -2194,12 +2236,27 @@ public final class GameView extends View implements Observer {
      * Cache-Aufbau, nicht pro Frame.
      */
     private void paintDungeon(Canvas c, char[][] mapRef, int mw, int mh) {
+        final Biome area = biome;
+        final boolean dungeonLook = area == Biome.KERKER;
+        Bitmap[] floors = new Bitmap[BiomeArt.FLOOR_VARIANTS];
+        Bitmap[] walls = new Bitmap[BiomeArt.WALL_VARIANTS];
+        for (int i = 0; !dungeonLook && i < floors.length; i++) {
+            floors[i] = artBitmap(BiomeArt.floor(area, i));
+        }
+        for (int i = 0; !dungeonLook && i < walls.length; i++) {
+            walls[i] = artBitmap(BiomeArt.wall(area, i));
+        }
         // 1) Basiskacheln
         for (int y = 0; y < mh; y++) {
             for (int x = 0; x < mw; x++) {
                 // Saeulen stehen auf Boden und werden spaeter als Figur gemalt.
                 Bitmap tile = mapRef[y][x] == '*' && !DungeonDecor.isPillar(mapRef, x, y)
                         ? wallimage : groundimage;
+                if (!dungeonLook) {
+                    int h = DungeonDecor.hash(x, y, 800) >>> 1;
+                    tile = mapRef[y][x] == '*' && !DungeonDecor.isPillar(mapRef, x, y)
+                            ? walls[h % walls.length] : floors[h % floors.length];
+                }
                 if (tile == null) {
                     continue;
                 }
@@ -2217,12 +2274,14 @@ public final class GameView extends View implements Observer {
 
         RoomPainter rooms = new RoomPainter(c, FIELDSIZE);
         RoomThemes.Theme[][] themes = roomThemes;
-        rooms.tint(mapRef, themes, themeLevel);
+        if (dungeonLook) {
+            rooms.tint(mapRef, themes, themeLevel);
+        }
 
         // 2) Bodendeko
         for (int y = 0; y < mh; y++) {
             for (int x = 0; x < mw; x++) {
-                if (mapRef[y][x] != ' ') {
+                if (mapRef[y][x] != ' ' || !dungeonLook) {
                     continue;
                 }
                 int px = x * FIELDSIZE;
@@ -2424,6 +2483,7 @@ public final class GameView extends View implements Observer {
         }
 
         paintArchitecture(c, mapRef, mw, mh);
+        paintTerrain(c, mapRef, area);
 
         Set<Integer> takenWalls = new HashSet<>();
         if (torchTiles != null) {
@@ -2434,10 +2494,93 @@ public final class GameView extends View implements Observer {
         for (DungeonProps.Prop p : DungeonProps.wallProps(mapRef, torchTiles)) {
             takenWalls.add(p.y * mw + p.x);
         }
+        if (!dungeonLook) {
+            return;
+        }
         rooms.decorate(mapRef, themes, takenWalls);
 
         // 5) Dungeon-/Gefängnis-Props (über Dekor/AO, unter Entities/Beleuchtung)
         paintProps(c, mapRef);
+    }
+
+    private static Bitmap artBitmap(int[] pixels) {
+        return Bitmap.createBitmap(pixels, BiomeArt.SIZE, BiomeArt.SIZE, Bitmap.Config.ARGB_8888);
+    }
+
+    /** Gefahren und Gebiets-Deko, statisch ins Cache-Bitmap gebacken. */
+    private void paintTerrain(Canvas c, char[][] mapRef, Biome area) {
+        char[][] terrain = terrainSnap;
+        Paint nearest = new Paint();
+        Bitmap[] hazard = new Bitmap[2];
+        if (area.getHazard() != Terrain.NONE) {
+            hazard[0] = artBitmap(BiomeArt.hazard(area.getHazard(), 0));
+            hazard[1] = artBitmap(BiomeArt.hazard(area.getHazard(), 1));
+        }
+        Bitmap[] decor = {artBitmap(BiomeArt.decor(area, 0)), artBitmap(BiomeArt.decor(area, 1))};
+        for (int y = 0; y < mapRef.length; y++) {
+            for (int x = 0; x < mapRef[y].length; x++) {
+                if (mapRef[y][x] == '*' || mapRef[y][x] == 'D') {
+                    continue;
+                }
+                tileDst.set(x * FIELDSIZE, y * FIELDSIZE, (x + 1) * FIELDSIZE, (y + 1) * FIELDSIZE);
+                int h = DungeonDecor.hash(x, y, 810) >>> 1;
+                if (y < terrain.length && x < terrain[y].length && terrain[y][x] != Terrain.NONE
+                        && hazard[0] != null) {
+                    c.drawBitmap(hazard[h % 2], null, tileDst, nearest);
+                } else if (area != Biome.KERKER && h % 11 == 0) {
+                    c.drawBitmap(decor[(h / 11) % 2], null, tileDst, nearest);
+                }
+            }
+        }
+    }
+
+    /** Einziger bewegter Teil der Gefahren: Vorwarnung und ausgefahrene Stacheln. */
+    private void drawSpikes(Canvas canvas, boolean[][] fogRef) {
+        List<int[]> tiles = spikeTiles;
+        Terrain.Spikes state = Terrain.spikes(hazardClock);
+        if (tiles.isEmpty() || state == Terrain.Spikes.IDLE) {
+            return;
+        }
+        if (spikeWarnTile == null) {
+            spikeWarnTile = artBitmap(BiomeArt.spikes(false));
+            spikeUpTile = artBitmap(BiomeArt.spikes(true));
+        }
+        Bitmap tile = state == Terrain.Spikes.UP ? spikeUpTile : spikeWarnTile;
+        for (int i = 0; i < tiles.size(); i++) {
+            int x = tiles.get(i)[0];
+            int y = tiles.get(i)[1];
+            float left = x * FIELDSIZE - viewportx;
+            float top = y * FIELDSIZE - viewporty;
+            if (fogRef != null && y < fogRef.length && x < fogRef[y].length && fogRef[y][x]) {
+                continue;
+            }
+            tempRect.set(left, top, left + FIELDSIZE, top + FIELDSIZE);
+            canvas.drawBitmap(tile, null, tempRect, spritePaint);
+        }
+    }
+
+    /** Name des Gebiets beim Betreten der Ebene. */
+    private void drawBiomeBanner(Canvas canvas, int w, int h, long now) {
+        long age = now - bannerStart;
+        if (bannerStart < 0 || age < 0 || age > BANNER_MS) {
+            return;
+        }
+        float fade = Math.min(1f, Math.min(age / 300f, (BANNER_MS - age) / 600f));
+        float density = getResources().getDisplayMetrics().density;
+        float y = h * 0.28f;
+        bannerPaint.setColor(Color.BLACK);
+        bannerPaint.setAlpha((int) (150 * fade));
+        canvas.drawRect(0, y - 34 * density, w, y + 26 * density, bannerPaint);
+        bannerPaint.setTextAlign(Paint.Align.CENTER);
+        bannerPaint.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        bannerPaint.setColor(UiStyle.GOLD);
+        bannerPaint.setAlpha((int) (255 * fade));
+        bannerPaint.setTextSize(28 * density);
+        canvas.drawText(bannerTitle, w / 2f, y, bannerPaint);
+        bannerPaint.setColor(UiStyle.TEXT);
+        bannerPaint.setAlpha((int) (255 * fade));
+        bannerPaint.setTextSize(13 * density);
+        canvas.drawText(bannerHint, w / 2f, y + 19 * density, bannerPaint);
     }
 
     /**
@@ -2988,7 +3131,7 @@ public final class GameView extends View implements Observer {
         float lightScale = lightBitmap.getHeight() / worldH;
         float lx = lightScale;
         float ly = lightScale;
-        lightBitmap.eraseColor(DARK_OVERLAY_COLOR);
+        lightBitmap.eraseColor(BiomeArt.ambient(biome));
 
         Bitmap pMask = getPlayerMask(mapRef, playerX, playerY, playerOrient);
         float pcx = playerMaskWorldX - viewportx;
