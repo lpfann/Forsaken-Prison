@@ -42,6 +42,29 @@ public class InventoryLayoutTest {
     }
 
     @Test
+    public void leftColumnFitsLargePhonesEvenWithSystemInsets() {
+        // 3168x1440@510 (994x452) und 2400x1080@420 (914x411), jeweils voll und
+        // abzüglich Kamera-Loch (Breite) und Gestenbereichen (Höhe).
+        float[][] sizes = {{994f, 452f}, {954f, 392f}, {954f, 372f},
+                {914f, 411f}, {874f, 363f}, {874f, 340f}};
+        for (float[] s : sizes) {
+            InventoryLayout m = InventoryLayout.forContent(s[0], s[1]);
+            String at = " at " + s[0] + "x" + s[1];
+            int left = m.leftPaneWidthDp(panelWidth(s[0])) - m.scrollbarInsetDp;
+            InventoryDollLayout geo = InventoryDollLayout.compute(m, left);
+            // 1dp Reserve für px-Rundung.
+            assertTrue("fits" + at,
+                    geo.contentHeightDp + 1 <= m.bodyHeightDp(panelHeight(s[1])));
+            assertTrue("touch target" + at, m.dollSocketHeight >= 48);
+            assertTrue("doll" + at, m.dollCharacterHeight >= 64);
+            // Icon + Name + Stat + Padding passen in den Sockel.
+            assertTrue("socket content" + at, m.dollIconDp + m.dollNameHeight
+                    + Math.ceil(m.dollStatSp * 1.15f) + 2 * m.socketPaddingV
+                    <= m.dollSocketHeight);
+        }
+    }
+
+    @Test
     public void smallerViewportsSelectCompactLayout() {
         assertFalse(InventoryLayout.forContent(850f, 380f).compact);
         assertTrue(InventoryLayout.forContent(731f, 411f).compact);
@@ -123,9 +146,8 @@ public class InventoryLayoutTest {
         int bodyH = m.bodyHeightDp(panelHeight(380f));
         assertEquals(308, bodyH);
         assertTrue(m.rightListHeightDp(panelHeight(380f)) > 0);
-        // Short height: left column scrolls above its content budget.
-        assertEquals(337, m.leftContentHeightDp(1));
-        assertTrue(m.leftContentHeightDp(1) > bodyH);
+        // Short height: the left column shrinks instead of scrolling.
+        assertTrue(m.leftContentHeightDp(1) <= bodyH);
         int fixed = 2 * m.itemRowPadH + m.itemIconDp + m.itemLabelGapLeft
                 + m.itemLabelGapRight + 2 * m.itemButtonWidth + m.itemButtonGap;
         assertEquals(right - m.scrollbarInsetDp, fixed + m.itemLabelWidthDp(right));
@@ -146,8 +168,7 @@ public class InventoryLayoutTest {
         assertEquals(273, bodyH);
         assertEquals(244, m.rightListHeightDp(panelHeight(340f)));
         assertTrue(m.rightListHeightDp(panelHeight(340f)) > m.itemRowHeight * 4);
-        // Only 18dp scroll needed on the very short 600x340dp surface.
-        assertTrue(m.leftContentHeightDp(1) <= bodyH + 18);
+        assertTrue(m.leftContentHeightDp(1) <= bodyH);
     }
 
     @Test

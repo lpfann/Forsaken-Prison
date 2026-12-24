@@ -2618,7 +2618,7 @@ public class MainActivity extends Activity implements GameView.Listener {
         clearKeyboardDirection();
         InventoryLayout layout = computeInventoryLayout();
         if (inventoryOverlay == null || inventoryLayout == null
-                || inventoryLayout.compact != layout.compact) {
+                || !inventoryLayout.sameMetrics(layout)) {
             if (inventoryOverlay != null && inventoryOverlay.getParent() != null) {
                 root.removeView(inventoryOverlay);
             }

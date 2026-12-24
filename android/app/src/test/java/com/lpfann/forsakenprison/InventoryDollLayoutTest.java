@@ -186,10 +186,10 @@ public class InventoryDollLayoutTest {
         int cPanelH = Math.round(360f * InventoryLayout.PANEL_SIZE_FRACTION);
         assertTrue(compactGeo.contentHeightDp <= compact.bodyHeightDp(cPanelH));
 
-        // On a short 355dp content surface the left pane scrolls instead of clipping.
-        InventoryLayout shortWide = InventoryLayout.forContent(914f, 355f);
-        InventoryDollLayout shortGeo = compute(914f, 355f, shortWide);
-        int sPanelH = Math.round(355f * InventoryLayout.PANEL_SIZE_FRACTION);
+        // Only on very small surfaces the left pane scrolls instead of clipping.
+        InventoryLayout shortWide = InventoryLayout.forContent(640f, 300f);
+        InventoryDollLayout shortGeo = compute(640f, 300f, shortWide);
+        int sPanelH = Math.round(300f * InventoryLayout.PANEL_SIZE_FRACTION);
         assertTrue(shortGeo.contentHeightDp > shortWide.bodyHeightDp(sPanelH));
         assertTrue(shortWide.rightListHeightDp(sPanelH) > 0);
     }

@@ -3,13 +3,18 @@ package com.lpfann.forsakenprison;
 /**
  * Reine Layout-Metrik für den Inventar-Bildschirm (ohne Android-Abhängigkeiten).
  * Standardwerte entsprechen dem 2400x1080-Layout; bei schmalen/kleinen
- * Inhaltsflächen wird auf kompakte Werte umgeschaltet.
+ * Inhaltsflächen wird auf kompakte Werte umgeschaltet. Reicht die Höhe für
+ * die linke Spalte nicht, wird sie zusätzlich gestaucht.
  */
 final class InventoryLayout {
 
     static final float PANEL_SIZE_FRACTION = 0.96f;
     private static final float COMPACT_WIDTH_DP = 840f;
     private static final float COMPACT_HEIGHT_DP = 330f;
+    private static final int FIT_RESERVE_DP = 1;
+    private static final int MIN_CHARACTER_DP = 64;
+    private static final int MIN_SOCKET_DP = 48;
+    private static final int MIN_STATS_ROW_DP = 17;
 
     final boolean compact;
 
@@ -38,27 +43,27 @@ final class InventoryLayout {
     final int leftPanePaddingH;
     final int leftPanePaddingV;
     final int dollColumnGap;
-    final int dollRowGap;
-    final int dollStatsGap;
-    final int dollSocketHeight;
-    final int dollCharacterHeight;
-    final int dollIconDp;
+    int dollRowGap;
+    int dollStatsGap;
+    int dollSocketHeight;
+    int dollCharacterHeight;
+    int dollIconDp;
     final float dollSlotLabelSp;
     final float dollNameSp;
     final float dollStatSp;
     final float dollMinTextSp;
-    final int dollNameHeight;
+    int dollNameHeight;
     final int socketCornerDp;
     final int socketPaddingH;
-    final int socketPaddingV;
+    int socketPaddingV;
 
-    final int statsStripHeight;
+    int statsStripHeight;
     final int statsStripPaddingH;
-    final int statsStripPaddingV;
-    final int statsRowHeight;
+    int statsStripPaddingV;
+    int statsRowHeight;
     final int statsRowGap;
-    final int potionRowHeight;
-    final int potionIconDp;
+    int potionRowHeight;
+    int potionIconDp;
     final float statsTextSp;
     final float potionTextSp;
 
@@ -235,7 +240,58 @@ final class InventoryLayout {
     static InventoryLayout forContent(float contentWidthDp, float contentHeightDp) {
         boolean compact = contentWidthDp < COMPACT_WIDTH_DP
                 || contentHeightDp < COMPACT_HEIGHT_DP;
-        return new InventoryLayout(compact);
+        InventoryLayout layout = new InventoryLayout(compact);
+        layout.fitLeftColumn(layout.bodyHeightDp(
+                Math.round(contentHeightDp * PANEL_SIZE_FRACTION)) - FIT_RESERVE_DP);
+        return layout;
+    }
+
+    /**
+     * Staucht die linke Spalte schrittweise auf die verfügbare Höhe: erst die
+     * Figur, dann die Sockets (nie unter 48dp Touch-Ziel), dann Abstände und
+     * Werte-Leiste. Was dann noch übersteht, wird gescrollt.
+     */
+    private void fitLeftColumn(int availableDp) {
+        while (leftContentHeightDp(1) > availableDp) {
+            if (dollCharacterHeight > MIN_CHARACTER_DP) {
+                dollCharacterHeight--;
+            } else if (dollSocketHeight > MIN_SOCKET_DP) {
+                dollSocketHeight--;
+                // Sockelinhalt mitschrumpfen, damit nichts abgeschnitten wird.
+                socketPaddingV = 1;
+                dollNameHeight = Math.min(dollNameHeight, 17);
+                dollIconDp = Math.min(dollIconDp, Math.max(14, dollSocketHeight - 34));
+            } else if (dollRowGap > 2) {
+                dollRowGap--;
+            } else if (dollStatsGap > 2) {
+                dollStatsGap--;
+            } else if (statsStripPaddingV > 1) {
+                statsStripPaddingV--;
+                updateStatsStripHeight();
+            } else if (statsRowHeight > MIN_STATS_ROW_DP) {
+                statsRowHeight--;
+                potionRowHeight--;
+                potionIconDp = Math.min(potionIconDp, potionRowHeight);
+                updateStatsStripHeight();
+            } else {
+                return;
+            }
+        }
+    }
+
+    private void updateStatsStripHeight() {
+        statsStripHeight = 2 * statsStripPaddingV + statsRowHeight
+                + statsRowGap + potionRowHeight;
+    }
+
+    /** Gleiche Metrik, d. h. ein gebautes Overlay kann wiederverwendet werden. */
+    boolean sameMetrics(InventoryLayout other) {
+        return compact == other.compact
+                && dollCharacterHeight == other.dollCharacterHeight
+                && dollSocketHeight == other.dollSocketHeight
+                && dollRowGap == other.dollRowGap
+                && dollStatsGap == other.dollStatsGap
+                && statsStripHeight == other.statsStripHeight;
     }
 
     /** Breite der linken Spalte innerhalb des Panel-Innenraums (dp). */
