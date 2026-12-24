@@ -4309,6 +4309,22 @@ public final class GameView extends View implements Observer {
             }
             float x = e.x - viewportx + FIELDSIZE / 2f;
             float y = e.y - viewporty;
+            if ("*".equals(e.content)) {
+                // Einschlag (Schockwelle, Explosion, Ketten) als Funkenstern statt Textzeichen.
+                float cy = y + FIELDSIZE / 2f;
+                textPaint.setStyle(Paint.Style.STROKE);
+                textPaint.setColor(Color.rgb(e.r, e.g, e.b));
+                for (int i = 0; i < 8; i++) {
+                    double angle = i * Math.PI / 4;
+                    float outer = FIELDSIZE * (i % 2 == 0 ? 0.45f : 0.32f);
+                    float ux = (float) Math.cos(angle);
+                    float uy = (float) Math.sin(angle);
+                    canvas.drawLine(x + ux * FIELDSIZE * 0.12f, cy + uy * FIELDSIZE * 0.12f,
+                            x + ux * outer, cy + uy * outer, textPaint);
+                }
+                canvas.drawCircle(x, cy, FIELDSIZE * 0.1f, textPaint);
+                continue;
+            }
             boolean crit = e.content.length() > 1 && e.content.endsWith("!")
                     && Character.isDigit(e.content.charAt(0));
             float textSize = textPaint.getTextSize();
