@@ -32,6 +32,7 @@ public abstract class Monster extends NPC implements Attackble {
 
    private static final int SIGHT_TILES = 10;
    private static final int ELITE_ITEM_PERCENT = 40;
+   public static final int ELITE_COIN_DROPS = 3;
    private static final int[][] SIDES = {{0, -1}, {-1, 0}, {0, 1}, {1, 0}};
 
    // attackdelay/walkdelay bleiben nur wegen des Speicherformats erhalten.
@@ -139,7 +140,7 @@ public abstract class Monster extends NPC implements Attackble {
       main.countMiniBossDefeated();
       int x = getX() / getFIELDSIZE();
       int y = getY() / getFIELDSIZE();
-      for (int i = 0; i < 3; i++) {
+      for (int i = 0; i < ELITE_COIN_DROPS; i++) {
          main.getTempEntities().add(new Coin(x, y, main));
       }
       Player pl = main.getPlayer();

@@ -56,6 +56,8 @@ public class MainModel implements Subject, Serializable, Cloneable {
     private int currentDungeonLevel = 1;
     /** Restliche Schonfrist nach der Ankunft; alte Spielstände: 0. */
     private double arrivalGrace;
+    /** Mittlerer Wert einer Münze dieser Ebene; alte Spielstände: 0. */
+    private double coinValue;
     private static final double ARRIVAL_GRACE_MS = 3000;
     /** Sieg über den dritten Boss, der Siegbildschirm ist noch nicht bestätigt. */
     private boolean victoryPending;
@@ -208,6 +210,14 @@ public class MainModel implements Subject, Serializable, Cloneable {
                 }
                 return false;
         }
+
+	public double getCoinValue() {
+		return coinValue;
+	}
+
+	public void setCoinValue(double value) {
+		coinValue = value;
+	}
 
 	/** Beim Betreten einer Ebene: Monster bemerken den Helden noch nicht. */
 	public void startArrivalGrace() {

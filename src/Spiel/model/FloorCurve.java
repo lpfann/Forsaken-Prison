@@ -91,6 +91,28 @@ public final class FloorCurve {
       return Math.min(14, 7 + steps(level) / 3);
    }
 
+   /** XP aller Monster einer Ebene zusammen, samt Boss. */
+   public static int xpReward(int level) {
+      if (level <= 1) {
+         return 200;
+      }
+      return level <= 8 ? 320 + 20 * (level - 2) : 440 + 25 * (level - 8);
+   }
+
+   /** Erwartete Münzen, wenn man eine Ebene ganz räumt. */
+   public static int coinReward(int level) {
+      switch (level) {
+         case 1:
+            return 33;
+         case 2:
+            return 90;
+         case 3:
+            return 156;
+         default:
+            return 296 + 50 * Math.max(0, level - 4);
+      }
+   }
+
    /** Die gewöhnlichen Monster einer Ebene in zufälliger Reihenfolge. */
    public static List<Kind> roster(int level, Biome biome, Random random) {
       double left = budget(level);

@@ -28,7 +28,11 @@ public class Coin extends NPC implements Usable{
         }
         this.setRemovethis(true);
         getMain().notifyObserver(Observer.sounds.coin);
-        int rand = UtilFunctions.randomizer(1, 10*getMain().getCurrentDungeonLevel());
+        double value = getMain().getCoinValue();
+        // Ohne Wert (alter Spielstand) wie früher.
+        int rand = value > 0
+                ? UtilFunctions.randomizer((int) Math.round(value * 0.5), (int) Math.round(value * 1.5))
+                : UtilFunctions.randomizer(1, 10*getMain().getCurrentDungeonLevel());
         p.setCoins(p.getCoins()+rand);
         getMain().effects.add(new Effect(getX()/getFIELDSIZE(), getY()/getFIELDSIZE(), getMain(), "+"+rand+" Münzen", RGB.YELLOW, 1000));
     }

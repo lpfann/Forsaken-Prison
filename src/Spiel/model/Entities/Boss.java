@@ -14,6 +14,7 @@ import java.util.List;
 public class Boss extends Monster {
 
    private static final long serialVersionUID = 1L;
+   public static final int COIN_DROPS = 5;
 
    public enum Kind {
       KERKERMEISTER("Kerkermeister", 90, 6, 150),
@@ -409,7 +410,7 @@ public class Boss extends Monster {
       main.countBossDefeated();
       int x = getX() / getFIELDSIZE();
       int y = getY() / getFIELDSIZE();
-      for (int i = 0; i < 5; i++) {
+      for (int i = 0; i < COIN_DROPS; i++) {
          main.getTempEntities().add(new Coin(x, y, main));
       }
       main.getTempEntities().add(new Heart(x, y, main));

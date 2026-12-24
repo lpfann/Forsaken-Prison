@@ -117,9 +117,44 @@ public class DungeonGenerator implements Serializable {
       entitiesinLevel.add(placeMerchant(blocked));
       List<Monster> monsters = placeMonsters();
       makeMiniBoss(monsters);
+      distributeRewards(monsters);
       entitiesinLevel.addAll(monsters);
       entitiesinLevel.addAll(chests);
       placeHazards(blocked);
+   }
+
+   /**
+    * Verteilt XP und Münzen der Ebene (siehe {@link FloorCurve}) auf die
+    * Monster: wenige Gegner geben je Stück entsprechend mehr.
+    */
+   private void distributeRewards(List<Monster> monsters) {
+      int level = main.getCurrentDungeonLevel();
+      int total = FloorCurve.xpReward(level);
+      double drops = 0;
+      int pool = total;
+      for (Object o : entitiesinLevel) {
+         if (o instanceof Boss) {
+            // Der Boss behält seine XP, die Begleiter bekommen mindestens ein Drittel.
+            pool = Math.max(total - ((Boss) o).getXp(), total / 3);
+            drops += Boss.COIN_DROPS;
+         }
+      }
+      double base = 0;
+      for (Monster m : monsters) {
+         base += m.getXp();
+         drops += m.getTrait() != null ? Monster.ELITE_COIN_DROPS
+                 : Spiel.model.Entities.NPC.COIN_DROP_CHANCE;
+      }
+      // Laufend gerundet, damit die Summe genau aufgeht.
+      double sum = 0;
+      int given = 0;
+      for (Monster m : monsters) {
+         sum += m.getXp();
+         int upTo = (int) Math.round(pool * sum / base);
+         m.setXp(upTo - given);
+         given = upTo;
+      }
+      main.setCoinValue(drops > 0 ? FloorCurve.coinReward(level) / drops : 0);
    }
 
    /**

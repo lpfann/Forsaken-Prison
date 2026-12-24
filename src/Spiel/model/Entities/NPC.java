@@ -24,6 +24,9 @@ public abstract class NPC implements Movable, Serializable {
    private static final long serialVersionUID = -8841593066230710934L;
    private static final int HEART_PERCENT = 12;
    private static final int COIN_PERCENT = 14;
+   /** Wahrscheinlichkeit einer Münze je Monster (Herz geht vor). */
+   public static final double COIN_DROP_CHANCE =
+           (100 - HEART_PERCENT) * COIN_PERCENT / 10000.0;
 
    private int x;
    private int y;
