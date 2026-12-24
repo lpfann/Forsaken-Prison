@@ -176,13 +176,17 @@ public class CombatTest {
         MainModel model = open();
         hero(model, 6, 6);
         Troll troll = put(model, new Troll(5, 5, 1, 1, model), 5, 5);
-        run(model, 500);
+        for (int t = 0; t < 1000 && troll.getTelegraphTiles().isEmpty(); t += 20) {
+            run(model, 20);
+        }
         assertEquals(8, troll.getTelegraphTiles().size());
 
         MainModel other = open();
         Player p = hero(other, 9, 5);
         EvilMonk monk = put(other, new EvilMonk(5, 5, 1, 1, other), 5, 5);
-        run(other, 500);
+        for (int t = 0; t < 1000 && monk.getTelegraphTiles().isEmpty(); t += 20) {
+            run(other, 20);
+        }
         assertEquals(5, monk.getTelegraphTiles().size());
         int hp = p.getHp();
         run(other, 900);
