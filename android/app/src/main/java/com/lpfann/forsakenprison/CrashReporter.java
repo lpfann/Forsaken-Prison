@@ -251,12 +251,13 @@ public final class CrashReporter {
                             File crashFile = findCrashReportNear(dir, ts);
                             if (crashFile != null) {
                                 // Der eigene UncaughtExceptionHandler hat diesen
-                                // Java-Absturz bereits mit Stacktrace gespeichert.
+                                // Java-Absturz bereits mit Stacktrace und
+                                // Unseen-Marker gespeichert; keinen zweiten
+                                // Bericht anlegen und den Marker nicht erneut
+                                // setzen (sonst würde ein bereits gezeigter
+                                // Bericht bei verspätetem Exit-Eintrag erneut
+                                // erscheinen).
                                 seen.add(key);
-                                if (ts >= newestNewTs) {
-                                    newestNewTs = ts;
-                                    newestNewFile = crashFile.getName();
-                                }
                                 continue;
                             }
                         }
