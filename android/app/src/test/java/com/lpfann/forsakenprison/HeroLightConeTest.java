@@ -23,7 +23,7 @@ public class HeroLightConeTest {
 
         assertEquals(0f, HeroLightCone.dirX(null), 0f);
         assertEquals(1f, HeroLightCone.dirY(null), 0f);
-        assertTrue(HeroLightCone.alphaFactor(0, 3, null) > 0.9);
+        assertTrue(HeroLightCone.alphaFactor(0, 3, null) > 0.45);
         assertEquals(0.0, HeroLightCone.alphaFactor(3.5, 0, null), 0.0);
     }
 
@@ -31,6 +31,7 @@ public class HeroLightConeTest {
     public void coneDefaultsDescribeTeardropProfile() {
         assertEquals(7.0f, HeroLightCone.DEFAULT_RADIUS_TILES, 0f);
         assertEquals(1.8f, HeroLightCone.FOCUS_OFFSET_TILES, 0f);
+        assertEquals(2.0f, HeroLightCone.DISTANCE_SCALE_TILES, 0f);
         assertEquals(33f, HeroLightCone.DEFAULT_HALF_ANGLE_DEG, 0f);
         assertEquals(1.0f, HeroLightCone.DEFAULT_STRENGTH, 0f);
     }
@@ -39,7 +40,7 @@ public class HeroLightConeTest {
     public void teardropMatchesMeasuredCombinedProfileAlongFacing() {
         MainModel.Richtung dir = MainModel.Richtung.RIGHT;
         double base = 5.0;
-        double[] expected = {1.00, 0.97, 1.00, 0.92, 0.74, 0.49, 0.20, 0.00};
+        double[] expected = {1.00, 0.97, 0.90, 0.51, 0.27, 0.12, 0.04, 0.00};
         for (int f = 0; f <= 7; f++) {
             double actual = HeroLightCone.combinedAlpha(f, 0.0, dir, base,
                     HeroLightCone.DEFAULT_RADIUS_TILES,
@@ -50,6 +51,44 @@ public class HeroLightConeTest {
         assertEquals(0.0, HeroLightCone.combinedAlpha(7.0, 0.0, dir, base,
                 HeroLightCone.DEFAULT_RADIUS_TILES,
                 HeroLightCone.DEFAULT_HALF_ANGLE_DEG), 0.0);
+    }
+
+    @Test
+    public void distanceAttenuationMakesFarAxisLightMuchDimmerThanNearLight() {
+        MainModel.Richtung dir = MainModel.Richtung.RIGHT;
+        double near = HeroLightCone.alphaFactor(2.0, 0.0, dir);
+        double middle = HeroLightCone.alphaFactor(4.0, 0.0, dir);
+        double far = HeroLightCone.alphaFactor(6.0, 0.0, dir);
+
+        assertTrue("Near light remains strong: " + near, near > 0.90);
+        assertTrue("Four tiles use normalized quadratic attenuation: " + middle,
+                middle > 0.20 && middle < 0.35);
+        assertTrue("Six tiles are much dimmer than four tiles: far=" + far
+                + " middle=" + middle, far < middle * 0.20);
+        assertTrue("Far wall cannot remain a bright cone cutout: " + far, far < 0.05);
+
+        double previous = Double.MAX_VALUE;
+        for (double d = HeroLightCone.FOCUS_OFFSET_TILES; d <= 7.0; d += 0.1) {
+            double combined = HeroLightCone.combinedAlpha(d, 0.0, dir, 5.0, 7.0, 33.0);
+            assertTrue("Combined hero light is monotonic after the focus at " + d,
+                    combined <= previous + 1e-12);
+            previous = combined;
+        }
+    }
+
+    @Test
+    public void baseHaloUsesTheSameDistanceAttenuationAsTheCone() {
+        MainModel.Richtung dir = MainModel.Richtung.RIGHT;
+        double nearBehind = HeroLightCone.combinedAlpha(-2.0, 0.0, dir,
+                5.0, 7.0, 33.0);
+        double farBehind = HeroLightCone.combinedAlpha(-4.0, 0.0, dir,
+                5.0, 7.0, 33.0);
+
+        assertTrue("Near base halo remains strong: " + nearBehind, nearBehind > 0.65);
+        assertTrue("Base halo cannot keep far walls uniformly bright: " + farBehind,
+                farBehind > 0.0 && farBehind < 0.10);
+        assertTrue("Base and cone share quadratic falloff: near=" + nearBehind
+                + " far=" + farBehind, farBehind < nearBehind * 0.15);
     }
 
     @Test
@@ -158,13 +197,13 @@ public class HeroLightConeTest {
 
     @Test
     public void teardropFollowsEachCardinalDirection() {
-        assertTrue(HeroLightCone.alphaFactor(4, 0, MainModel.Richtung.RIGHT) > 0.5);
+        assertTrue(HeroLightCone.alphaFactor(4, 0, MainModel.Richtung.RIGHT) > 0.2);
         assertEquals(0.0, HeroLightCone.alphaFactor(-4, 0, MainModel.Richtung.RIGHT), 0.0);
-        assertTrue(HeroLightCone.alphaFactor(-4, 0, MainModel.Richtung.LEFT) > 0.5);
+        assertTrue(HeroLightCone.alphaFactor(-4, 0, MainModel.Richtung.LEFT) > 0.2);
         assertEquals(0.0, HeroLightCone.alphaFactor(4, 0, MainModel.Richtung.LEFT), 0.0);
-        assertTrue(HeroLightCone.alphaFactor(0, -4, MainModel.Richtung.UP) > 0.5);
+        assertTrue(HeroLightCone.alphaFactor(0, -4, MainModel.Richtung.UP) > 0.2);
         assertEquals(0.0, HeroLightCone.alphaFactor(0, 4, MainModel.Richtung.UP), 0.0);
-        assertTrue(HeroLightCone.alphaFactor(0, 4, MainModel.Richtung.DOWN) > 0.5);
+        assertTrue(HeroLightCone.alphaFactor(0, 4, MainModel.Richtung.DOWN) > 0.2);
         assertEquals(0.0, HeroLightCone.alphaFactor(0, -4, MainModel.Richtung.DOWN), 0.0);
     }
 
@@ -180,7 +219,7 @@ public class HeroLightConeTest {
 
         // Nullvektor/NaN/Infinity-Richtung faellt auf DOWN (0,1) zurueck.
         for (float bad : new float[]{0f, Float.NaN, Float.POSITIVE_INFINITY}) {
-            assertTrue(HeroLightCone.alphaFactor(0, 3, bad, bad, 7.0, 33.0) > 0.9);
+            assertTrue(HeroLightCone.alphaFactor(0, 3, bad, bad, 7.0, 33.0) > 0.45);
             assertEquals(0.0, HeroLightCone.alphaFactor(3.5, 0, bad, bad, 7.0, 33.0), 0.0);
         }
 
@@ -200,6 +239,16 @@ public class HeroLightConeTest {
         assertEquals(0.0, HeroLightCone.alphaFactor(1, 0, 1f, 0f, 7.0, -5.0), 0.0);
         assertEquals(0.0, HeroLightCone.alphaFactor(1, 0, 1f, 0f, 7.0, Double.NaN), 0.0);
         assertEquals(0.0, HeroLightCone.alphaFactor(1, 0, 1f, 0f, 7.0, Double.POSITIVE_INFINITY), 0.0);
+
+        assertEquals(1.0, HeroLightCone.distanceAttenuation(0.0), 1e-12);
+        assertEquals(1.0, HeroLightCone.distanceAttenuation(
+                HeroLightCone.FOCUS_OFFSET_TILES), 1e-12);
+        assertEquals(0.905, HeroLightCone.distanceAttenuation(2.0), 1e-7);
+        assertEquals(0.362, HeroLightCone.distanceAttenuation(4.0), 1e-7);
+        assertEquals(0.181, HeroLightCone.distanceAttenuation(6.0), 1e-7);
+        assertEquals(0.0, HeroLightCone.distanceAttenuation(-1.0), 0.0);
+        assertEquals(0.0, HeroLightCone.distanceAttenuation(Double.NaN), 0.0);
+        assertEquals(0.0, HeroLightCone.distanceAttenuation(Double.POSITIVE_INFINITY), 0.0);
     }
 
     @Test
@@ -227,17 +276,21 @@ public class HeroLightConeTest {
                 coneFar <= HeroLightCone.DEFAULT_STRENGTH);
         assertEquals("Seitlich ausserhalb der Tropfenform dunkel", 0.0,
                 HeroLightCone.combinedAlpha(5.0, 3.5, dir, baseR, coneR, half), 0.0);
-        // Basis + Tropfen verschmelzen per Maximum, nicht Addition.
+        // Basis + Tropfen verschmelzen nach gemeinsamer Distanzdaempfung per Maximum.
         for (double f = 0.0; f <= 6.5; f += 0.5) {
-            double maxIdeal = Math.max(LightOcclusion.radialFalloff(f, baseR),
+            double attenuatedBase = LightOcclusion.radialFalloff(f, baseR)
+                    * HeroLightCone.distanceAttenuation(f);
+            double maxIdeal = Math.max(attenuatedBase,
                     HeroLightCone.alphaFactor(f, 0, dir) * HeroLightCone.DEFAULT_STRENGTH);
             assertEquals("Kombination max bei f=" + f, maxIdeal,
                     HeroLightCone.combinedAlpha(f, 0, dir, baseR, coneR, half), 1e-12);
         }
-        // Hinter dem Spieler dominiert allein das Basislicht (Tropfen unterm Maximum).
+        // Hinter dem Spieler dominiert allein das gedämpfte Basislicht.
         for (double f : new double[]{0.5, 1.0, 2.0, 3.0, 4.0}) {
+            double attenuatedBase = LightOcclusion.radialFalloff(f, baseR)
+                    * HeroLightCone.distanceAttenuation(f);
             assertEquals("Hinter dem Spieler nur Basis bei f=" + f,
-                    LightOcclusion.radialFalloff(f, baseR),
+                    attenuatedBase,
                     HeroLightCone.combinedAlpha(-f, 0, dir, baseR, coneR, half), 1e-12);
         }
         // Staerke wird geklemmt (0..1), ungueltige Staerke faellt auf 0.
@@ -309,10 +362,10 @@ public class HeroLightConeTest {
                     farAhead > 0);
             assertEquals("Ausserhalb des Radius dunkel", 0, beyondCone);
             assertEquals("Seitlich ausserhalb der Tropfenform dunkel", 0, outsideLateral);
-            assertTrue("Tropfen bei f~4 ueber Basis: ahead=" + ahead,
-                    ahead >= 185 && ahead <= 195);
-            assertTrue("Tropfen bei f~6 noch weich sichtbar: " + farAhead,
-                    farAhead >= 48 && farAhead <= 58);
+            assertTrue("Tropfen bei f~4 physikalisch gedaempft: ahead=" + ahead,
+                    ahead >= 60 && ahead <= 80);
+            assertTrue("Tropfen bei f~6 nur noch schwach sichtbar: " + farAhead,
+                    farAhead >= 5 && farAhead <= 15);
 
             // Profil entspricht combinedAlpha exakt an der Pixelmitte.
             double halfPx = size / 2.0;
