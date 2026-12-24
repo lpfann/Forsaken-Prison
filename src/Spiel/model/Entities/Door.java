@@ -38,6 +38,7 @@ public class Door extends NPC implements Usable {
         }
         changeMapforObject();
         MainModel.fogofwarrepaint = true;
+        getMain().updateFogofWar();
         getMain().notifyObserver(Observer.sounds.dooropen);
     }
          @Override

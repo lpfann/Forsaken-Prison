@@ -129,8 +129,8 @@ public final class GameView extends View implements Observer {
     private static final float PROP_BLUE_TINT = 1.04f;
     private static final int FLOOR_PROP_ALPHA = 150;
     private static final int WALL_PROP_ALPHA = 134;
-    // Weich gefeatherter Fog (1 Pixel pro Tile, bilinear skaliert).
-    private static final int FOG_COLOR = 0xFA02040A;
+    // UNSEEN bleibt deckend schwarz; die 1-Pixel-Maske wird weich skaliert.
+    private static final int FOG_COLOR = FogRenderPolicy.UNSEEN_COLOR;
     // Post-FX (nur bei aktiver Beleuchtung).
     private static final int VIGNETTE_CENTER_COLOR = 0x00000000;
     private static final int VIGNETTE_EDGE_COLOR = 0x50000008;
@@ -220,6 +220,7 @@ public final class GameView extends View implements Observer {
     private final Paint addFxPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final Paint softPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final Paint fogPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
+    private final Paint rememberedPaint = new Paint();
     private final PorterDuffXfermode dstOut = new PorterDuffXfermode(PorterDuff.Mode.DST_OUT);
     private final PorterDuffXfermode addMode = new PorterDuffXfermode(PorterDuff.Mode.ADD);
     private final RectF lightDstRect = new RectF();
@@ -283,6 +284,8 @@ public final class GameView extends View implements Observer {
 
     // Caches
     private Bitmap dungeonBitmap;
+    private Bitmap rememberedDungeonBitmap;
+    private final Path rememberedPath = new Path();
     private Bitmap fogBitmap;
     private int cachedMapW = -1;
     private int cachedMapH = -1;
@@ -291,6 +294,7 @@ public final class GameView extends View implements Observer {
     private final Object snapshotLock = new Object();
     private char[][] map;
     private boolean[][] fogofwar;
+    private boolean[][] unseenFogofwar;
     private int dungeonGeneration = 0;
     private int fogGeneration = 0;
     private int cachedDungeonGeneration = -1;
@@ -428,6 +432,14 @@ public final class GameView extends View implements Observer {
         propsPaint.setAntiAlias(false);
         propsPaint.setDither(false);
         propsPaint.setColorFilter(new ColorMatrixColorFilter(buildPropsMatrix()));
+        ColorMatrix rememberedMatrix = new ColorMatrix();
+        rememberedMatrix.setScale(FogRenderPolicy.REMEMBERED_RED_SCALE,
+                FogRenderPolicy.REMEMBERED_GREEN_SCALE,
+                FogRenderPolicy.REMEMBERED_BLUE_SCALE, 1f);
+        rememberedPaint.setColorFilter(new ColorMatrixColorFilter(rememberedMatrix));
+        rememberedPaint.setFilterBitmap(false);
+        rememberedPaint.setAntiAlias(false);
+        rememberedPaint.setDither(false);
         textPaint.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
         textPaint.setColor(Color.WHITE);
         hudTextPaint.setColor(Color.WHITE);
@@ -1347,8 +1359,17 @@ public final class GameView extends View implements Observer {
         for (int i = 0; i < f.length; i++) {
             copy[i] = f[i].clone();
         }
+        boolean[][] unseen = mm.getUnseenFogofwar();
+        boolean[][] unseenCopy = null;
+        if (unseen != null) {
+            unseenCopy = new boolean[unseen.length][];
+            for (int i = 0; i < unseen.length; i++) {
+                unseenCopy[i] = unseen[i].clone();
+            }
+        }
         synchronized (snapshotLock) {
             fogofwar = copy;
+            unseenFogofwar = unseenCopy;
             if (MainModel.fogofwarrepaint) {
                 MainModel.fogofwarrepaint = false;
                 fogGeneration++;
@@ -1451,6 +1472,7 @@ public final class GameView extends View implements Observer {
 
         char[][] mapRef;
         boolean[][] fogRef;
+        boolean[][] unseenRef;
         int dGen;
         int fGen;
         PlayerSnap ps;
@@ -1458,6 +1480,7 @@ public final class GameView extends View implements Observer {
         synchronized (snapshotLock) {
             mapRef = map;
             fogRef = fogofwar;
+            unseenRef = unseenFogofwar;
             dGen = dungeonGeneration;
             fGen = fogGeneration;
             ps = playerSnap;
@@ -1480,7 +1503,7 @@ public final class GameView extends View implements Observer {
             MainModel.Richtung playerOrient = playerEntity != null && playerEntity.orient != null
                     ? playerEntity.orient : ps.orient;
             updateViewport(playerX, playerY);
-            updateCaches(mapRef, fogRef, dGen, fGen);
+            updateCaches(mapRef, fogRef, unseenRef, dGen, fGen);
             if (shaderMode) {
                 renderLowResWorld(mapRef, fogRef, playerX, playerY, playerOrient, ps, nowMillis);
             } else {
@@ -1547,7 +1570,7 @@ public final class GameView extends View implements Observer {
             updateFootstepDust(playerX, playerY, nowMillis);
             drawTorches(canvas, mapRef, fogRef, nowMillis);
         }
-        drawEntities(canvas, anims, nowMillis);
+        drawEntities(canvas, anims, nowMillis, fogRef);
     }
 
     /**
@@ -1560,15 +1583,32 @@ public final class GameView extends View implements Observer {
         if (lightingEnabled) {
             drawAtmosphere(canvas, mapRef, fogRef, nowMillis);
         }
+        drawEffects(canvas, fogRef);
+        drawAnimations(canvas, collectActiveAnimations(nowMillis), nowMillis, fogRef);
+        drawProjectile(canvas, System.nanoTime(), fogRef);
+        drawRememberedDungeon(canvas);
         if (fogBitmap != null) {
             fogDstRect.set(-viewportx, -viewporty,
                     -viewportx + fogBitmap.getWidth() * FIELDSIZE,
                     -viewporty + fogBitmap.getHeight() * FIELDSIZE);
             canvas.drawBitmap(fogBitmap, null, fogDstRect, fogPaint);
         }
-        drawEffects(canvas);
-        drawAnimations(canvas, collectActiveAnimations(nowMillis), nowMillis);
-        drawProjectile(canvas, System.nanoTime());
+    }
+
+    /**
+     * Ersetzt erinnerte Kacheln vollstaendig durch die statische, dunkle
+     * Dungeonkopie. Dadurch koennen weder alte Entities/Effekte noch Licht
+     * durch die Erinnerungsschicht scheinen.
+     */
+    private void drawRememberedDungeon(Canvas canvas) {
+        if (rememberedDungeonBitmap == null || rememberedPath.isEmpty()) {
+            return;
+        }
+        canvas.save();
+        canvas.translate(-viewportx, -viewporty);
+        canvas.clipPath(rememberedPath);
+        canvas.drawBitmap(rememberedDungeonBitmap, 0f, 0f, spritePaint);
+        canvas.restore();
     }
 
     /**
@@ -1659,10 +1699,12 @@ public final class GameView extends View implements Observer {
         viewporty = Math.round(ViewportMath.viewportY(centerY, worldH));
     }
 
-    private void updateCaches(char[][] mapRef, boolean[][] fog, int dGen, int fGen) {
+    private void updateCaches(char[][] mapRef, boolean[][] fog, boolean[][] unseen,
+                              int dGen, int fGen) {
         int mw = mapRef[0].length;
         int mh = mapRef.length;
         boolean lightContextChanged = false;
+        boolean dungeonChanged = false;
         if (dungeonBitmap == null || cachedMapW != mw || cachedMapH != mh
                 || cachedDungeonGeneration != dGen) {
             if (dungeonBitmap != null && (cachedMapW != mw || cachedMapH != mh)) {
@@ -1681,6 +1723,7 @@ public final class GameView extends View implements Observer {
             cachedMapH = mh;
             cachedDungeonGeneration = dGen;
             lightContextChanged = true;
+            dungeonChanged = true;
         }
         long signature = LightOcclusion.occluderSignature(mapRef);
         if (signature != occluderSignature) {
@@ -1691,9 +1734,30 @@ public final class GameView extends View implements Observer {
             clearLightMaskCaches();
         }
 
+        boolean rememberedDimsChanged = rememberedDungeonBitmap != null
+                && (rememberedDungeonBitmap.getWidth() != mw * FIELDSIZE
+                || rememberedDungeonBitmap.getHeight() != mh * FIELDSIZE);
+        if (rememberedDimsChanged) {
+            rememberedDungeonBitmap.recycle();
+            rememberedDungeonBitmap = null;
+        }
+        if (dungeonBitmap != null && (dungeonChanged || rememberedDungeonBitmap == null)) {
+            if (rememberedDungeonBitmap == null) {
+                rememberedDungeonBitmap = Bitmap.createBitmap(mw * FIELDSIZE,
+                        mh * FIELDSIZE, Bitmap.Config.ARGB_8888);
+            } else {
+                rememberedDungeonBitmap.eraseColor(Color.TRANSPARENT);
+            }
+            // Statische, abgedunkelte Architektur: keine Entities, Flammen,
+            // Atmosphaere oder dynamischen Lichtquellen aus dem Live-Frame.
+            Canvas rememberedCanvas = new Canvas(rememberedDungeonBitmap);
+            rememberedCanvas.drawBitmap(dungeonBitmap, 0f, 0f, rememberedPaint);
+        }
+
         boolean fogDimsChanged = fogBitmap != null
                 && (fogBitmap.getWidth() != mw || fogBitmap.getHeight() != mh);
-        if (fog != null && (fogBitmap == null || fogDimsChanged || cachedFogGeneration != fGen)) {
+        if (fog != null && (dungeonChanged || fogBitmap == null || fogDimsChanged
+                || cachedFogGeneration != fGen)) {
             if (fogBitmap != null && fogDimsChanged) {
                 fogBitmap.recycle();
                 fogBitmap = null;
@@ -1703,18 +1767,25 @@ public final class GameView extends View implements Observer {
                 // erzeugt weiche, gefeatherte Nebelkanten.
                 fogBitmap = Bitmap.createBitmap(mw, mh, Bitmap.Config.ARGB_8888);
             }
+            rememberedPath.rewind();
             int[] pixels = new int[mw * mh];
             for (int y = 0; y < mh; y++) {
-                boolean[] row = y < fog.length ? fog[y] : null;
                 int rowOff = y * mw;
                 for (int x = 0; x < mw; x++) {
-                    if (row != null && x < row.length && row[x]) {
+                    int state = FogRenderPolicy.stateAt(fog, unseen, x, y);
+                    if (state == FogRenderPolicy.UNSEEN) {
                         pixels[rowOff + x] = FOG_COLOR;
+                    } else if (state == FogRenderPolicy.REMEMBERED) {
+                        rememberedPath.addRect(x * FIELDSIZE, y * FIELDSIZE,
+                                (x + 1) * FIELDSIZE, (y + 1) * FIELDSIZE,
+                                Path.Direction.CW);
                     }
                 }
             }
             fogBitmap.setPixels(pixels, 0, mw, 0, 0, mw, mh);
             cachedFogGeneration = fGen;
+        } else if (dungeonChanged) {
+            rememberedPath.rewind();
         }
     }
 
@@ -2829,11 +2900,16 @@ public final class GameView extends View implements Observer {
         canvas.drawBitmap(contactShadowBitmap, null, spriteDst, shadowPaint);
     }
 
-    private void drawEntities(Canvas canvas, List<AnimEvent> anims, long now) {
+    private void drawEntities(Canvas canvas, List<AnimEvent> anims, long now,
+                              boolean[][] fogRef) {
         List<EntitySnap> snaps = entitySnaps;
         PlayerSnap armorSnap = playerSnap;
         // Leichen liegen auf dem Boden unter Schatten und lebenden Sprites.
         for (EntitySnap e : snaps) {
+            if (!FogRenderPolicy.shouldDrawEntity(fogRef, e.type,
+                    e.x / FIELDSIZE, e.y / FIELDSIZE)) {
+                continue;
+            }
             if (!"Corpse".equals(e.type)) {
                 continue;
             }
@@ -2846,6 +2922,10 @@ public final class GameView extends View implements Observer {
         }
         // Erster Durchgang: alle Kontaktschatten liegen unter allen Sprites.
         for (EntitySnap e : snaps) {
+            if (!FogRenderPolicy.shouldDrawEntity(fogRef, e.type,
+                    e.x / FIELDSIZE, e.y / FIELDSIZE)) {
+                continue;
+            }
             if (!castsContactShadow(e.type)) {
                 continue;
             }
@@ -2856,6 +2936,10 @@ public final class GameView extends View implements Observer {
             drawEntityShadow(canvas, e);
         }
         for (EntitySnap e : snaps) {
+            if (!FogRenderPolicy.shouldDrawEntity(fogRef, e.type,
+                    e.x / FIELDSIZE, e.y / FIELDSIZE)) {
+                continue;
+            }
             if ("Corpse".equals(e.type)) {
                 continue;
             }
@@ -3034,13 +3118,18 @@ public final class GameView extends View implements Observer {
         canvas.drawBitmap(bmp, null, spriteDst, spriteContrastPaint);
     }
 
-    private void drawAnimations(Canvas canvas, List<AnimEvent> anims, long now) {
+    private void drawAnimations(Canvas canvas, List<AnimEvent> anims, long now,
+                                boolean[][] fogRef) {
         if (anims.isEmpty()) {
             return;
         }
         ensureGlowBitmaps();
         for (int i = 0; i < anims.size(); i++) {
             AnimEvent ev = anims.get(i);
+            if (!FogRenderPolicy.shouldDrawEffect(fogRef,
+                    ev.x / FIELDSIZE, ev.y / FIELDSIZE)) {
+                continue;
+            }
             long elapsed = now - ev.start;
             if (elapsed < 0L) {
                 elapsed = 0L;
@@ -3432,7 +3521,7 @@ public final class GameView extends View implements Observer {
         canvas.drawBitmap(bmp, null, spriteDst, spriteContrastPaint);
     }
 
-    private void drawEffects(Canvas canvas) {
+    private void drawEffects(Canvas canvas, boolean[][] fogRef) {
         List<EffectSnap> snaps = effectSnaps;
         if (snaps.isEmpty()) {
             return;
@@ -3440,6 +3529,10 @@ public final class GameView extends View implements Observer {
         textPaint.setTextSize(20f);
         textPaint.setTextAlign(Paint.Align.LEFT);
         for (EffectSnap e : snaps) {
+            if (!FogRenderPolicy.shouldDrawEffect(fogRef,
+                    e.x / FIELDSIZE, e.y / FIELDSIZE)) {
+                continue;
+            }
             if (e.x < viewportx - FIELDSIZE || e.x > viewportx + FIELDSIZE + worldW
                     || e.y < viewporty - FIELDSIZE || e.y > viewporty + FIELDSIZE + worldH) {
                 continue;
@@ -3511,7 +3604,7 @@ public final class GameView extends View implements Observer {
         arrowPaint.setStrokeCap(Paint.Cap.BUTT);
     }
 
-    private void drawProjectile(Canvas canvas, long nowNanos) {
+    private void drawProjectile(Canvas canvas, long nowNanos, boolean[][] fogRef) {
         ArrowSnap a = arrow;
         if (a == null) {
             return;
@@ -3524,8 +3617,14 @@ public final class GameView extends View implements Observer {
             return;
         }
         float t = (float) elapsed / (float) a.durationNanos;
-        float x = a.startX + (a.endX - a.startX) * t - viewportx;
-        float y = a.startY + (a.endY - a.startY) * t - viewporty;
+        float worldX = a.startX + (a.endX - a.startX) * t;
+        float worldY = a.startY + (a.endY - a.startY) * t;
+        if (!FogRenderPolicy.shouldDrawEffect(fogRef,
+                (int) (worldX / FIELDSIZE), (int) (worldY / FIELDSIZE))) {
+            return;
+        }
+        float x = worldX - viewportx;
+        float y = worldY - viewporty;
         float ux = a.dx;
         float uy = a.dy;
         float px = -uy;

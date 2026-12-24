@@ -35,7 +35,10 @@ public class MainModel implements Subject, Serializable, Cloneable {
     long fps = 0;
     private final int FIELDSIZE = 40;
     public char[][] map;
+    // Bestehendes serialisiertes Feld als Erkundungsgedächtnis (true = nie gesehen).
+    // Dadurch bleiben alte Spielstände und das Serialisierungsformat kompatibel.
     private boolean[][] fogofwar = new boolean[hoehe][breite];
+    private transient boolean[][] currentFogofwar;
     private Player player;
     private DungeonGenerator dungeon;
     public LinkedList<NPC> entities = new LinkedList<>();
@@ -134,8 +137,9 @@ public class MainModel implements Subject, Serializable, Cloneable {
 
 
         private void initFogofwar() {
+                currentFogofwar = null;
                 for (int i = 0; i < fogofwar.length; i++) {
-                        for (int j = 0; j < fogofwar[0].length; j++) {
+                        for (int j = 0; j < fogofwar[i].length; j++) {
                                 fogofwar[i][j]=true;
                         }
                 }
@@ -165,37 +169,49 @@ public class MainModel implements Subject, Serializable, Cloneable {
         int py = player.getY() / FIELDSIZE;
         Vision.computeFog(map, px, py, scratch);
 
-        boolean sameShape = fogofwar != null && fogofwar.length == height;
-        if (sameShape) {
+        boolean currentSameShape = currentFogofwar != null && currentFogofwar.length == height;
+        if (currentSameShape) {
             for (int y = 0; y < height; y++) {
-                if (fogofwar[y] == null || fogofwar[y].length != scratch[y].length) {
-                    sameShape = false;
+                if (currentFogofwar[y] == null || currentFogofwar[y].length != scratch[y].length) {
+                    currentSameShape = false;
                     break;
                 }
             }
         }
-        boolean changed = false;
-        if (!sameShape) {
-            boolean[][] replacement = new boolean[height][];
+        boolean memorySameShape = fogofwar != null && fogofwar.length == height;
+        if (memorySameShape) {
             for (int y = 0; y < height; y++) {
-                replacement[y] = scratch[y].clone();
-            }
-            fogofwar = replacement;
-            changed = true;
-        } else {
-            for (int y = 0; y < height && !changed; y++) {
-                boolean[] oldRow = fogofwar[y];
-                boolean[] newRow = scratch[y];
-                for (int x = 0; x < newRow.length; x++) {
-                    if (oldRow[x] != newRow[x]) {
-                        changed = true;
-                        break;
-                    }
+                if (fogofwar[y] == null || fogofwar[y].length != scratch[y].length) {
+                    memorySameShape = false;
+                    break;
                 }
             }
-            if (changed) {
-                for (int y = 0; y < height; y++) {
-                    System.arraycopy(scratch[y], 0, fogofwar[y], 0, scratch[y].length);
+        }
+        boolean changed = !currentSameShape || !memorySameShape;
+        if (!currentSameShape) {
+            currentFogofwar = new boolean[height][];
+        }
+        if (!memorySameShape) {
+            fogofwar = new boolean[height][];
+        }
+        for (int y = 0; y < height; y++) {
+            if (!currentSameShape) {
+                currentFogofwar[y] = new boolean[scratch[y].length];
+            }
+            if (!memorySameShape) {
+                fogofwar[y] = new boolean[scratch[y].length];
+                for (int x = 0; x < scratch[y].length; x++) {
+                    fogofwar[y][x] = true;
+                }
+            }
+            for (int x = 0; x < scratch[y].length; x++) {
+                if (currentSameShape && currentFogofwar[y][x] != scratch[y][x]) {
+                    changed = true;
+                }
+                currentFogofwar[y][x] = scratch[y][x];
+                if (!scratch[y][x] && fogofwar[y][x]) {
+                    fogofwar[y][x] = false;
+                    changed = true;
                 }
             }
         }
@@ -487,6 +503,18 @@ public class MainModel implements Subject, Serializable, Cloneable {
          *         {@code false} = aktuell in Sichtlinie/Sichtradius.
          */
         public boolean[][] getFogofwar() {
+                // Vor dem ersten Update nach einem Deserialisieren das alte
+                // Save-Feld als kompatiblen aktuellen Fog liefern.
+                return currentFogofwar != null ? currentFogofwar : fogofwar;
+        }
+
+        /**
+         * @return {@code true} = noch nie gesehen; {@code false} = mindestens
+         *         einmal sichtbar gewesen und damit als Architektur erinnerbar.
+         *         Das Array wird im vorhandenen serialisierten fogofwar-Feld
+         *         gespeichert; die aktuelle Sicht ist dagegen transient.
+         */
+        public boolean[][] getUnseenFogofwar() {
                 return fogofwar;
         }
 
