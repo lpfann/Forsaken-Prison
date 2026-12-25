@@ -36,6 +36,8 @@ public class Boss extends Monster {
       NONE, MELEE, SLAM, CHAINS, VOLLEY, SUMMON, CHARGE, SHOCKWAVE
    }
 
+   /** Bosskämpfe sollen dauern; der Schaden bleibt davon unberührt. */
+   private static final double HP_FACTOR = 2.5;
    private static final int LAST_BOSS_FLOOR = 15;
    private static final int[][] SIDES = {{0, -1}, {-1, 0}, {0, 1}, {1, 0}};
 
@@ -74,7 +76,7 @@ public class Boss extends Monster {
       bottom = room.getY1() + room.getHoehe() - 1;
       // Bosse behalten ihre eigene, steilere Skalierung.
       double floorFactor = 1 + 0.2 * main.getCurrentDungeonLevel();
-      initMaxHp((int) ((int) (kind.hp * floorFactor) * (1 + 0.6 * tier)));
+      initMaxHp((int) ((int) (kind.hp * floorFactor) * (1 + 0.6 * tier) * HP_FACTOR));
       setDmg((int) ((int) (kind.dmg * floorFactor) * (1 + 0.35 * tier)));
       setDefence(2);
       setXp(kind.xp * (1 + tier));

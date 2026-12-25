@@ -1016,6 +1016,9 @@ public final class Player extends NPC implements Attackble {
          setAttacking(true);
          main.notifyObserver(Observer.sounds.slash);
          for (Monster m : monstersAround(px, py)) {
+            if (m instanceof Spiel.model.Entities.monsterpack.Knight) {
+               m.breakGuard();
+            }
             strikeMelee(m, 1.2);
          }
       } else if (s == Skill.PFEILHAGEL) {
@@ -1056,6 +1059,9 @@ public final class Player extends NPC implements Attackble {
       main.notifyObserver(Observer.transEnum.playerstats);
       return true;
    }
+
+   /** Der Hinweis zum Schild erscheint nur beim ersten Block. */
+   private transient boolean blockHintShown;
 
    /** Erstes Monster in Blickrichtung, sonst bis zu drei Kacheln voraus. */
    private int[] volleyTarget() {
@@ -1136,7 +1142,15 @@ public final class Player extends NPC implements Attackble {
       int tx = m.getX() / size;
       int ty = m.getY() / size;
       if (m.blocks(-dx, -dy)) {
-         main.effects.add(new Effect(tx, ty, main, "Geblockt", RGB.CYAN, 600));
+         if (m.registerBlock()) {
+            main.effects.add(new Effect(tx, ty, main, "Deckung gebrochen!", RGB.YELLOW, 1200));
+         } else if (!blockHintShown) {
+            blockHintShown = true;
+            main.effects.add(new Effect(tx, ty, main,
+                    "Geblockt \u2013 warte auf seinen Angriff", RGB.CYAN, 3000));
+         } else {
+            main.effects.add(new Effect(tx, ty, main, "Geblockt", RGB.CYAN, 600));
+         }
          m.notice(this);
          return false;
       }

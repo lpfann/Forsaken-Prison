@@ -105,7 +105,8 @@ public class FloorCurveTest {
             double now = average(floor, Biome.forFloor(floor));
             String id = "floor " + previousFloor + " -> " + floor + ": " + previous + " -> " + now;
             if (Boss.isBossFloor(floor)) {
-                assertTrue(id, now > previous && now < previous * 4);
+                // Die Lebenspunkte des Bosses sind 2,5-fach (Kampfdauer).
+                assertTrue(id, now > previous && now < previous * 7);
                 continue;
             }
             assertTrue(id, now > previous);
@@ -152,6 +153,24 @@ public class FloorCurveTest {
                 damage += start - player.getHp();
             }
             assertTrue("floor " + floor + " damage " + damage / 40, damage / 40 <= 5);
+        }
+    }
+
+    @Test
+    public void bossesLastLongAndStayOrdered() throws Exception {
+        int[] floors = {5, 10, 15};
+        // Früher 180, 330 und 560 Lebenspunkte; der Schaden ist unverändert.
+        int[] hp = {450, 825, 1400};
+        int[] damage = {12, 18, 28};
+        for (int i = 0; i < floors.length; i++) {
+            Boss boss = null;
+            for (NPC e : level(i, floors[i], Biome.forFloor(floors[i])).getEntities()) {
+                if (e instanceof Boss) {
+                    boss = (Boss) e;
+                }
+            }
+            assertEquals(hp[i], boss.getMaxHp());
+            assertEquals(damage[i], boss.getDmg());
         }
     }
 

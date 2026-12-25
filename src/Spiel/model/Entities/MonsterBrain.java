@@ -10,6 +10,18 @@ final class MonsterBrain {
 
    static final double WINDUP_MS = 400;
    static final double SWING_MS = 200;
+   /** Ritter: so lange bleibt der Schild nach einem Hieb unten. */
+   static final double GUARD_DOWN_MS = 1000;
+   /** So viele geblockte Treffer in Folge brechen die Deckung. */
+   static final int GUARD_BREAK_HITS = 3;
+   /** Ohne neuen Treffer beginnt die Folge nach dieser Zeit von vorn. */
+   static final double BLOCK_CHAIN_MS = 3000;
+   static final double GUARD_BROKEN_MS = 1500;
+
+   /** Restzeit ohne Deckung nach dem Hieb. */
+   double guardDown;
+   int blockedHits;
+   double blockChain;
 
    static final int MELEE = 0, SHOT = 1, CHARGE = 2, SLAM = 3, CAST = 4;
 

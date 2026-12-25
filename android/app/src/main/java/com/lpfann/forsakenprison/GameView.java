@@ -1362,6 +1362,7 @@ public final class GameView extends View implements Observer {
                     s.windup = m.getWindupProgress();
                     s.tiles = m.getTelegraphTiles();
                     s.staggered = m.isStaggered();
+                    s.guardOpen = m.isGuardOpen();
                     if (m instanceof Boss) {
                         s.variant = ((Boss) m).getKind().ordinal();
                         s.awake = ((Boss) m).isAwake();
@@ -3691,6 +3692,9 @@ public final class GameView extends View implements Observer {
                         FIELDSIZE * (0.2f + 0.4f * e.windup), fxPaint);
                 fxPaint.setStyle(Paint.Style.FILL);
             }
+            if (e.guardOpen) {
+                drawOpenGuard(canvas, dx, dy, now);
+            }
             if (e.staggered) {
                 fxPaint.setStyle(Paint.Style.FILL);
                 fxPaint.setColor(0xFFFFE070);
@@ -4751,6 +4755,22 @@ public final class GameView extends View implements Observer {
         hudTextPaint.setColor(Color.WHITE);
     }
 
+    /** Offene Deckung: pulsierender grüner Bodenring und ein gespaltener Schild. */
+    private void drawOpenGuard(Canvas canvas, float dx, float dy, long now) {
+        float pulse = 0.5f + 0.5f * (float) Math.sin(now / 90.0);
+        float s = FIELDSIZE;
+        fxPaint.setStyle(Paint.Style.STROKE);
+        fxPaint.setStrokeWidth(3f);
+        fxPaint.setColor(Color.argb(150 + Math.round(105 * pulse), 90, 255, 110));
+        canvas.drawOval(dx + s * 0.05f, dy + s * 0.68f, dx + s * 0.95f, dy + s * 1.02f, fxPaint);
+        float cx = dx + s * 0.82f;
+        float top = dy + s * 0.5f;
+        float r = s * 0.16f;
+        fxPaint.setStyle(Paint.Style.FILL);
+        canvas.drawRect(cx - r - 2f, top, cx - 2f, top + r * 1.6f, fxPaint);
+        canvas.drawRect(cx + 2f, top + r * 0.5f, cx + r + 2f, top + r * 2.1f, fxPaint);
+    }
+
     private void drawMessageLog(Canvas canvas, int w, int h) {
         List<MessageLog.VisibleLine> lines = MessageLog.shared()
                 .getRecentVisibleLines(3, System.currentTimeMillis(), MESSAGE_TTL_MS);
@@ -5007,6 +5027,7 @@ public final class GameView extends View implements Observer {
         float windup;
         List<int[]> tiles;
         boolean staggered;
+        boolean guardOpen;
         boolean flag;
         float dirX;
         float dirY;

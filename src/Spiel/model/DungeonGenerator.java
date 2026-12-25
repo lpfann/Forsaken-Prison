@@ -29,6 +29,9 @@ import java.util.Random;
  */
 public class DungeonGenerator implements Serializable {
 
+   /** Mindestanteil am weitesten Weg zur Treppe bzw. am längsten Umweg. */
+   private static final double START_SHARE = 0.75;
+   private static final double KEY_SHARE = 0.9;
    /** Gepinnt auf den impliziten Wert von 1.11.1, damit alte Spielstände laden. */
    private static final long serialVersionUID = -4090967503601374543L;
    /** Eine Truhe je Level, gelegentlich eine zweite. */
@@ -109,6 +112,9 @@ public class DungeonGenerator implements Serializable {
       entitiesinLevel.add(stairs);
       entitiesinLevel.add(key);
       chooseStart(stairRoom, blocked);
+      if (getBiome() != Biome.KERKER) {
+         placeKeyOnDetour(stairRoom, blocked);
+      }
       if (bossRoom != null) {
          placeBoss(blocked);
       }
@@ -378,7 +384,14 @@ public class DungeonGenerator implements Serializable {
             pool = away;
          }
       }
-      for (int wanted = 24; wanted > 0; wanted -= 6) {
+      // In den offeneren Gebieten liegt der Start weit von der Treppe.
+      int farthest = 0;
+      if (getBiome() != Biome.KERKER) {
+         for (int[] t : pool) {
+            farthest = Math.max(farthest, fromStairs[t[1]][t[0]]);
+         }
+      }
+      for (int wanted = Math.max(24, (int) (farthest * START_SHARE)); wanted > 0; wanted -= 6) {
          List<int[]> far = new ArrayList<>();
          for (int[] t : pool) {
             if (fromStairs[t[1]][t[0]] >= wanted) {
@@ -393,6 +406,39 @@ public class DungeonGenerator implements Serializable {
       int[] start = pool.isEmpty() ? anyFloorTile(blocked) : pool.get(random.nextInt(pool.size()));
       startx = start[0];
       starty = start[1];
+   }
+
+   /**
+    * Schlüssel so legen, dass der Umweg Start - Schlüssel - Treppe fast so
+    * lang wie möglich wird. So ist kein Gebiet schneller durchquert als der
+    * Kerker.
+    */
+   private void placeKeyOnDetour(Room stairRoom, boolean[][] blocked) {
+      int[][] fromStairs = walkingDistance(stairs.getX() / stairs.getFIELDSIZE(),
+              stairs.getY() / stairs.getFIELDSIZE());
+      int[][] fromStart = walkingDistance(startx, starty);
+      List<int[]> pool = new ArrayList<>();
+      int longest = 0;
+      for (Room room : dungeonTree) {
+         if (room != stairRoom && room != bossRoom) {
+            for (int[] t : safeTiles(room, blocked)) {
+               if (fromStart[t[1]][t[0]] > 0 && fromStairs[t[1]][t[0]] > 0) {
+                  pool.add(t);
+                  longest = Math.max(longest, fromStart[t[1]][t[0]] + fromStairs[t[1]][t[0]]);
+               }
+            }
+         }
+      }
+      List<int[]> far = new ArrayList<>();
+      for (int[] t : pool) {
+         if (fromStart[t[1]][t[0]] + fromStairs[t[1]][t[0]] >= longest * KEY_SHARE) {
+            far.add(t);
+         }
+      }
+      if (!far.isEmpty()) {
+         int[] tile = far.get(random.nextInt(far.size()));
+         key.setstartposition(tile[0], tile[1], 1, 1);
+      }
    }
 
    /** Truhen nach Bodenfläche, bevorzugt in Zellen, Nischen und Ecken. */

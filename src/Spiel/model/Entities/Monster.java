@@ -170,6 +170,11 @@ public abstract class Monster extends NPC implements Attackble {
       double ms = Math.max(0L, delta) / 1e6;
       b.cooldown = Math.max(0, b.cooldown - ms);
       b.swing = Math.max(0, b.swing - ms);
+      b.guardDown = Math.max(0, b.guardDown - ms);
+      b.blockChain = Math.max(0, b.blockChain - ms);
+      if (b.blockChain == 0) {
+         b.blockedHits = 0;
+      }
       if (!seen && (trait != null || this instanceof Boss)) {
          int size = getFIELDSIZE();
          int x = getX() / size;
@@ -308,6 +313,11 @@ public abstract class Monster extends NPC implements Attackble {
       b.swing = MonsterBrain.SWING_MS;
       b.cooldown = b.between(800, 1100) * (trait == Trait.SCHNELL ? 0.7 : 1);
       if (b.kind == MonsterBrain.MELEE) {
+         if (this instanceof Knight) {
+            // Der Schild ist nach dem Hieb unten; danach bleibt kurz Deckung.
+            b.guardDown = MonsterBrain.GUARD_DOWN_MS;
+            b.cooldown = b.between(1500, 1800) * (trait == Trait.SCHNELL ? 0.8 : 1);
+         }
          if (px == b.strikeX && py == b.strikeY) {
             attack(pl);
          }
@@ -445,9 +455,39 @@ public abstract class Monster extends NPC implements Attackble {
       }
    }
 
+   /** Ritter ohne Deckung: beim Ausholen, nach dem Hieb oder im Taumeln. */
+   public boolean isGuardOpen() {
+      if (!(this instanceof Knight)) {
+         return false;
+      }
+      MonsterBrain b = brain();
+      return b.stagger > 0 || b.windup > 0 || b.guardDown > 0;
+   }
+
+   /** @return {@code true}, wenn dieser geblockte Treffer die Deckung bricht */
+   boolean registerBlock() {
+      MonsterBrain b = brain();
+      b.blockChain = MonsterBrain.BLOCK_CHAIN_MS;
+      if (++b.blockedHits < MonsterBrain.GUARD_BREAK_HITS) {
+         return false;
+      }
+      breakGuard();
+      return true;
+   }
+
+   /** Der Ritter taumelt: ohne Schild und ohne Angriff. */
+   void breakGuard() {
+      MonsterBrain b = brain();
+      b.blockedHits = 0;
+      b.stagger = MonsterBrain.GUARD_BROKEN_MS;
+      b.windup = 0;
+      b.swing = 0;
+      b.cooldown = Math.max(b.cooldown, 300);
+   }
+
    /** Schild des Ritters: Treffer von vorn ({@code dx/dy} zum Angreifer). */
    boolean blocks(int dx, int dy) {
-      if (!(this instanceof Knight) || brain().stagger > 0) {
+      if (!(this instanceof Knight) || isGuardOpen()) {
          return false;
       }
       switch (getOrientierung()) {
