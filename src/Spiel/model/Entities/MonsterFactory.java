@@ -9,10 +9,9 @@ import Spiel.model.Entities.monsterpack.Knight;
 import Spiel.model.Entities.monsterpack.Ork;
 import Spiel.model.Entities.monsterpack.Skelett;
 import Spiel.model.Entities.monsterpack.Troll;
+import Spiel.model.FloorCurve;
 import Spiel.model.MainModel;
 import Spiel.model.Room;
-import java.util.ArrayList;
-import java.util.LinkedList;
 
 /**
  * Klasse zur Generierung von Monstern für den Dungeon
@@ -20,7 +19,6 @@ import java.util.LinkedList;
  */
 public class MonsterFactory {
       private MainModel main;
-      private Monster monster;
 
       /**
     *
@@ -34,45 +32,36 @@ public class MonsterFactory {
 
       }
 
-      /**
-    * Füllt den Dungeon mit Gegnern
-    * @param rooms Liste die  befüllt werden sollen
-    * @return Liste von Gegnern
+   /**
+    * Erzeugt ein Monster der gewünschten Art auf der angegebenen Kachel.
+    * @param room Raum des Monsters
+    * @param x freie Kachel
+    * @param y freie Kachel
+    * @param kind Art laut {@link FloorCurve}
+    * @return das Monster
     */
-   public LinkedList populateDungeon(LinkedList<Room> rooms) {
-            LinkedList monsters= new LinkedList<>();
-            for (Room room : rooms) {
-                  int size = room.getBreite()*room.getHoehe();
-                  int anzahl= (int)(Math.ceil(size*0.02*main.getCurrentDungeonLevel()));
-
-                  for (int i = 0; i < anzahl;) {
-                      double random=(double) Spiel.model.UtilFunctions.randomizer(1, 100)/100;
-                      monster=null;
-                      if (random < EvilMonk.spawnrate*main.getCurrentDungeonLevel()) {
-                        monster=  new EvilMonk(room.getX1()+1, room.getY1()+1, room.getBreite()-2, room.getHoehe()-2,main);
-                       } else if (random < Knight.spawnrate*main.getCurrentDungeonLevel()) {
-                           monster= new Knight(room.getX1()+1, room.getY1()+1, room.getBreite()-2, room.getHoehe()-2,main);
-                       } else if (random < Ork.spawnrate*main.getCurrentDungeonLevel()) {
-                           monster= new Ork(room.getX1()+1, room.getY1()+1, room.getBreite()-2, room.getHoehe()-2,main);
-                       } else if (random < Skelett.spawnrate*main.getCurrentDungeonLevel()) {
-                           monster= new Skelett(room.getX1()+1, room.getY1()+1, room.getBreite()-2, room.getHoehe()-2,main);
-                       } else if (random < Troll.spawnrate*main.getCurrentDungeonLevel()) {
-                           monster= new Troll(room.getX1()+1, room.getY1()+1, room.getBreite()-2, room.getHoehe()-2,main);
-                       }
-                      if (monster!=null) {
-                       room.getEntities().add(monster);
-                       monster.setRoom(room);
-                       monsters.add(monster);
-                       i++;
-
-                     }
-
-                  }
-
-            }
-            return monsters;
+   public Monster createMonster(Room room, int x, int y, FloorCurve.Kind kind) {
+      Monster monster;
+      switch (kind) {
+         case MONK:
+            monster = new EvilMonk(x, y, 1, 1, main);
+            break;
+         case KNIGHT:
+            monster = new Knight(x, y, 1, 1, main);
+            break;
+         case ORK:
+            monster = new Ork(x, y, 1, 1, main);
+            break;
+         case SKELETT:
+            monster = new Skelett(x, y, 1, 1, main);
+            break;
+         default:
+            monster = new Troll(x, y, 1, 1, main);
+            break;
       }
-
-
+      room.getEntities().add(monster);
+      monster.setRoom(room);
+      return monster;
+   }
 
 }

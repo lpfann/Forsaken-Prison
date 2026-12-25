@@ -43,7 +43,7 @@ public class Help extends javax.swing.JPanel {
       jTextArea1.setLineWrap(true);
       jTextArea1.setRows(5);
       jTextArea1.setTabSize(4);
-      jTextArea1.setText("Bedienung:\nPfeiltasten - Bewegung der Figur und Navigation im Inventar\nLeertaste - Monster in Richtung der Figur angreifen\nE - Öffnen von Türen und Schatztruhen sowie auswahl von Gegenständen\nI - Öffnen des Inventars\nR - Benutzen von Heiltränken ( es wird immer der kleinste verfügbare genommen)\nESC - Pausemenü\nQ - Beenden des Spiels\nF5 - Schnellspeichern\nF9 - Schnellladen\nV - Verkaufen von Items im Inventar\n\nZiel: \n-Töte die Monster die sich dir in den Weg stellen und finde Schätze.\n-Suche den Schlüssel zur Treppe um tiefer zu kommen\n-Je tiefer du im Dungeon bist desto schwerer werden die Monster... aber dort gibt es auch die besten Gegenstände ;)");
+      jTextArea1.setText("Bedienung:\nPfeiltasten - Bewegung der Figur und Navigation im Inventar\nLeertaste - Monster in Richtung der Figur angreifen\nB - Schuss mit dem ausgerüsteten Bogen (Bogen im Inventar ausrüsten)\nE - Öffnen von Türen und Schatztruhen sowie auswahl von Gegenständen\nI - Öffnen des Inventars\nR - Benutzen von Heiltränken ( es wird immer der kleinste verfügbare genommen)\nESC - Pausemenü\nQ - Beenden des Spiels\nF5 - Schnellspeichern\nF9 - Schnellladen\nV - Verkaufen von Items im Inventar\n\nZiel: \n-Töte die Monster die sich dir in den Weg stellen und finde Schätze.\n-Suche den Schlüssel zur Treppe um tiefer zu kommen\n-Je tiefer du im Dungeon bist desto schwerer werden die Monster... aber dort gibt es auch die besten Gegenstände ;)");
       jTextArea1.setWrapStyleWord(true);
       jScrollPane1.setViewportView(jTextArea1);
 

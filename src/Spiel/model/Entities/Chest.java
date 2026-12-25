@@ -6,11 +6,12 @@ package Spiel.model.Entities;
 
 import Spiel.View.Observer;
 import Spiel.model.Entities.Items.Heiltrank;
+import Spiel.model.Entities.Items.Manatrank;
 import Spiel.model.Entities.Items.Item;
 import Spiel.model.Entities.Items.Trank;
 import Spiel.model.MainModel;
 import Spiel.model.UtilFunctions;
-import java.awt.Color;
+import Spiel.model.RGB;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedList;
@@ -44,15 +45,7 @@ private MainModel main;
             LinkedList loot = new LinkedList();
             //Maximale Anzahl von Items in einer Kiste
             int randmax = UtilFunctions.randomizer(1, 100);
-            if (randmax <80) {
-                maxitems=1;
-           } else if (randmax >=80 && randmax < 98) {
-                maxitems=2;
-
-           } else if (randmax >=98 && randmax <=100) {
-                maxitems=3;
-
-           }
+            maxitems = randmax <= 90 ? 1 : 2;
 
             //Würfeln vom seltensten bis zum häufigsten Item bis maximale Anzahl erreicht ist
            while (loot.size() < maxitems) {
@@ -120,11 +113,13 @@ private MainModel main;
                                                  p.setBigpotions(p.getBigpotions()+1);
                                                  break;
                                  }
+                            } else if (item instanceof Manatrank) {
+                               p.setManapotions(p.getManapotions() + 1);
                             } else {
                                p.getInventar().add(item);
 
                             }
-                             getMain().effects.add(new Effect(getX()/getFIELDSIZE(), getY()/getFIELDSIZE()+inhalt.indexOf(item), getMain(),item.getName()+" gefunden", Color.GREEN,3000));
+                             getMain().effects.add(new Effect(getX()/getFIELDSIZE(), getY()/getFIELDSIZE()+inhalt.indexOf(item), getMain(),item.getName()+" gefunden", RGB.GREEN,3000));
                              System.out.println("Du hast: " + item.getName() + " gefunden");
 
                     }

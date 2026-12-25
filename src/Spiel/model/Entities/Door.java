@@ -36,6 +36,9 @@ public class Door extends NPC implements Usable {
             this.open=true;
             setIcon(' ');
         }
+        changeMapforObject();
+        MainModel.fogofwarrepaint = true;
+        getMain().updateFogofWar();
         getMain().notifyObserver(Observer.sounds.dooropen);
     }
          @Override
@@ -47,7 +50,6 @@ public class Door extends NPC implements Usable {
     public void use(Player p) {
 
           opencloseDoorSwitch();
-          changeMapforObject();
           Room r = findRoomLocationatXY(p.fieldinFront(2)[0],p.fieldinFront(2)[1]);
 
           p.getMain().getVisitedRooms().add(r);

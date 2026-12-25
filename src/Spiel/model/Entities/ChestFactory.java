@@ -11,19 +11,28 @@ import Spiel.model.Entities.Items.Armor.Helmet;
 import Spiel.model.Entities.Items.Armor.Shield;
 import Spiel.model.Entities.Items.Armor.Shoes;
 import Spiel.model.Entities.Items.Heiltrank;
+import Spiel.model.Entities.Items.Item;
+import Spiel.model.Entities.Items.Manatrank;
+import Spiel.model.Entities.Items.Kriegsbogen;
+import Spiel.model.Entities.Items.Kurzbogen;
+import Spiel.model.Entities.Items.Langbogen;
+import Spiel.model.Entities.Items.Meisterbogen;
 import Spiel.model.Entities.Items.Schwert;
 import Spiel.model.Entities.Items.Trank;
 import Spiel.model.MainModel;
 import Spiel.model.Room;
-import Spiel.model.UtilFunctions;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedList;
+import java.util.List;
+import java.util.Random;
 
 /**
  * Klasse zur Truhen-Erstellung
  * @author Lukas
  */
 public class ChestFactory {
+       private static final int RARE_DROPRATE = 200;
        private LinkedList chestlist;
        private MainModel main;
        private ArrayList items= new ArrayList();
@@ -42,6 +51,7 @@ public class ChestFactory {
             items.add(new Heiltrank(Trank.Size.GROß,null));
             items.add(new Heiltrank(Trank.Size.MITTEL,null));
             items.add(new Heiltrank(Trank.Size.KLEIN,null));
+            items.add(new Manatrank(Trank.Size.MITTEL));
             items.add(new Schwert.Dolch());
             items.add(new Schwert.Kurzschwert());
             items.add(new Schwert.Flammenschwert());
@@ -50,6 +60,10 @@ public class ChestFactory {
             items.add(new Schwert.Donnerschwert());
             items.add(new Schwert.MagischesSchwert());
             items.add(new Schwert.Zweihänder());
+            items.add(new Kurzbogen());
+            items.add(new Langbogen());
+            items.add(new Kriegsbogen());
+            items.add(new Meisterbogen());
             items.add(new BodyArmor.LHemd());
             items.add(new BodyArmor.DHemd());
             items.add(new BodyArmor.Lederruestung());
@@ -95,43 +109,96 @@ public class ChestFactory {
 
 
 
-    /**
-    * Den Dungeon mit Truhen füllen
-    * @param rooms Liste mit Räumen welche gefüllt werden
-    * @return Liste mit Truhen
+   /**
+    * Erzeugt eine Truhe auf der angegebenen Kachel.
+    * @param room Raum der Truhe
+    * @param x freie Kachel
+    * @param y freie Kachel
+    * @return die Truhe
     */
-   public LinkedList populateDungeon(LinkedList<Room> rooms) {
-        LinkedList chests = new LinkedList<>();
+   public Chest createChest(Room room, int x, int y) {
+      Chest chest = new Chest(0, 0, 'C', main, items);
+      chest.setstartposition(x, y, 1, 1);
+      room.getEntities().add(chest);
+      return chest;
+   }
 
-        for (Room room : rooms) {
-            int size = room.getBreite() * room.getHoehe();
-           int max = 0;
-           int randmax = UtilFunctions.randomizer(1, 100);
-           if (randmax < 80) {
-              max = 1;
-           } else if (randmax >= 80 && randmax < 98) {
-              max = 2;
+   /** Ein zum Level passender Fund, häufige Dinge öfter. */
+   Item randomItem() {
+      int level = main.getCurrentDungeonLevel();
+      List<Item> fitting = new ArrayList<>();
+      double total = 0;
+      for (Object o : items) {
+         Item item = (Item) o;
+         if (item.getItemlvl() <= level) {
+            fitting.add(item);
+            total += item.getDroprate();
+         }
+      }
+      double roll = Math.random() * total;
+      for (Item item : fitting) {
+         roll -= item.getDroprate();
+         if (roll < 0) {
+            return item;
+         }
+      }
+      return fitting.isEmpty() ? null : fitting.get(fitting.size() - 1);
+   }
 
-           } else if (randmax >= 98 && randmax <= 100) {
-              max = 3;
+   /** Seltene Ausrüstung, die zur Tiefe passt. */
+   private List<Item> rareGear(int level) {
+      List<Item> rare = new ArrayList<>();
+      int lowest = Math.max(2, Math.min(5, level / 2));
+      for (Object o : items) {
+         Item item = (Item) o;
+         if (!(item instanceof Trank) && item.getDroprate() <= RARE_DROPRATE
+                 && item.getItemlvl() >= lowest && item.getItemlvl() <= level + 2) {
+            rare.add(item);
+         }
+      }
+      return rare;
+   }
 
-           }
+   /**
+    * Verschlossene Truhe des Bossraums mit zwei seltenen Ausrüstungsteilen und
+    * einem großen Trank.
+    */
+   public BossChest createBossChest(Room room, int x, int y, Random random) {
+      List<Item> pool = rareGear(main.getCurrentDungeonLevel());
+      Collections.shuffle(pool, random);
+      LinkedList<Item> content = new LinkedList<>();
+      for (int i = 0; i < 2 && i < pool.size(); i++) {
+         content.add(pool.get(i));
+      }
+      content.add(new Heiltrank(Trank.Size.GROß, null));
+      BossChest chest = new BossChest(main, new ArrayList<Item>(items));
+      chest.setItems(content);
+      chest.setstartposition(x, y, 1, 1);
+      room.getEntities().add(chest);
+      return chest;
+   }
 
-            for (int i = 0; i <= max; i++) {
-                //  Chance das Chest gespawnt wird.
-                if (Spiel.model.UtilFunctions.randomizer(1, 10) < 3) {
-
-                    Chest chest = new Chest(0, 0, 'C', main,items);
-
-                    chest.setstartpositionWithNPCcheck(room.getX1() + 1, room.getY1() + 1, room.getBreite() - 2, room.getHoehe() - 2, room.getEntities());
-
-                    chests.add(chest);
-                    room.getEntities().add(chest);
-                }
-            }
-        }
-        return chests;
-    }
+   /** Legt einen Fund beim Helden ab. */
+   static void grant(Player p, Item item) {
+      item.setPlayer(p);
+      if (item instanceof Heiltrank) {
+         switch (((Trank) item).getSize()) {
+            case KLEIN:
+               p.setSmallpotions(p.getSmallpotions() + 1);
+               break;
+            case MITTEL:
+               p.setMediumpotions(p.getMediumpotions() + 1);
+               break;
+            default:
+               p.setBigpotions(p.getBigpotions() + 1);
+               break;
+         }
+      } else if (item instanceof Manatrank) {
+         p.setManapotions(p.getManapotions() + 1);
+      } else {
+         p.getInventar().add(item);
+      }
+   }
 
       /**
     *

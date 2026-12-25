@@ -9,7 +9,7 @@ import Spiel.model.MainModel;
 import Spiel.model.MainModel.Richtung;
 import Spiel.model.Room;
 import Spiel.model.UtilFunctions;
-import java.awt.Color;
+import Spiel.model.RGB;
 import java.io.Serializable;
 import java.util.LinkedList;
 import java.util.ListIterator;
@@ -20,6 +20,13 @@ import java.util.Random;
  * @author lukas
  */
 public abstract class NPC implements Movable, Serializable {
+
+   private static final long serialVersionUID = -8841593066230710934L;
+   private static final int HEART_PERCENT = 12;
+   private static final int COIN_PERCENT = 14;
+   /** Wahrscheinlichkeit einer Münze je Monster (Herz geht vor). */
+   public static final double COIN_DROP_CHANCE =
+           (100 - HEART_PERCENT) * COIN_PERCENT / 10000.0;
 
    private int x;
    private int y;
@@ -47,6 +54,18 @@ public abstract class NPC implements Movable, Serializable {
    private boolean attacking = false;
    private int attackanim = 0;
 
+   /** Bewegt von Kachel zu Kachel in gerader Linie und führt die Karte nach. */
+   void glide(int fromX, int fromY, int toX, int toY) {
+      main.map[fromY][fromX] = ' ';
+      main.map[toY][toX] = icon;
+      x = fromX * FIELDSIZE;
+      y = fromY * FIELDSIZE;
+      targetx = toX * FIELDSIZE;
+      targety = toY * FIELDSIZE;
+      movex = targetx - x;
+      movey = targety - y;
+   }
+
    /**
     * Konstrukor für abstrake Klasse NPC, wird von den Subklassen aufgerufen
     *
@@ -55,6 +74,16 @@ public abstract class NPC implements Movable, Serializable {
     * @param icon Char Icon zur Identifizierung auf Map
     * @param main MainModel wird übergeben
     */
+   /** Vielfaches der Schrittdauer (Wasser bremst). */
+   double paceFactor() {
+      return 1;
+   }
+
+   /** Gefahr auf der Zielkachel des laufenden Schritts. */
+   char targetTerrain() {
+      return main.terrainAt(targetx / FIELDSIZE, targety / FIELDSIZE);
+   }
+
    public NPC(int x, int y, char icon, MainModel main) {
       this.FIELDSIZE = main.getFIELDSIZE();
       this.x = x * FIELDSIZE;
@@ -71,7 +100,9 @@ public abstract class NPC implements Movable, Serializable {
    @Override
    public void move() {
 
-      if (walking && movex == 0 && movey == 0 && getMain().map[fieldinFront(1)[1]][fieldinFront(1)[0]] == ' ') {
+      int[] front = fieldinFront(1);
+      if (walking && movex == 0 && movey == 0
+              && canEnterTile(front[0], front[1])) {
          main.map[targety / FIELDSIZE][targetx / FIELDSIZE] = ' ';
 
          switch (orientierung) {
@@ -100,14 +131,14 @@ public abstract class NPC implements Movable, Serializable {
 
       if (movex != 0) {
          if (movex > 0) {
-            this.x = (int) (Math.ceil(this.x + (movex * main.getDelta() / walkspeed)));
+            this.x = (int) (Math.ceil(this.x + (movex * main.getDelta() / (walkspeed * paceFactor()))));
             if (x >= targetx) {
                this.x = targetx;
                movex = 0;
             }
          }
          if (movex < 0) {
-            this.x = (int) (Math.floor(this.x + (movex * main.getDelta() / walkspeed)));
+            this.x = (int) (Math.floor(this.x + (movex * main.getDelta() / (walkspeed * paceFactor()))));
             if (x <= targetx) {
                this.x = targetx;
                movex = 0;
@@ -123,14 +154,14 @@ public abstract class NPC implements Movable, Serializable {
 
       if (movey != 0) {
          if (movey > 0) {
-            this.y = (int) (Math.ceil(this.y + (movey * main.getDelta() / walkspeed)));
+            this.y = (int) (Math.ceil(this.y + (movey * main.getDelta() / (walkspeed * paceFactor()))));
             if (y >= targety) {
                this.y = targety;
                movey = 0;
             }
          }
          if (movey < 0) {
-            this.y = (int) (Math.floor(this.y + (movey * main.getDelta() / walkspeed)));
+            this.y = (int) (Math.floor(this.y + (movey * main.getDelta() / (walkspeed * paceFactor()))));
             if (y <= targety) {
                this.y = targety;
                movey = 0;
@@ -180,6 +211,49 @@ public abstract class NPC implements Movable, Serializable {
 
    }
    /**
+    * Prüft ob eine Kachel betreten werden darf. Standardmäßig sind nur leere
+    * Kacheln begehbar; Pickups blockieren zusätzlich auch dann, wenn ihr Icon
+    * nicht (mehr) auf der Karte steht.
+    */
+   protected boolean canEnterTile(int tileX, int tileY) {
+      if (!inMap(tileX, tileY)) {
+         return false;
+      }
+      if (main.map[tileY][tileX] != ' ') {
+         return false;
+      }
+      return !isCollectibleAt(tileX, tileY);
+   }
+
+   protected boolean inMap(int tileX, int tileY) {
+      char[][] map = main.map;
+      return map != null && tileY >= 0 && tileY < map.length
+              && map[tileY] != null && tileX >= 0 && tileX < map[tileY].length;
+   }
+
+   /**
+    * Prüft ob an der Kachel ein aufhebbares Objekt (Münze, Herz, Schlüssel)
+    * liegt. Die Erkennung erfolgt über den Typ, nicht über das Kartenzeichen
+    * (alte Schlüssel-Spielstände nutzen noch 'S').
+    */
+   protected boolean isCollectibleAt(int tileX, int tileY) {
+      if (main.getEntities() == null) {
+         return false;
+      }
+      for (NPC e : main.getEntities()) {
+         if (e == this || e.isRemovethis()) {
+            continue;
+         }
+         if ((e instanceof Coin || e instanceof Heart || e instanceof Key)
+                 && e.getX() / FIELDSIZE == tileX
+                 && e.getY() / FIELDSIZE == tileY) {
+            return true;
+         }
+      }
+      return false;
+   }
+
+   /**
     * Map im Model für das Objekt ändern
     */
    public void changeMapforObject() {
@@ -188,67 +262,76 @@ public abstract class NPC implements Movable, Serializable {
    }
 
    /**
-    * Platzieren des NPC im Bereich von xy bis xy+breite/hoehe
+    * Platzieren des NPC im Bereich von xy bis xy+breite/hoehe. Ist dort nichts
+    * frei, wird irgendeine freie Bodenkachel der Karte genommen.
     *
     * @param x1 Obere Linke Ecke x-Wert
     * @param y1 Obere Linke Ecke y-Wert
     * @param w Breite des Bereichs wo NPC platziert werden soll
     * @param h Höhe des Bereichs wo NPC platziert werden soll
+    * @return false nur wenn die Karte keine freie Kachel hat
     */
-   public void setstartposition(int x1, int y1, int w, int h) {
-      boolean fertig = false;
-      while (!fertig) {
-         int xx = Spiel.model.UtilFunctions.randomizer(x1, (x1 + w - 1));
-         int yy = Spiel.model.UtilFunctions.randomizer(y1, (y1 + h - 1));
-         if (main.map[yy][xx] == ' ') {
-            this.x = xx * FIELDSIZE;
-            this.y = yy * FIELDSIZE;
-            this.targetx = this.x;
-            this.targety = this.y;
-
-            main.map[yy][xx] = this.icon;
-            fertig = true;
-         }
-
-
-      }
-
-
+   public boolean setstartposition(int x1, int y1, int w, int h) {
+      return placeWithin(x1, y1, w, h, null, false)
+              || placeWithin(0, 0, main.map[0].length, main.map.length, null, false);
    }
 
    /**
     * Platzieren des NPC im Bereich von xy bis xy+breite/hoehe , mit Abfrage ob
-    * NPC andere Objekte blockiert
+    * NPC andere Objekte blockiert. Findet sich kein solcher Platz, werden die
+    * Bedingungen gelockert; der Bereich wird nie verlassen.
     *
     * @param x1 Obere Linke Ecke x-Wert
     * @param y1 Obere Linke Ecke y-Wert
     * @param w Breite des Bereichs wo NPC platziert werden soll
     * @param h Höhe des Bereichs wo NPC platziert werden soll
     * @param ent Liste von Objekten die nicht blockiert werden sollen
+    * @return false wenn im Bereich nichts frei ist (NPC nicht platziert)
     */
-   public void setstartpositionWithNPCcheck(int x1, int y1, int w, int h, LinkedList<NPC> ent) {
-      boolean fertig = false;
-      for (int i = 0; i < x1 * y1; i++) {
+   public boolean setstartpositionWithNPCcheck(int x1, int y1, int w, int h, LinkedList<NPC> ent) {
+      return placeWithin(x1, y1, w, h, ent, true)
+              || placeWithin(x1, y1, w, h, null, true)
+              || placeWithin(x1, y1, w, h, null, false);
+   }
 
-         while (!fertig) {
-            int xx = Spiel.model.UtilFunctions.randomizer(x1, (x1 + w - 1));
-            int yy = Spiel.model.UtilFunctions.randomizer(y1, (y1 + h - 1));
-
-            if (main.map[yy][xx] == ' ' && notinFrontofDoor(xx, yy) && noOtheNpcs(xx * FIELDSIZE, yy * FIELDSIZE, ent)) {
-               this.x = xx * FIELDSIZE;
-               this.y = yy * FIELDSIZE;
-               this.targetx = this.x;
-               this.targety = this.y;
-
-               main.map[yy][xx] = this.icon;
-               fertig = true;
-               break;
-            }
-
+   /** Begrenzt viele Zufallsversuche, danach vollständige Suche. */
+   private boolean placeWithin(int x1, int y1, int w, int h, LinkedList<NPC> ent,
+                               boolean keepDoorsFree) {
+      int left = Math.max(0, x1);
+      int top = Math.max(0, y1);
+      int width = Math.min(main.map[0].length, x1 + w) - left;
+      int height = Math.min(main.map.length, y1 + h) - top;
+      if (width <= 0 || height <= 0) {
+         return false;
+      }
+      Random random = new Random();
+      int cells = width * height;
+      for (int i = 0; i < 32; i++) {
+         if (tryPlace(left + random.nextInt(width), top + random.nextInt(height), ent, keepDoorsFree)) {
+            return true;
          }
       }
+      int offset = random.nextInt(cells);
+      for (int i = 0; i < cells; i++) {
+         int cell = (offset + i) % cells;
+         if (tryPlace(left + cell % width, top + cell / width, ent, keepDoorsFree)) {
+            return true;
+         }
+      }
+      return false;
+   }
 
-
+   private boolean tryPlace(int xx, int yy, LinkedList<NPC> ent, boolean keepDoorsFree) {
+      if (main.map[yy][xx] != ' ' || (keepDoorsFree && !notinFrontofDoor(xx, yy))
+              || (ent != null && !noOtheNpcs(xx * FIELDSIZE, yy * FIELDSIZE, ent))) {
+         return false;
+      }
+      this.x = xx * FIELDSIZE;
+      this.y = yy * FIELDSIZE;
+      this.targetx = this.x;
+      this.targety = this.y;
+      main.map[yy][xx] = this.icon;
+      return true;
    }
 
    /**
@@ -346,9 +429,11 @@ public abstract class NPC implements Movable, Serializable {
 
          for (ListIterator<NPC> it = main.getEntities().listIterator(); it.hasNext();) {
             NPC e = it.next();
+            if (e instanceof Arrow || e instanceof Corpse) {
+               continue;
+            }
             if (e.getX() / e.getFIELDSIZE() == x && e.getY() / e.getFIELDSIZE() == y) {
                return e;
-            } else {
             }
          }
 
@@ -373,9 +458,11 @@ public abstract class NPC implements Movable, Serializable {
 
          for (ListIterator<NPC> it = ents.listIterator(); it.hasNext();) {
             NPC e = it.next();
+            if (e instanceof Arrow || e instanceof Corpse) {
+               continue;
+            }
             if (e.getX() / e.getFIELDSIZE() == x && e.getY() / e.getFIELDSIZE() == y) {
                return e;
-            } else {
             }
          }
 
@@ -429,38 +516,27 @@ public abstract class NPC implements Movable, Serializable {
     * @return
     */
    public boolean notinFrontofDoor(int x, int y) {
-      if (main.map[y - 1][x] == 'D') {
-         return false;
-
-      }
-
-      if (main.map[y + 1][x] == 'D') {
-         return false;
-
-      }
-
-      if (main.map[y][x + 1] == 'D') {
-         return false;
-
-      }
-
-      if (main.map[y][x - 1] == 'D') {
-         return false;
-
-      }
-
-      return true;
-
-
+      return !isDoorTile(x, y - 1) && !isDoorTile(x, y + 1)
+              && !isDoorTile(x + 1, y) && !isDoorTile(x - 1, y);
 
    }
-   
-   private int bernoulli(double p) {
-       Random ran = new Random();
-       if (ran.nextDouble() < p) {
+
+   /** Würfel für das Runden des Schadens; Simulationen setzen eine Saat. */
+   private static Random dice = new Random();
+
+   public static void seedDice(long seed) {
+      dice = new Random(seed);
+   }
+
+   protected int bernoulli(double p) {
+       if (dice.nextDouble() < p) {
            return 1;
        }
        return 0;
+   }
+
+   private boolean isDoorTile(int x, int y) {
+      return inMap(x, y) && main.map[y][x] == 'D';
    }
 
    /**
@@ -480,8 +556,14 @@ public abstract class NPC implements Movable, Serializable {
       int puredmg = (int) reduceddmg;
       // Der Rest wird ausgewürfelt:
       int schaden = puredmg + bernoulli(reduceddmg-puredmg);
+      if (d instanceof Player && schaden > 0) {
+         schaden = ((Player) d).limitDamage(schaden);
+         if (schaden == 0) {
+            return;
+         }
+      }
 
-      if (Spiel.model.UtilFunctions.distance(a, d) > 3) {
+      if (Spiel.model.UtilFunctions.distance(a, d) > reach()) {
          System.out.println("Ausser Reichweite");
       } else {
          if (d.getHp() < 1) {
@@ -491,12 +573,12 @@ public abstract class NPC implements Movable, Serializable {
                                   " hat den Angriff komplett abgeblockt");
                main.effects.add(new Effect(d.getX() / FIELDSIZE,
                                 d.getY() / FIELDSIZE, main, "0",
-                                Color.RED, 300));
+                                RGB.RED, 300));
             } else {
                d.setHp(d.getHp() - schaden);
                main.effects.add(new Effect(d.getX() / FIELDSIZE, d.getY() / FIELDSIZE,
                                 main, Integer.toString(schaden),
-                                Color.RED, 300));
+                                RGB.RED, 300));
                d.setHit(true);
             }
          }
@@ -509,7 +591,8 @@ public abstract class NPC implements Movable, Serializable {
     */
    public NPC enemyInFront() {
 
-      for (int i = 0; i < getRoom().getEntities().size(); i++) {
+      // In Fluren gibt es keinen Raum.
+      for (int i = 0; getRoom() != null && i < getRoom().getEntities().size(); i++) {
          NPC e = getRoom().getEntities().get(i);
          if (e.getX() / FIELDSIZE == fieldinFront(1)[0] && e.getY() / FIELDSIZE == fieldinFront(1)[1] && (e instanceof Monster || e instanceof Player)) {
             return e;
@@ -610,26 +693,35 @@ public abstract class NPC implements Movable, Serializable {
     *
     */
    private void death() {
-      //Droppen eines Herzens
-      if (UtilFunctions.gambler(30)) {
-         main.getTempEntities().add(new Heart(x / FIELDSIZE, y / FIELDSIZE, main));
-      } else if(UtilFunctions.gambler(40) ) {
-
-         main.getTempEntities().add(new Coin(x / FIELDSIZE, y / FIELDSIZE, main));
+      if (removethis) {
+         return;
       }
+      dropLoot();
       //markieren
       this.removethis = true;
       //Sound
       getMain().notifyObserver(Observer.sounds.enemydead);
 
       //Aus Raum löschen
-      try {
+      if (this.room != null) {
          this.room.getEntities().remove(this);
-      } catch (NullPointerException e) {
-         e.printStackTrace();
       }
 
 
+   }
+
+   /** Höchste Entfernung in Kacheln, aus der ein Angriff noch trifft. */
+   double reach() {
+      return 3;
+   }
+
+   /** Beute beim Tod: seltene Herzen und Münzen. */
+   protected void dropLoot() {
+      if (UtilFunctions.gambler(HEART_PERCENT)) {
+         main.getTempEntities().add(new Heart(x / FIELDSIZE, y / FIELDSIZE, main));
+      } else if (UtilFunctions.gambler(COIN_PERCENT)) {
+         main.getTempEntities().add(new Coin(x / FIELDSIZE, y / FIELDSIZE, main));
+      }
    }
 
    /**

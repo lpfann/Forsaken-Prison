@@ -5,7 +5,7 @@
 package Spiel.model.Entities;
 
 import Spiel.model.MainModel;
-import java.awt.Color;
+import Spiel.model.RGB;
 
 /**
  *
@@ -16,11 +16,11 @@ public class Effect extends NPC {
 
     private String content;
     private double deletetimer;
-    private Color color;
+    private RGB color;
     private double lifetime;
     private int maxy=20;
     private int ytimer;
-    public Effect(int x, int y, MainModel main,String cont,Color c,double lifetime){
+    public Effect(int x, int y, MainModel main,String cont,RGB c,double lifetime){
         super(x, y, ' ', main);
         this.content=cont;
         this.color=c;
@@ -50,7 +50,7 @@ public class Effect extends NPC {
 
     }
 
-   public Color getColor() {
+   public RGB getColor() {
       return color;
    }
 

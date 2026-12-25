@@ -44,6 +44,9 @@ public class Keys implements KeyListener {
                         case KeyEvent.VK_SPACE:
                                 game.getMain().getPlayer().attackmonster();
                                 break;
+                        case KeyEvent.VK_B:
+                                game.getMain().getPlayer().shootBow();
+                                break;
                         case KeyEvent.VK_E:
                                 game.getMain().getPlayer().action();
                                 break;

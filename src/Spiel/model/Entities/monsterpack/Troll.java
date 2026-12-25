@@ -20,7 +20,7 @@ public class Troll extends Monster{
 
 
     public Troll(int x1,int y1,int w, int h,MainModel main){
-        super(0, 0, 15, 2, "Troll", 'T', main);
+        super(0, 0, 8, 2, "Troll", 'T', main);
         this.setstartposition(x1, y1, w, h);
         setXp(5);
 }

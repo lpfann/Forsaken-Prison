@@ -6,13 +6,15 @@ package Spiel.model.Entities;
 
 import Spiel.View.Observer;
 import Spiel.model.MainModel;
-import java.awt.Color;
+import Spiel.model.RGB;
 
 /**
  *
  * @author Lukas
  */
 public class Heart extends NPC implements Usable{
+
+     private static final long serialVersionUID = -5729591828160050808L;
 
      public Heart(int x1,int y1,MainModel main){
      super(x1, y1, 'H', main);
@@ -21,16 +23,25 @@ public class Heart extends NPC implements Usable{
 
     @Override
     public void use(Player p) {
+        if (isRemovethis()) {
+            return;
+        }
         this.setRemovethis(true);
-        //getMain().notifyObserver(Observer.sounds.chestopen );
+        getMain().notifyObserver(Observer.sounds.pickup);
         p.setHp(p.getHp()+10);
-        getMain().effects.add(new Effect(getX()/getFIELDSIZE(), getY()/getFIELDSIZE(), getMain(), "+10HP", Color.GREEN, 1000));
+        getMain().effects.add(new Effect(getX()/getFIELDSIZE(), getY()/getFIELDSIZE(), getMain(), "+10HP", RGB.GREEN, 1000));
     }
 
    @Override
    public void doLogic(long delta) {
-      if (getMain().getPlayer().getX() == getX() && getMain().getPlayer().getY() == getY() ) {
-         use(getMain().getPlayer());
+      if (isRemovethis()) {
+         return;
+      }
+      Player p = getMain().getPlayer();
+      if (p != null && p.getHp() > 0
+              && p.getX() / getFIELDSIZE() == getX() / getFIELDSIZE()
+              && p.getY() / getFIELDSIZE() == getY() / getFIELDSIZE()) {
+         use(p);
       }
 
 

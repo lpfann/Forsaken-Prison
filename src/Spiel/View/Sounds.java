@@ -127,6 +127,7 @@ public void stoploopingSound(){
                playSound("dooropen");
             break;
          case chestopen:
+         case key:
                playSound("chestopen");
             break;
          case walkingon:

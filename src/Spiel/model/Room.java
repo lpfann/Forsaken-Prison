@@ -14,6 +14,9 @@ import java.util.LinkedList;
  */
 public class Room implements Serializable {
 
+   /** Gepinnt auf den impliziten Wert von 1.11.1, damit alte Spielstände laden. */
+   private static final long serialVersionUID = -5673861457260237639L;
+
    private int x1, y1, breite, hoehe, doorx, doory;
    private Room lchild;
    private Room rchild;
@@ -62,6 +65,22 @@ public class Room implements Serializable {
          dg.getTree().add(this);
       }
 
+   }
+
+   private Room() {
+   }
+
+   /**
+    * Raum mit festen Grenzen, ohne automatische Teilung.
+    */
+   static Room leaf(int x1, int y1, int breite, int hoehe, DungeonGenerator dg) {
+      Room room = new Room();
+      room.x1 = x1;
+      room.y1 = y1;
+      room.breite = breite;
+      room.hoehe = hoehe;
+      room.dg = dg;
+      return room;
    }
 
 /**
