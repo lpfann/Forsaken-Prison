@@ -7,6 +7,14 @@ die Ressourcen unter `../src/resources` werden als Assets unter
 `resources/...` verpackt. Es gibt keine AndroidX- oder Drittanbieter-Abhängigkeiten
 (nur JUnit für Unit-Tests).
 
+## Version 1.18.0 – Bewegung, Fertigkeitenbaum und Balance
+
+- Direktere Bewegung: kein Gleiten, konstantes Tempo, Eingabepuffer, Umkehren mitten im Schritt.
+- Fertigkeitenbaum neu gestaltet und ausbalanciert, vier neue Fertigkeiten, schnelleres Mana.
+- Bosse mit 2,5-facher Lebensenergie.
+- Längere Wege außerhalb des Kerkers.
+- Ritter: Deckung offen beim Angriff, Deckung lässt sich brechen.
+
 ## Version 1.17.1 – Korrekturen und Balance
 
 - Ton auch im Vibrations-/Stumm-Modus des Telefons (Medienlautstärke), lauter.
