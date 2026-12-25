@@ -9,7 +9,9 @@ import Spiel.model.Entities.Items.Armor.Armor;
 import Spiel.model.Entities.Items.Armor.Armor.Armortype;
 import Spiel.model.MainModel;
 import Spiel.model.Skill;
+import Spiel.model.SkillTuning;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.EnumSet;
 import Spiel.model.RGB;
 import Spiel.model.SlashTargeting;
@@ -44,12 +46,8 @@ public final class Player extends NPC implements Attackble {
 
    public static final double CRIT_FACTOR = 1.8;
    private static final double DODGE_INVULNERABLE_MS = 350;
-   private static final double BARRIER_MS = 4000;
-   private static final double FAN_FACTOR = 0.8;
-   private static final double SPLINTER_FACTOR = 0.5;
-
    private transient double dodgeCooldown, invulnerable, barrier, manaFraction;
-   private transient double critMeter, bowCritMeter;
+   private transient double critMeter, bowCritMeter, leechFraction, regenFraction;
    private transient double[] skillCooldowns;
 
    /**
@@ -460,7 +458,8 @@ public final class Player extends NPC implements Attackble {
 
    /** Fächerschuss: 5 Pfeile über 60°, ab Stufe 8 sieben über 90°. */
    private void shootFan() {
-      int count = lvl >= 8 ? 7 : 5;
+      int count = lvl >= SkillTuning.FAECHER_HIGH_LEVEL
+              ? SkillTuning.FAECHER_ARROWS_HIGH : SkillTuning.FAECHER_ARROWS;
       double step = Math.toRadians(15);
       double[] dir = facing();
       double base = Math.atan2(dir[1], dir[0]);
@@ -468,7 +467,7 @@ public final class Player extends NPC implements Attackble {
       for (int i = 0; i < count; i++) {
          double angle = base + (i - count / 2) * step;
          spawnArrow(centerX(), centerY(), Math.cos(angle), Math.sin(angle), bowRange(),
-                 bowDamage(FAN_FACTOR), salvo);
+                 bowDamage(SkillTuning.FAECHER_PERCENT / 100.0), salvo);
       }
    }
 
@@ -669,7 +668,7 @@ public final class Player extends NPC implements Attackble {
  * @return gesamter Verteidigungswerte
  */
    private int calcDefence() {
-      int def = hasSkill(Skill.DICKE_HAUT) ? 3 : 0;
+      int def = hasSkill(Skill.DICKE_HAUT) ? SkillTuning.HAUT_DEFENCE : 0;
       for (int i = 0; i < armor.length; i++) {
          if (armor[i] != null) {
             def += armor[i].getDefence();
@@ -1002,12 +1001,18 @@ public final class Player extends NPC implements Attackble {
       }
       dodgeCooldown = Math.max(0, dodgeCooldown - ms);
       invulnerable = Math.max(0, invulnerable - ms);
+      boolean shielded = barrier > 0;
       barrier = Math.max(0, barrier - ms);
+      if (shielded && barrier == 0 && getHp() > 0) {
+         barrierWave();
+      }
+      regenerate(ms);
       for (int i = 0; i < cooldowns().length; i++) {
          skillCooldowns[i] = Math.max(0, skillCooldowns[i] - ms);
       }
       if (mana < getMaxMana()) {
-         manaFraction += ms / 1000 * ((hasSkill(Skill.MEDITATION) ? 3.5 : 2) + bonusManaRegen);
+         manaFraction += ms / 1000 * ((hasSkill(Skill.MEDITATION) ? SkillTuning.MEDITATION_REGEN
+                 : SkillTuning.MANA_REGEN) + bonusManaRegen);
          int whole = (int) manaFraction;
          manaFraction -= whole;
          mana = Math.min(getMaxMana(), mana + whole);
@@ -1017,6 +1022,9 @@ public final class Player extends NPC implements Attackble {
    private double[] cooldowns() {
       if (skillCooldowns == null) {
          skillCooldowns = new double[Skill.values().length];
+      } else if (skillCooldowns.length < Skill.values().length) {
+         // Feld aus einem Stand mit weniger Fertigkeiten.
+         skillCooldowns = Arrays.copyOf(skillCooldowns, Skill.values().length);
       }
       return skillCooldowns;
    }
@@ -1026,7 +1034,8 @@ public final class Player extends NPC implements Attackble {
    }
 
    public int potionStrength(int base) {
-      return hasSkill(Skill.ALCHEMIE) ? base * 13 / 10 : base;
+      return hasSkill(Skill.ALCHEMIE)
+              ? base * (100 + SkillTuning.ALCHEMIE_PERCENT) / 100 : base;
    }
 
    public int getManapotions() {
@@ -1071,17 +1080,17 @@ public final class Player extends NPC implements Attackble {
       }
       skills.add(s);
       if (s == Skill.ZAEHIGKEIT) {
-         setMaxhp(maxhp + 25);
-         setHp(getHp() + 25);
+         setMaxhp(maxhp + SkillTuning.ZAEHIGKEIT_HP);
+         setHp(getHp() + SkillTuning.ZAEHIGKEIT_HP);
       } else if (s == Skill.DICKE_HAUT) {
-         setDefence(getDefence() + 3);
+         setDefence(getDefence() + SkillTuning.HAUT_DEFENCE);
       }
       getMain().notifyObserver(Observer.transEnum.playerstats);
       return true;
    }
 
    public int getManaCost(Skill s) {
-      return hasSkill(Skill.SPARSAM) ? s.mana * 3 / 4 : s.mana;
+      return hasSkill(Skill.SPARSAM) ? s.mana * SkillTuning.SPARSAM_PERCENT / 100 : s.mana;
    }
 
    public double getCooldownLeft(Skill s) {
@@ -1093,7 +1102,8 @@ public final class Player extends NPC implements Attackble {
    }
 
    public int getDodgeCooldown() {
-      return (hasSkill(Skill.FLINKE_FUESSE) ? 1750 : 2500) - dodgeReductionMs;
+      return (hasSkill(Skill.FLINKE_FUESSE) ? SkillTuning.FLINK_DODGE_MS
+              : SkillTuning.DODGE_MS) - dodgeReductionMs;
    }
 
    public boolean isInvulnerable() {
@@ -1153,7 +1163,7 @@ public final class Player extends NPC implements Attackble {
             if (m instanceof Spiel.model.Entities.monsterpack.Knight) {
                m.breakGuard();
             }
-            strikeMelee(m, 1.2);
+            strikeMelee(m, SkillTuning.WIRBEL_PERCENT / 100.0);
          }
       } else if (s == Skill.PFEILHAGEL) {
          int[] target = volleyTarget();
@@ -1171,7 +1181,7 @@ public final class Player extends NPC implements Attackble {
          double[] dir = facing();
          for (Monster m : monstersAround(target[0], target[1])) {
             salvo.add(m);
-            strikeBow(m, bowDamage(1.0), dir[0], dir[1], hasSkill(Skill.DURCHSCHLAG));
+            strikeBow(m, bowDamage(SkillTuning.HAGEL_PERCENT / 100.0), dir[0], dir[1], hasSkill(Skill.DURCHSCHLAG));
          }
          if (hasSkill(Skill.ABPRALLER)) {
             // Der Hagel springt vom Boden ab: vier Splitter über Eck.
@@ -1179,15 +1189,15 @@ public final class Player extends NPC implements Attackble {
             for (int i = 0; i < 4; i++) {
                spawnArrow(target[0] * size + size / 2, target[1] * size + size / 2,
                        i < 2 ? 1 : -1, i % 2 == 0 ? 1 : -1, 4 * size,
-                       bowDamage(SPLINTER_FACTOR), salvo);
+                       bowDamage(SkillTuning.SPLINTER_PERCENT / 100.0), salvo);
             }
          }
       } else if (s == Skill.FAECHERSCHUSS) {
          main.notifyObserver(Observer.sounds.bowshot);
          shootFan();
       } else {
-         barrier = BARRIER_MS;
-         setHp(getHp() + maxhp * 15 / 100);
+         barrier = SkillTuning.BARRIERE_MS;
+         setHp(getHp() + maxhp * SkillTuning.BARRIERE_HEAL_PERCENT / 100);
          main.effects.add(new Effect(px, py, main, "BARRIERE", RGB.CYAN, 1500));
       }
       main.notifyObserver(Observer.transEnum.playerstats);
@@ -1231,19 +1241,92 @@ public final class Player extends NPC implements Attackble {
       return result;
    }
 
+   private static double percent(int bonus) {
+      return 1 + bonus / 100.0;
+   }
+
    private void strikeMelee(Monster m, double factor) {
       if (hasSkill(Skill.KRAFT)) {
-         factor *= 1.15;
+         factor *= percent(SkillTuning.KRAFT_PERCENT);
+      }
+      if (hasSkill(Skill.BERSERKER)) {
+         factor *= percent(SkillTuning.BERSERKER_PERCENT);
+      }
+      if (hasSkill(Skill.VERGELTUNG)) {
+         factor *= percent(SkillTuning.VERGELTUNG_DAMAGE_PERCENT);
+      }
+      if (hasSkill(Skill.HINRICHTEN)
+              && m.getHp() * 100 < m.getMaxHp() * SkillTuning.HINRICHTEN_BELOW_PERCENT) {
+         factor *= percent(SkillTuning.HINRICHTEN_PERCENT);
       }
       // Kein Zufall: die Chance sammelt sich bis zum nächsten kritischen Treffer.
-      critMeter += hasSkill(Skill.PRAEZISION) ? 0.2 : 0.1;
+      critMeter += 0.1 + (hasSkill(Skill.PRAEZISION)
+              ? SkillTuning.CRIT_CHANCE_PERCENT / 100.0 : 0);
       boolean crit = critMeter >= 0.999;
       if (crit) {
          critMeter -= 1;
       }
       int size = getFIELDSIZE();
+      int before = m.getHp();
+      int pierced = hasSkill(Skill.SCHWERE_HIEBE) ? SkillTuning.HIEBE_PIERCE_PERCENT : 0;
       strike(m, getDmg() * factor, crit, m.getX() / size - getX() / size,
-              m.getY() / size - getY() / size, false);
+              m.getY() / size - getY() / size, pierced);
+      leech(before - Math.max(0, m.getHp()));
+   }
+
+   /** Blutrausch: ein Anteil des Nahkampfschadens kommt als Leben zurück. */
+   private void leech(int dealt) {
+      if (!hasSkill(Skill.BLUTRAUSCH) || dealt <= 0) {
+         return;
+      }
+      int share = SkillTuning.BLUT_LEECH_PERCENT;
+      if (hasSkill(Skill.BERSERKER)
+              && getHp() * 100 < maxhp * SkillTuning.BERSERKER_BELOW_PERCENT) {
+         share *= 2;
+      }
+      leechFraction += dealt * share / 100.0;
+      int whole = (int) leechFraction;
+      leechFraction -= whole;
+      if (whole > 0) {
+         setHp(getHp() + whole);
+      }
+   }
+
+   private void regenerate(double ms) {
+      if (!hasSkill(Skill.ALCHEMIE) || getHp() <= 0 || getHp() >= maxhp) {
+         return;
+      }
+      regenFraction += maxhp * SkillTuning.ALCHEMIE_REGEN_PERMILLE / 1000.0 * ms / 1000;
+      int whole = (int) regenFraction;
+      regenFraction -= whole;
+      if (whole > 0) {
+         setHp(getHp() + whole);
+         getMain().notifyObserver(Observer.transEnum.playerstats);
+      }
+   }
+
+   /** Dornen und Barrierenwelle: Anteil der maximalen LP, ohne Rüstung. */
+   private double retaliation(int share) {
+      return maxhp * share / 100.0
+              * (hasSkill(Skill.VERGELTUNG) ? SkillTuning.VERGELTUNG_FACTOR : 1);
+   }
+
+   /** Ein Monster hat im Nahkampf angegriffen (auch gegen die Barriere). */
+   void retaliate(Monster attacker) {
+      // Die Ausweichrolle entgeht dem Schlag, also auch den Dornen.
+      if (hasSkill(Skill.DORNEN) && getHp() > 0 && invulnerable <= 0) {
+         hurt(attacker, retaliation(SkillTuning.DORNEN_PERCENT));
+      }
+   }
+
+   private void barrierWave() {
+      int size = getFIELDSIZE();
+      MainModel main = getMain();
+      main.effects.add(new Effect(getX() / size, getY() / size, main, "WELLE", RGB.CYAN, 700));
+      for (Monster m : monstersAround(getX() / size, getY() / size)) {
+         hurt(m, retaliation(SkillTuning.BARRIERE_WAVE_PERCENT));
+      }
+      main.notifyObserver(Observer.transEnum.playerstats);
    }
 
    /**
@@ -1253,21 +1336,25 @@ public final class Player extends NPC implements Attackble {
     */
    boolean strikeBow(Monster m, double raw, double dirX, double dirY, boolean ignoreDefence) {
       if (hasSkill(Skill.SCHARFSCHUETZE)) {
-         raw *= 1.2;
+         raw *= percent(SkillTuning.BOW_PERCENT);
       }
-      bowCritMeter += 0.1 + (hasSkill(Skill.PRAEZISION) ? 0.1 : 0)
-              + (hasSkill(Skill.JAEGERAUGE) ? 0.15 : 0);
+      if (hasSkill(Skill.VERGELTUNG)) {
+         raw *= percent(SkillTuning.VERGELTUNG_DAMAGE_PERCENT);
+      }
+      bowCritMeter += 0.1
+              + (hasSkill(Skill.PRAEZISION) ? SkillTuning.CRIT_CHANCE_PERCENT / 100.0 : 0)
+              + (hasSkill(Skill.JAEGERAUGE) ? SkillTuning.JAEGERAUGE_PERCENT / 100.0 : 0);
       boolean crit = bowCritMeter >= 0.999;
       if (crit) {
          bowCritMeter -= 1;
       }
       return strike(m, raw, crit, (int) Math.round(dirX * 100),
-              (int) Math.round(dirY * 100), ignoreDefence);
+              (int) Math.round(dirY * 100), ignoreDefence ? 100 : 0);
    }
 
    /** {@code dx/dy}: Richtung vom Angreifer zum Monster. */
    private boolean strike(Monster m, double raw, boolean crit, int dx, int dy,
-                          boolean ignoreDefence) {
+                          int piercePercent) {
       if (m.getHp() <= 0) {
          return true;
       }
@@ -1288,7 +1375,7 @@ public final class Player extends NPC implements Attackble {
          m.notice(this);
          return false;
       }
-      int def = ignoreDefence ? 0 : m.getDefence();
+      int def = m.getDefence() * (100 - piercePercent) / 100;
       double reduced = raw * (crit ? CRIT_FACTOR : 1) * (1 - def / (3.0 * getLevel() + def));
       int damage = (int) reduced;
       damage += bernoulli(reduced - damage);
@@ -1296,13 +1383,7 @@ public final class Player extends NPC implements Attackble {
          main.effects.add(new Effect(tx, ty, main, "0", RGB.RED, 300));
          return true;
       }
-      m.setHp(m.getHp() - damage);
-      main.effects.add(new Effect(tx, ty, main, damage + (crit ? "!" : ""),
-              crit ? RGB.YELLOW : RGB.RED, crit ? 700 : 300));
-      m.setHit(true);
-      if (crit) {
-         main.notifyObserver(Observer.sounds.crit);
-      }
+      wound(m, damage, crit);
       if (m.getHp() > 0) {
          if (Math.abs(dx) >= Math.abs(dy)) {
             dy = 0;
@@ -1310,15 +1391,45 @@ public final class Player extends NPC implements Attackble {
             dx = 0;
          }
          m.stagger(Integer.signum(dx), Integer.signum(dy), crit,
-                 hasSkill(Skill.SCHWERE_HIEBE) ? 550 : 350);
+                 hasSkill(Skill.SCHWERE_HIEBE)
+                         ? SkillTuning.HIEBE_STAGGER_MS : SkillTuning.STAGGER_MS);
          return true;
       }
+      reward(m);
+      return true;
+   }
+
+   private void wound(Monster m, int damage, boolean crit) {
+      MainModel main = getMain();
+      m.setHp(m.getHp() - damage);
+      main.effects.add(new Effect(m.getX() / getFIELDSIZE(), m.getY() / getFIELDSIZE(), main,
+              damage + (crit ? "!" : ""), crit ? RGB.YELLOW : RGB.RED, crit ? 700 : 300));
+      m.setHit(true);
+      if (crit) {
+         main.notifyObserver(Observer.sounds.crit);
+      }
+   }
+
+   /** Schaden ohne Angriffsschwung: weder Deckung noch Betäubung noch Kritisch. */
+   private void hurt(Monster m, double raw) {
+      int damage = (int) raw;
+      if (m.getHp() <= 0 || damage <= 0) {
+         return;
+      }
+      wound(m, damage, false);
+      if (m.getHp() <= 0) {
+         reward(m);
+      }
+   }
+
+   private void reward(Monster m) {
+      MainModel main = getMain();
+      int size = getFIELDSIZE();
       if (hasSkill(Skill.BLUTRAUSCH)) {
-         setHp(getHp() + 4);
+         setHp(getHp() + SkillTuning.BLUT_KILL_HEAL);
       }
       setXp(getXp() + m.getXp());
       main.effects.add(new Effect(getX() / size, getY() / size, main,
               "+" + m.getXp() + " XP", RGB.YELLOW, 1000));
-      return true;
    }
 }

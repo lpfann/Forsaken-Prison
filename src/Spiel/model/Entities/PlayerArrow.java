@@ -6,6 +6,7 @@ import java.util.List;
 import Spiel.View.Observer;
 import Spiel.model.MainModel;
 import Spiel.model.RGB;
+import Spiel.model.SkillTuning;
 
 /**
  * Pfeil des Helden. Fliegt in beliebigem Winkel; x/y bezeichnen wie bei allen
@@ -18,7 +19,8 @@ public class PlayerArrow extends Arrow {
    private static final double SPEED_PX_PER_MS = 0.48;
    private static final double MAX_STEP_PX = 4.0;
    private static final double HIT_RADIUS_PX = 18.0;
-   private static final double PIERCE_FALLOFF = 0.85;
+   private static final double PIERCE_FALLOFF =
+           SkillTuning.PIERCE_KEEP_PERCENT / 100.0;
 
    private double px, py, vx, vy;
    private double left;

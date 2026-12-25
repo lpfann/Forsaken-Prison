@@ -2,29 +2,71 @@ package Spiel.model;
 
 /** Knoten des Fertigkeitsbaums. Namen werden gespeichert: nicht umbenennen. */
 public enum Skill {
-   KRAFT(Branch.KAEMPFER, "Rohe Kraft", "+15% Nahkampfschaden"),
-   SCHWERE_HIEBE(Branch.KAEMPFER, "Schwere Hiebe", "Treffer betäuben länger", "KRAFT"),
-   PRAEZISION(Branch.KAEMPFER, "Kritische Treffer", "+10% kritische Trefferchance", "KRAFT"),
-   WIRBELSCHLAG(Branch.KAEMPFER, "Wirbelschlag", "Trifft alle Gegner ringsum", 3, 20, 6000, "KRAFT"),
-   BLUTRAUSCH(Branch.KAEMPFER, "Blutrausch", "Jeder Sieg heilt 4 HP", "PRAEZISION"),
+   KRAFT(Branch.KAEMPFER, "Rohe Kraft",
+           "+" + SkillTuning.KRAFT_PERCENT + "% Nahkampfschaden"),
+   SCHWERE_HIEBE(Branch.KAEMPFER, "Schwere Hiebe",
+           "Nahkampf ignoriert " + SkillTuning.HIEBE_PIERCE_PERCENT + "% der Rüstung; Treffer betäuben "
+           + SkillTuning.seconds(SkillTuning.HIEBE_STAGGER_MS) + " s", "KRAFT"),
+   PRAEZISION(Branch.KAEMPFER, "Kritische Treffer",
+           "+" + SkillTuning.CRIT_CHANCE_PERCENT + "% kritische Trefferchance, auch mit Bogen", "KRAFT"),
+   WIRBELSCHLAG(Branch.KAEMPFER, "Wirbelschlag",
+           SkillTuning.WIRBEL_PERCENT + "% Nahkampfschaden an allen Gegnern ringsum; bricht Deckung",
+           3, SkillTuning.WIRBEL_MANA, SkillTuning.WIRBEL_COOLDOWN_MS, "KRAFT"),
+   BLUTRAUSCH(Branch.KAEMPFER, "Blutrausch",
+           "Nahkampf heilt " + SkillTuning.BLUT_LEECH_PERCENT + "% des Schadens; jeder Sieg "
+           + SkillTuning.BLUT_KILL_HEAL + " LP", "PRAEZISION"),
 
-   SCHARFSCHUETZE(Branch.JAEGER, "Scharfschütze", "+20% Bogenschaden"),
-   DURCHSCHLAG(Branch.JAEGER, "Durchschlag", "Pfeile durchbohren Gegner", 2, 0, 0,
-           "SCHARFSCHUETZE"),
-   ABPRALLER(Branch.JAEGER, "Abpraller", "Pfeile prallen einmal von Wänden ab", 4, 0, 0,
-           "DURCHSCHLAG"),
-   FAECHERSCHUSS(Branch.JAEGER, "Fächerschuss", "5 Pfeile im Bogen, ab Stufe 8 sieben",
-           3, 22, 5000, "SCHARFSCHUETZE"),
-   FLINKE_FUESSE(Branch.JAEGER, "Flinke Füße", "Ausweichrolle lädt schneller", "SCHARFSCHUETZE"),
-   JAEGERAUGE(Branch.JAEGER, "Jägerauge", "+15% kritische Chance mit Bogen", "SCHARFSCHUETZE"),
-   PFEILHAGEL(Branch.JAEGER, "Pfeilhagel", "Pfeile regnen auf ein Gebiet", 6, 25, 8000, "SCHARFSCHUETZE"),
-   SPARSAM(Branch.JAEGER, "Sparsamkeit", "Fertigkeiten kosten 25% weniger Mana", "JAEGERAUGE"),
+   SCHARFSCHUETZE(Branch.JAEGER, "Scharfschütze",
+           "+" + SkillTuning.BOW_PERCENT + "% Bogenschaden"),
+   DURCHSCHLAG(Branch.JAEGER, "Durchschlag",
+           "Pfeile durchbohren Gegner; je Treffer noch " + SkillTuning.PIERCE_KEEP_PERCENT + "% Schaden",
+           2, 0, 0, "SCHARFSCHUETZE"),
+   ABPRALLER(Branch.JAEGER, "Abpraller",
+           "Pfeile prallen einmal ab; Pfeilhagel wirft 4 Splitter (" + SkillTuning.SPLINTER_PERCENT + "%)",
+           4, 0, 0, "DURCHSCHLAG"),
+   FAECHERSCHUSS(Branch.JAEGER, "Fächerschuss",
+           SkillTuning.FAECHER_ARROWS + " Pfeile im Bogen (ab Stufe " + SkillTuning.FAECHER_HIGH_LEVEL + ": "
+           + SkillTuning.FAECHER_ARROWS_HIGH + "), " + SkillTuning.FAECHER_PERCENT + "% Bogenschaden",
+           3, SkillTuning.FAECHER_MANA, SkillTuning.FAECHER_COOLDOWN_MS, "SCHARFSCHUETZE"),
+   FLINKE_FUESSE(Branch.JAEGER, "Flinke Füße",
+           "Ausweichrolle lädt in " + SkillTuning.seconds(SkillTuning.FLINK_DODGE_MS) + " s statt "
+           + SkillTuning.seconds(SkillTuning.DODGE_MS) + " s", "SCHARFSCHUETZE"),
+   JAEGERAUGE(Branch.JAEGER, "Jägerauge",
+           "+" + SkillTuning.JAEGERAUGE_PERCENT + "% kritische Chance mit Bogen", "SCHARFSCHUETZE"),
+   PFEILHAGEL(Branch.JAEGER, "Pfeilhagel",
+           "Pfeile regnen auf 3x3 Felder: " + SkillTuning.HAGEL_PERCENT + "% Bogenschaden",
+           8, SkillTuning.HAGEL_MANA, SkillTuning.HAGEL_COOLDOWN_MS, "FAECHERSCHUSS"),
+   SPARSAM(Branch.JAEGER, "Sparsamkeit",
+           "Fertigkeiten kosten " + (100 - SkillTuning.SPARSAM_PERCENT) + "% weniger Mana", "JAEGERAUGE"),
 
-   ZAEHIGKEIT(Branch.UEBERLEBENDER, "Zähigkeit", "+25 maximale HP"),
-   DICKE_HAUT(Branch.UEBERLEBENDER, "Dicke Haut", "+3 Verteidigung", "ZAEHIGKEIT"),
-   MEDITATION(Branch.UEBERLEBENDER, "Meditation", "Mana regeneriert schneller", "ZAEHIGKEIT"),
-   BARRIERE(Branch.UEBERLEBENDER, "Heilige Barriere", "4 s unverwundbar, heilt 15%", 9, 30, 20000, "ZAEHIGKEIT"),
-   ALCHEMIE(Branch.UEBERLEBENDER, "Alchemie", "Tränke wirken 30% stärker", "MEDITATION");
+   ZAEHIGKEIT(Branch.UEBERLEBENDER, "Zähigkeit", "+" + SkillTuning.ZAEHIGKEIT_HP + " maximale LP"),
+   DICKE_HAUT(Branch.UEBERLEBENDER, "Dicke Haut",
+           "+" + SkillTuning.HAUT_DEFENCE + " Verteidigung", "ZAEHIGKEIT"),
+   MEDITATION(Branch.UEBERLEBENDER, "Meditation",
+           SkillTuning.number(SkillTuning.MEDITATION_REGEN) + " statt " + SkillTuning.number(SkillTuning.MANA_REGEN) + " Mana je Sekunde",
+           "ZAEHIGKEIT"),
+   BARRIERE(Branch.UEBERLEBENDER, "Heilige Barriere",
+           SkillTuning.seconds(SkillTuning.BARRIERE_MS) + " s unverwundbar, heilt " + SkillTuning.BARRIERE_HEAL_PERCENT
+           + "%; endet mit einer Welle (" + SkillTuning.BARRIERE_WAVE_PERCENT + "% deiner max. LP)",
+           6, SkillTuning.BARRIERE_MANA, SkillTuning.BARRIERE_COOLDOWN_MS, "ZAEHIGKEIT"),
+   ALCHEMIE(Branch.UEBERLEBENDER, "Alchemie",
+           "Tränke wirken " + SkillTuning.ALCHEMIE_PERCENT + "% stärker; regeneriert "
+           + SkillTuning.number(SkillTuning.ALCHEMIE_REGEN_PERMILLE / 10.0) + "% LP je Sekunde", "MEDITATION"),
+
+   // Neue Knoten immer anhängen: die Reihenfolge ist Teil gespeicherter Indizes.
+   DORNEN(Branch.UEBERLEBENDER, "Dornenpanzer",
+           "Wer dich im Nahkampf angreift, erleidet " + SkillTuning.DORNEN_PERCENT + "% deiner max. LP",
+           3, 0, 0, "DICKE_HAUT"),
+   VERGELTUNG(Branch.UEBERLEBENDER, "Vergeltung",
+           "Dornen und Barrierenwelle x" + SkillTuning.VERGELTUNG_FACTOR + "; +"
+           + SkillTuning.VERGELTUNG_DAMAGE_PERCENT + "% Waffen- und Bogenschaden",
+           9, 0, 0, "DORNEN"),
+   HINRICHTEN(Branch.KAEMPFER, "Hinrichten",
+           "+" + SkillTuning.HINRICHTEN_PERCENT + "% Nahkampfschaden gegen Gegner unter "
+           + SkillTuning.HINRICHTEN_BELOW_PERCENT + "% LP", 6, 0, 0, "PRAEZISION"),
+   BERSERKER(Branch.KAEMPFER, "Berserker",
+           "+" + SkillTuning.BERSERKER_PERCENT + "% Nahkampfschaden; unter " + SkillTuning.BERSERKER_BELOW_PERCENT
+           + "% LP heilt Blutrausch doppelt", 9, 0, 0, "WIRBELSCHLAG");
 
    public enum Branch {
       KAEMPFER("Kämpfer"), JAEGER("Jäger"), UEBERLEBENDER("Überlebender");

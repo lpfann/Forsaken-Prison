@@ -221,14 +221,14 @@ public class ArcherTest {
         Dummy d = dummy(m, 6, 5);
         m.getPlayer().useSkill(Skill.FAECHERSCHUSS);
         fly(arrows(m), 16);
-        // (2 + 3) * 0,8 * 1,2 = 4,8
-        assertTrue(lost(d) >= 4 && lost(d) <= 5);
+        // (2 + 3) * 1,5 * 1,2 = 9
+        assertTrue(lost(d) >= 8 && lost(d) <= 10);
     }
 
     @Test
     public void rainWithRicochetSplintersButNeverHitsTwice() {
         MainModel m = model(MainModel.Richtung.RIGHT, Skill.SCHARFSCHUETZE,
-                Skill.DURCHSCHLAG, Skill.ABPRALLER, Skill.PFEILHAGEL);
+                Skill.DURCHSCHLAG, Skill.ABPRALLER, Skill.FAECHERSCHUSS, Skill.PFEILHAGEL);
         Dummy rained = dummy(m, 7, 5);
         Dummy diagonal = dummy(m, 9, 7);
         assertTrue(m.getPlayer().useSkill(Skill.PFEILHAGEL));

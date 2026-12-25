@@ -7,6 +7,7 @@ import Spiel.model.Entities.Items.Item;
 import Spiel.model.Entities.Items.Waffe;
 import Spiel.model.Entities.Player;
 import Spiel.model.Skill;
+import Spiel.model.SkillTuning;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -91,11 +92,16 @@ final class HeroStats {
     private HeroStats(Player p, Waffe weapon, Bogen bow, int defence, int enemyLevel) {
         int base = p.getBasedamage();
         set(Stat.MELEE, (base + (weapon == null ? 0 : weapon.getDamage()))
-                * (p.hasSkill(Skill.KRAFT) ? 1.15 : 1));
+                * (p.hasSkill(Skill.KRAFT) ? 1 + SkillTuning.KRAFT_PERCENT / 100.0 : 1)
+                * (p.hasSkill(Skill.BERSERKER) ? 1 + SkillTuning.BERSERKER_PERCENT / 100.0 : 1)
+                * (p.hasSkill(Skill.VERGELTUNG)
+                ? 1 + SkillTuning.VERGELTUNG_DAMAGE_PERCENT / 100.0 : 1));
         // Cooldown: delay * attackspeed > 500 ms
         set(Stat.ATTACK_SPEED, 2 * (weapon == null ? 1 : weapon.getAttackspeed()));
         set(Stat.BOW, bow == null ? 0 : (base + bow.getDamage())
-                * (p.hasSkill(Skill.SCHARFSCHUETZE) ? 1.2 : 1));
+                * (p.hasSkill(Skill.SCHARFSCHUETZE) ? 1 + SkillTuning.BOW_PERCENT / 100.0 : 1)
+                * (p.hasSkill(Skill.VERGELTUNG)
+                ? 1 + SkillTuning.VERGELTUNG_DAMAGE_PERCENT / 100.0 : 1));
         set(Stat.RANGE, bow == null ? 0 : bow.getRange());
         set(Stat.DEFENCE, defence);
         int level = Math.max(1, enemyLevel);

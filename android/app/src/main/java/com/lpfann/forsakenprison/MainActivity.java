@@ -265,6 +265,8 @@ public class MainActivity extends Activity implements GameView.Listener {
     /** Der Fertigkeitsbaum belegt {@link #mapOverlay} und teilt dessen Ablauf. */
     private boolean skillTreeOpen;
     private boolean skillTreeFromPause;
+    /** Im Fertigkeitsbaum ausgewählter Knoten. */
+    private Skill selectedSkill;
     private boolean gameOverVisible = false;
     private AlertDialog victoryDialog;
     private boolean pausedByLifecycle = false;
@@ -2719,6 +2721,7 @@ public class MainActivity extends Activity implements GameView.Listener {
         gameView.setWaypointGuideVisible(false);
         clearKeyboardDirection();
         skillTreeOpen = true;
+        selectedSkill = null;
         mapOverlay = buildSkillTree();
         root.addView(mapOverlay, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -2728,79 +2731,126 @@ public class MainActivity extends Activity implements GameView.Listener {
 
     private View buildSkillTree() {
         final Player player = controller.getPlayer();
+        if (selectedSkill == null) {
+            selectedSkill = SkillTreeText.initialSelection(player);
+        }
+        int widthPx = root.getWidth() - safeInsets.left - safeInsets.right;
+        int heightPx = root.getHeight() - safeInsets.top - safeInsets.bottom;
+        SkillTreeLayout layout = SkillTreeLayout.forContent(
+                Math.round(widthPx / density), Math.round(heightPx / density));
+
         FrameLayout overlay = new FrameLayout(this);
         overlay.setBackgroundColor(COLOR_BG);
         overlay.setClickable(true);
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
-        col.setPadding(dp(12), dp(8), dp(12), dp(8));
+        col.setPadding(dp(SkillTreeLayout.PADDING), dp(SkillTreeLayout.PADDING),
+                dp(SkillTreeLayout.PADDING), dp(SkillTreeLayout.PADDING));
 
         LinearLayout header = new LinearLayout(this);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        header.addView(createText("Fertigkeiten  ·  Punkte: " + player.getSkillPoints(), 22f,
-                UiStyle.GOLD, true, true),
+        header.addView(createText("Fertigkeiten", 22f, UiStyle.GOLD, true, true),
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        Button close = addButton(header, "Schließen", 130, 44, 0);
+        int points = player.getSkillPoints();
+        TextView badge = createText(SkillTreeText.points(points), 18f,
+                points > 0 ? UiStyle.SCREEN_BG : UiStyle.TEXT_MUTED, true, true);
+        GradientDrawable pill = new GradientDrawable();
+        pill.setColor(points > 0 ? UiStyle.GOLD : UiStyle.SURFACE_DISABLED);
+        pill.setCornerRadius(dp(20));
+        badge.setBackground(pill);
+        badge.setPadding(dp(16), dp(6), dp(16), dp(6));
+        header.addView(badge);
+        header.addView(new View(this), new LinearLayout.LayoutParams(dp(12), 1));
+        Button close = addButton(header, "Schließen", 130, 48, 0);
         close.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 closeMapAndResume();
             }
         });
-        col.addView(header);
+        col.addView(header, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(SkillTreeLayout.HEADER_HEIGHT)));
 
-        LinearLayout branches = new LinearLayout(this);
-        for (Skill.Branch branch : Skill.Branch.values()) {
-            LinearLayout column = new LinearLayout(this);
-            column.setOrientation(LinearLayout.VERTICAL);
-            column.setPadding(dp(4), 0, dp(4), 0);
-            TextView title = createText(branch.title, 18f, UiStyle.TEXT, true, true);
-            title.setGravity(Gravity.CENTER);
-            column.addView(title);
-            for (final Skill skill : Skill.values()) {
-                if (skill.branch != branch) {
-                    continue;
-                }
-                column.addView(buildSkillNode(player, skill), new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT));
-            }
-            branches.addView(column, new LinearLayout.LayoutParams(
-                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        }
+        LinearLayout body = new LinearLayout(this);
+        final SkillTreeView tree = new SkillTreeView(this, layout, player);
         ScrollView scroll = new ScrollView(this);
-        scroll.addView(branches);
-        col.addView(scroll, new LinearLayout.LayoutParams(
+        scroll.addView(tree, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(layout.treeHeight)));
+        body.addView(scroll, new LinearLayout.LayoutParams(
+                dp(layout.treeWidth), ViewGroup.LayoutParams.MATCH_PARENT));
+        final LinearLayout detail = new LinearLayout(this);
+        detail.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable panel = new GradientDrawable();
+        panel.setColor(UiStyle.PANEL);
+        panel.setStroke(dp(UiStyle.STROKE_DP), UiStyle.BORDER);
+        panel.setCornerRadius(dp(UiStyle.RADIUS_DP));
+        detail.setBackground(panel);
+        detail.setPadding(dp(12), dp(10), dp(12), dp(10));
+        LinearLayout.LayoutParams detailParams = new LinearLayout.LayoutParams(
+                dp(layout.detailWidth), ViewGroup.LayoutParams.MATCH_PARENT);
+        detailParams.leftMargin = dp(SkillTreeLayout.GAP);
+        body.addView(detail, detailParams);
+        col.addView(body, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         overlay.addView(col, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        // Antippen wählt nur aus; gelernt wird ausschließlich in der Detailtafel.
+        for (final Skill skill : Skill.values()) {
+            tree.node(skill).setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    if (soundPlayer != null) {
+                        soundPlayer.play(Sfx.TAP);
+                    }
+                    tree.node(selectedSkill).setSelected(false);
+                    selectedSkill = skill;
+                    v.setSelected(true);
+                    fillSkillDetail(detail, skill);
+                }
+            });
+        }
+        tree.node(selectedSkill).setSelected(true);
+        fillSkillDetail(detail, selectedSkill);
+        tree.node(selectedSkill).post(new Runnable() {
+            @Override
+            public void run() {
+                tree.node(selectedSkill).requestFocus();
+            }
+        });
         return overlay;
     }
 
-    private View buildSkillNode(Player player, final Skill skill) {
-        boolean learned = player.hasSkill(skill);
-        boolean available = player.canLearn(skill);
-        StringBuilder text = new StringBuilder(learned ? "✓ " : "").append(skill.title);
+    private void fillSkillDetail(LinearLayout detail, final Skill skill) {
+        Player player = controller.getPlayer();
+        detail.removeAllViews();
+        LinearLayout text = new LinearLayout(this);
+        text.setOrientation(LinearLayout.VERTICAL);
+        text.addView(createText(skill.title, 18f, UiStyle.GOLD, true, true));
+        text.addView(createText(SkillTreeText.kind(skill), 12f,
+                SkillTreeView.ACCENTS[skill.branch.ordinal()], true, true));
+        TextView effect = createText(skill.description, 14f, UiStyle.TEXT, false, false);
+        effect.setPadding(0, dp(8), 0, dp(8));
+        text.addView(effect);
         if (skill.isActive()) {
-            text.append(" (aktiv, ").append(player.getManaCost(skill)).append(" MP, ")
-                    .append(skill.cooldownMs / 1000).append(" s)");
+            text.addView(createText(SkillTreeText.cost(player, skill), 13f, UiStyle.XP_FILL,
+                    false, false));
         }
-        text.append('\n').append(skill.description);
-        Skill before = skill.prerequisite();
-        if (!learned && player.getLvl() < skill.heroLevel) {
-            text.append("\nAb Stufe ").append(skill.heroLevel);
-        } else if (!learned && before != null && !player.hasSkill(before)) {
-            text.append("\nBenötigt: ").append(before.title);
-        }
-        Button node = createButton(text.toString());
-        node.setAllCaps(false);
-        node.setTextSize(12f);
-        node.setMinHeight(dp(56));
-        node.setMinimumHeight(dp(56));
-        node.setTextColor(learned ? UiStyle.GOLD
-                : available ? UiStyle.TEXT : UiStyle.TEXT_DISABLED);
-        node.setEnabled(available);
-        node.setOnClickListener(new View.OnClickListener() {
+        TextView needs = createText(SkillTreeText.requirements(player, skill), 13f,
+                UiStyle.TEXT_MUTED, false, false);
+        needs.setPadding(0, dp(8), 0, 0);
+        text.addView(needs);
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(text);
+        detail.addView(scroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        SkillTreeText.State state = SkillTreeText.state(player, skill);
+        Button learn = createButton(state == SkillTreeText.State.LEARNED ? "✓ Gelernt"
+                : state == SkillTreeText.State.NO_POINT ? "Kein Punkt frei" : "Lernen");
+        learn.setEnabled(state == SkillTreeText.State.LEARNABLE);
+        learn.setContentDescription(learn.getText() + ": " + skill.title);
+        learn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 if (controller.learn(skill)) {
@@ -2815,7 +2865,8 @@ public class MainActivity extends Activity implements GameView.Listener {
                 }
             }
         });
-        return node;
+        detail.addView(learn, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(48)));
     }
 
     @Override

@@ -227,7 +227,7 @@ public class CombatTest {
         int mana = p.getMana();
         assertTrue(p.useSkill(Skill.WIRBELSCHLAG));
         assertTrue(near.getHp() < 1000);
-        assertEquals(mana - 20, p.getMana());
+        assertEquals(mana - Skill.WIRBELSCHLAG.mana, p.getMana());
         assertFalse(p.useSkill(Skill.WIRBELSCHLAG));
         assertTrue(p.useSkill(Skill.BARRIERE));
         assertTrue(p.isInvulnerable());

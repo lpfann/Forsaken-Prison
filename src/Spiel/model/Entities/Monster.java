@@ -124,7 +124,11 @@ public abstract class Monster extends NPC implements Attackble {
    @Override
    public void attack(NPC d) {
       int before = d.getHp();
+      boolean reaches = UtilFunctions.distance(this, d) <= reach();
       super.attack(d);
+      if (reaches && d instanceof Player) {
+         ((Player) d).retaliate(this);
+      }
       if (trait == Trait.VAMPIRISCH && d.getHp() < before) {
          setHp(Math.min(getMaxHp(), getHp() + (before - d.getHp()) * 2));
       }

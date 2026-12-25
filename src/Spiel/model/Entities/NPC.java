@@ -519,13 +519,17 @@ public abstract class NPC implements Movable, Serializable {
       return !isDoorTile(x, y - 1) && !isDoorTile(x, y + 1)
               && !isDoorTile(x + 1, y) && !isDoorTile(x - 1, y);
 
-
-
    }
-   
+
+   /** Würfel für das Runden des Schadens; Simulationen setzen eine Saat. */
+   private static Random dice = new Random();
+
+   public static void seedDice(long seed) {
+      dice = new Random(seed);
+   }
+
    protected int bernoulli(double p) {
-       Random ran = new Random();
-       if (ran.nextDouble() < p) {
+       if (dice.nextDouble() < p) {
            return 1;
        }
        return 0;
