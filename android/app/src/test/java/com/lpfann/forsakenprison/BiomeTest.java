@@ -192,9 +192,9 @@ public class BiomeTest {
 
     private static int step(MainModel model) {
         set(model, "delta", 16_000_000L);
-        model.getPlayer().setWalking(true);
+        model.getPlayer().setRight(true);
+        model.getPlayer().setRight(false);
         model.getPlayer().move();
-        model.getPlayer().setWalking(false);
         int ticks = 0;
         while (model.getPlayer().getMovex() != 0) {
             model.getPlayer().move();

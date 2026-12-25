@@ -63,6 +63,7 @@ public class PickupTest {
         model.getEntities().add(player);
         player.setCoins(0);
         player.setRight(true);
+        player.setRight(false);
 
         for (int i = 0; i < 20 && player.getX() < 3 * 40; i++) {
             tick(model);
@@ -121,6 +122,7 @@ public class PickupTest {
         model.getEntities().add(player);
 
         player.setRight(true);
+        player.setRight(false);
         for (int i = 0; i < 20 && player.getX() < 3 * 40; i++) {
             tick(model);
         }

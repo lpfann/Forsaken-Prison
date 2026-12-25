@@ -1354,6 +1354,9 @@ public final class GameView extends View implements Observer {
                 s.y = e.getY();
                 s.orient = e.getOrientierung();
                 s.walking = e.isWalking();
+                if (e instanceof Spiel.model.Entities.Player) {
+                    s.walkFrame = ((Spiel.model.Entities.Player) e).getWalkFrame(8);
+                }
                 s.attacking = e.isAttacking();
                 s.hit = e.isHit();
                 s.counter = e.getCounter();
@@ -4145,8 +4148,9 @@ public final class GameView extends View implements Observer {
                               PlayerSnap armorSnap) {
         int dir = dirIndex(e.orient);
         Bitmap bmp;
+        int walkFrame = e.walkFrame >= 0 ? e.walkFrame : animCounter % 8;
         if (e.walking) {
-            int frame = animCounter % 8;
+            int frame = walkFrame;
             bmp = frame2D(walking, frame, dir);
         } else if (e.attacking) {
             int frame = animCounter % 5;
@@ -4163,7 +4167,7 @@ public final class GameView extends View implements Observer {
             return;
         }
         boolean swinging = !e.walking && e.attacking;
-        int frame = e.walking ? animCounter % 8 : swinging ? animCounter % 5 : 0;
+        int frame = e.walking ? walkFrame : swinging ? animCounter % 5 : 0;
         for (HeroLayers.Layer layer : HeroLayers.drawOrder(dir)) {
             if (layer == HeroLayers.Layer.BASE) {
                 drawFrame(canvas, bmp, x1, y);
@@ -5021,6 +5025,8 @@ public final class GameView extends View implements Observer {
         int y;
         MainModel.Richtung orient;
         boolean walking;
+        /** Held: Laufbild nach Strecke; -1 = nach Zeit. */
+        int walkFrame = -1;
         boolean attacking;
         boolean hit;
         int counter;

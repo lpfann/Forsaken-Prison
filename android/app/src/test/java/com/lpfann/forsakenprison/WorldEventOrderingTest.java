@@ -141,7 +141,7 @@ public class WorldEventOrderingTest {
         model.runTick();
 
         assertEquals("Die Bewegung muss vor der Publikation abgeschlossen sein",
-                2 * TILE + 20, player.getX());
+                2 * TILE + 24, player.getX());
         assertEquals("Entity-Snapshot ist einen Tick alt", player.getX(), recorder.entityPlayerX);
         assertEquals("Stats-Snapshot ist einen Tick alt", player.getX(), recorder.statsPlayerX);
         assertEquals(1, recorder.maps.size());

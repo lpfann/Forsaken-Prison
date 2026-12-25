@@ -102,33 +102,13 @@ public final class Player extends NPC implements Attackble {
       tickTimers(Math.max(0L, delta) / 1e6);
       tickTerrain(Math.max(0L, delta) / 1e6);
 
-      if (up || down || left || right) {
-         setWalking(true);
-         // Schritte nur, wenn er wirklich vorankommt (nicht gegen die Wand).
-         if (getMovex() != 0 || getMovey() != 0) {
-            getMain().notifyObserver(Observer.sounds.walkingon);
-         }
-      } else {
-         setWalking(false);
+      boolean moving = isMoving();
+      setWalking(moving || wanted() != null);
+      // Schritte nur, wenn er wirklich vorankommt (nicht gegen die Wand).
+      if (moving) {
+         getMain().notifyObserver(Observer.sounds.walkingon);
+      } else if (wanted() == null) {
          getMain().notifyObserver(Observer.sounds.walkingoff);
-      }
-
-      if (up) {
-         setOrientierung(MainModel.Richtung.UP);
-      }
-      if (down) {
-
-         setOrientierung(MainModel.Richtung.DOWN);
-      }
-
-
-
-      if (left) {
-         setOrientierung(MainModel.Richtung.LEFT);
-      }
-      if (right) {
-
-         setOrientierung(MainModel.Richtung.RIGHT);
       }
 
       setRoom(findRoomLocation());
@@ -145,22 +125,168 @@ public final class Player extends NPC implements Attackble {
       return targetTerrain() == Terrain.WATER ? 1.7 : 1;
    }
 
+   // ---------------------------------------------------------------- Laufen
+
+   /** Schritte je Sekunde; eine Rolle über zwei Kacheln ist doppelt so schnell. */
+   private static final double STEPS_PER_SECOND = 6;
+   /** So lange bleibt ein kurzer Tastendruck vorgemerkt. */
+   private static final double BUFFER_MS = 150;
+   private static final double MAX_TICK_MS = 100;
+   /** Kacheln je Durchlauf der Laufanimation. */
+   private static final double TILES_PER_WALK_CYCLE = 1.5;
+
+   private transient MainModel.Richtung latest, queued;
+   private transient double queuedMs, subPixel, walked;
+   /** Nur selbst gelaufene Schritte lassen sich umkehren, Rollen und Eis nicht. */
+   private transient boolean walkStep;
+
+   private boolean isMoving() {
+      return getMovex() != 0 || getMovey() != 0;
+   }
+
+   private boolean isHeld(MainModel.Richtung r) {
+      if (r == MainModel.Richtung.UP) {
+         return up;
+      }
+      if (r == MainModel.Richtung.DOWN) {
+         return down;
+      }
+      if (r == MainModel.Richtung.LEFT) {
+         return left;
+      }
+      return r == MainModel.Richtung.RIGHT && right;
+   }
+
+   /** Vorgemerkter Druck, sonst die zuletzt gedrückte noch gehaltene Richtung. */
+   private MainModel.Richtung wanted() {
+      if (queued != null) {
+         return queued;
+      }
+      if (isHeld(latest)) {
+         return latest;
+      }
+      return right ? MainModel.Richtung.RIGHT : left ? MainModel.Richtung.LEFT
+              : down ? MainModel.Richtung.DOWN : up ? MainModel.Richtung.UP : null;
+   }
+
+   private void press(boolean before, boolean now, MainModel.Richtung r) {
+      if (now && !before) {
+         latest = r;
+         queued = r;
+         queuedMs = BUFFER_MS;
+      }
+   }
+
+   /** Laufbild nach zurückgelegter Strecke; im Stand beginnt es wieder bei 0. */
+   public int getWalkFrame(int frames) {
+      return (int) (walked * frames / (TILES_PER_WALK_CYCLE * getFIELDSIZE())) % frames;
+   }
+
    @Override
    public void move() {
-      int dx = Integer.signum(getMovex());
-      int dy = Integer.signum(getMovey());
-      boolean stepping = dx != 0 || dy != 0;
-      if (!stepping && snare > 0) {
+      double ms = Math.min(MAX_TICK_MS, getMain().getDelta() / 1e6);
+      if (!isMoving()) {
+         startStep();
+      } else {
+         reverseStep();
+      }
+      double rest = ms;
+      while (isMoving() && rest > 0) {
+         rest = advance(rest);
+      }
+      if (queued != null) {
+         queuedMs -= ms;
+         if (queuedMs <= 0) {
+            queued = null;
+         }
+      }
+      boolean walkingNow = isMoving() || wanted() != null;
+      setWalking(walkingNow);
+      if (!walkingNow) {
+         walked = 0;
+      }
+   }
+
+   /** Dreht sich in die gewünschte Richtung und läuft los, wenn der Weg frei ist. */
+   private void startStep() {
+      MainModel.Richtung r = wanted();
+      if (r == null) {
          return;
       }
-      super.move();
+      setOrientierung(r);
+      queued = null;
+      int[] front = fieldinFront(1);
+      if (snare <= 0 && canEnterTile(front[0], front[1])) {
+         glide(getX() / getFIELDSIZE(), getY() / getFIELDSIZE(), front[0], front[1]);
+         walkStep = true;
+      }
+   }
+
+   /** Kehrtwende mitten im Schritt zurück auf die Ausgangskachel. */
+   private void reverseStep() {
+      MainModel.Richtung r = wanted();
+      if (!walkStep || r == null) {
+         return;
+      }
+      int dx = Integer.signum(getMovex());
+      int dy = Integer.signum(getMovey());
+      int wx = r == MainModel.Richtung.LEFT ? -1 : r == MainModel.Richtung.RIGHT ? 1 : 0;
+      int wy = r == MainModel.Richtung.UP ? -1 : r == MainModel.Richtung.DOWN ? 1 : 0;
+      int size = getFIELDSIZE();
+      int tx = getTargetx() / size;
+      int ty = getTargety() / size;
+      if (wx != -dx || wy != -dy || !canEnterTile(tx - dx, ty - dy)) {
+         return;
+      }
+      getMain().map[ty][tx] = ' ';
+      getMain().map[ty - dy][tx - dx] = getIcon();
+      setTargetx((tx - dx) * size);
+      setTargety((ty - dy) * size);
+      setMovex(-getMovex());
+      setMovey(-getMovey());
+      setOrientierung(r);
+      queued = null;
+      subPixel = 0;
+   }
+
+   /** Läuft höchstens {@code ms} lang; liefert die nach der Ankunft übrige Zeit. */
+   private double advance(double ms) {
+      int dx = Integer.signum(getMovex());
+      int dy = Integer.signum(getMovey());
+      int remaining = Math.abs(dx != 0 ? getTargetx() - getX() : getTargety() - getY());
+      // movex bleibt während des Schritts konstant und gibt die Schrittweite an.
+      double rate = Math.abs(getMovex() + getMovey()) * STEPS_PER_SECOND / 1000 / paceFactor();
+      double need = Math.max(0, remaining - subPixel) / rate;
+      if (ms >= need - 1e-4) {
+         walked += remaining;
+         subPixel = 0;
+         setX(getTargetx());
+         setY(getTargety());
+         setMovex(0);
+         setMovey(0);
+         arrive(dx, dy);
+         return Math.max(0, ms - need);
+      }
+      subPixel += ms * rate;
+      int pixels = (int) (subPixel + 1e-4);
+      subPixel -= pixels;
+      walked += pixels;
+      setX(getX() + dx * pixels);
+      setY(getY() + dy * pixels);
+      return 0;
+   }
+
+   private void arrive(int dx, int dy) {
+      int x = getX() / getFIELDSIZE();
+      int y = getY() / getFIELDSIZE();
+      char terrain = getMain().terrainAt(x, y);
       // Auf Eis geht es in derselben Richtung weiter.
-      if (stepping && getMovex() == 0 && getMovey() == 0) {
-         int x = getX() / getFIELDSIZE();
-         int y = getY() / getFIELDSIZE();
-         if (getMain().terrainAt(x, y) == Terrain.ICE && canEnterTile(x + dx, y + dy)) {
-            glide(x, y, x + dx, y + dy);
-         }
+      if (terrain == Terrain.ICE && canEnterTile(x + dx, y + dy)) {
+         glide(x, y, x + dx, y + dy);
+         walkStep = false;
+      } else if (terrain != Terrain.ROOT) {
+         // Wurzeln greifen erst im Stand, darum dort nicht gleich weiterlaufen.
+         startStep();
       }
    }
 
@@ -796,6 +922,7 @@ public final class Player extends NPC implements Attackble {
     * @param up
     */
    public void setUp(boolean up) {
+      press(this.up, up, MainModel.Richtung.UP);
       this.up = up;
    }
 
@@ -812,6 +939,7 @@ public final class Player extends NPC implements Attackble {
     * @param down
     */
    public void setDown(boolean down) {
+      press(this.down, down, MainModel.Richtung.DOWN);
       this.down = down;
    }
 
@@ -828,6 +956,7 @@ public final class Player extends NPC implements Attackble {
     * @param left
     */
    public void setLeft(boolean left) {
+      press(this.left, left, MainModel.Richtung.LEFT);
       this.left = left;
    }
 
@@ -844,6 +973,7 @@ public final class Player extends NPC implements Attackble {
     * @param right
     */
    public void setRight(boolean right) {
+      press(this.right, right, MainModel.Richtung.RIGHT);
       this.right = right;
    }
 
@@ -983,7 +1113,8 @@ public final class Player extends NPC implements Attackble {
       // Ein laufender Schritt wird zuerst beendet.
       int x = (getMovex() != 0 ? getTargetx() : getX()) / size;
       int y = (getMovey() != 0 ? getTargety() : getY()) / size;
-      MainModel.Richtung r = getOrientierung();
+      // Eine gerade gedrückte Richtung gilt, auch wenn der Schritt noch läuft.
+      MainModel.Richtung r = wanted() != null ? wanted() : getOrientierung();
       int dx = r == MainModel.Richtung.LEFT ? -1 : r == MainModel.Richtung.RIGHT ? 1 : 0;
       int dy = r == MainModel.Richtung.UP ? -1 : r == MainModel.Richtung.DOWN ? 1 : 0;
       int n = 0;
@@ -993,6 +1124,9 @@ public final class Player extends NPC implements Attackble {
       if (n == 0) {
          return false;
       }
+      setOrientierung(r);
+      queued = null;
+      walkStep = false;
       glide(x, y, x + dx * n, y + dy * n);
       dodgeCooldown = getDodgeCooldown();
       invulnerable = DODGE_INVULNERABLE_MS;
